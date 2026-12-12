@@ -9,7 +9,6 @@ from pathlib import Path
 
 from sdk_tooling.adapters import git
 from sdk_tooling.distribution import ordinary_file
-from sdk_tooling.manifest import manifest_path
 from sdk_tooling.windows_delivery import RID
 
 DOTNET = Path("bindings/dotnet")
@@ -167,7 +166,7 @@ def pack_sdk(native, selected, runtimes, *, project, sources=(), environment=Non
         package_files=files,
         nuget_config=root / NUGET_CONFIG,
         input_files=[
-            manifest_path(root, "checks"),
+            root / "sdk-tooling.toml",
             root / "mise.toml",
             root / "distribution/pack_nuget.py",
             root / "distribution/nuget.py",
