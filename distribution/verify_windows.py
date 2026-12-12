@@ -107,7 +107,7 @@ def build_sdk(native, selected, tools, environment, host):
 
 
 def binding_fixture(root, checks, name):
-    return ordinary_file(root, checks["bindings"][name])
+    return ordinary_file(root.resolve(strict=True), checks["bindings"][name])
 
 
 def nuget_fixtures(root, config, *, require_reflection_free=False):

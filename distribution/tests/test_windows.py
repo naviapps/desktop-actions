@@ -364,6 +364,8 @@ class NativeFixtureTests(unittest.TestCase):
                 project = root / "Owned.csproj"
                 c_source.touch()
                 project.touch()
+                nested = root / "nested"
+                nested.mkdir()
                 native = SimpleNamespace(root=root, ffi=root / "ffi", library="binding")
                 binding_checks = Mock()
 
@@ -380,7 +382,8 @@ class NativeFixtureTests(unittest.TestCase):
                     argv=["--windows-architecture", "x64"],
                 )
                 self.assertEqual(
-                    windows_sdk.binding_fixture(root, checks, "dotnet_project"), project
+                    windows_sdk.binding_fixture(nested / "..", checks, "dotnet_project"),
+                    project,
                 )
 
     def test_window_management_uses_its_own_pinned_build_and_acceptance_tools(self):
