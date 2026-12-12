@@ -25,14 +25,14 @@ let package = Package(
   dependencies: [
     dependency(
       "desktop-applications", environment: "DESKTOP_APPLICATIONS_PACKAGE_PATH",
-      revision: "794207d03b77536924accd09ca156da985cc764b"),
+      revision: "899378d12652b51afbbeb67b223a93bb6940b50b"),
     .package(
       url: "https://github.com/swiftlang/swift-subprocess.git",
       .upToNextMinor(from: "1.0.2")
     ),
     dependency(
       "window-management", environment: "WINDOW_MANAGEMENT_PACKAGE_PATH",
-      revision: "13dd0a7daf086501de8d6142094aa6090e73c1d9"
+      revision: "73f5d7d869c6eef3adbea119e8fc57646d8d5d88"
     ),
   ],
   targets: [

@@ -608,7 +608,7 @@
           "lib"
         ],
         "name": "window-management",
-        "source": "git+https://github.com/naviapps/window-management.git?rev=13dd0a7daf086501de8d6142094aa6090e73c1d9#13dd0a7daf086501de8d6142094aa6090e73c1d9",
+        "source": "git+https://github.com/naviapps/window-management.git?rev=73f5d7d869c6eef3adbea119e8fc57646d8d5d88#73f5d7d869c6eef3adbea119e8fc57646d8d5d88",
         "targetName": "window_management",
         "version": "0.1.0"
       },
@@ -1334,7 +1334,7 @@
           "lib"
         ],
         "name": "window-management",
-        "source": "git+https://github.com/naviapps/window-management.git?rev=13dd0a7daf086501de8d6142094aa6090e73c1d9#13dd0a7daf086501de8d6142094aa6090e73c1d9",
+        "source": "git+https://github.com/naviapps/window-management.git?rev=73f5d7d869c6eef3adbea119e8fc57646d8d5d88#73f5d7d869c6eef3adbea119e8fc57646d8d5d88",
         "targetName": "window_management",
         "version": "0.1.0"
       },
@@ -1523,7 +1523,7 @@
           "x86_64-apple-darwin": []
         },
         "inputs": {
-          "Cargo.toml": "74ed4eea88026502059fc3443a0a6e0e98714eaf3c0bb3e3a63045b7e7ebd318",
+          "Cargo.toml": "efdc87c762b81b3f1471bd69a160bf5d3cb2ad9a21c80552dea065b6cdd011e7",
           "crates/core/Cargo.toml": "41bb2e841039178ea5e05b042fc969b6cd0585901ae0d6e5d823d0c67dd5475c"
         },
         "name": "desktop-actions",
@@ -1536,7 +1536,7 @@
           "x86_64-apple-darwin": []
         },
         "inputs": {
-          "Cargo.toml": "74ed4eea88026502059fc3443a0a6e0e98714eaf3c0bb3e3a63045b7e7ebd318",
+          "Cargo.toml": "efdc87c762b81b3f1471bd69a160bf5d3cb2ad9a21c80552dea065b6cdd011e7",
           "crates/ffi/Cargo.toml": "4dbf5e5624affbf198bb42d5af82f16deca7de0345cbb55d94d76f30531d1218"
         },
         "name": "desktop-actions-ffi",
@@ -3291,14 +3291,14 @@
           "crates/core/src/geometry.rs": "e0cfb9e64c958db4c0c08a07a50afe7246b4beb1c4894554a02475188e4c0a75",
           "crates/core/src/lib.rs": "95523ccd85857aa4e545c106e4f651e25b44724b02e56f0e427f4ef101e993cb",
           "crates/core/src/requests.rs": "ed4503d103a17cc5fc6456eb9b0d395f7203495c4f6d241d3d49635aaf26ca16",
-          "crates/core/src/snapshots.rs": "63c1725d081fbad7a392f8439f6a8379dad4272e443c2a199992a8641ab7d14d",
+          "crates/core/src/snapshots.rs": "19c4c42dae78f54df4b47306b7e18456dee074eed28c2b2014ecdc85215f845e",
           "crates/core/tests/display_overlap.rs": "0c1ff10879d0b0637454c6a485b41075d7cfc45d4a851baf67d9bf1144e2d463",
           "crates/core/tests/geometry.rs": "edfe51dcb7df91f83cf55c59c86098a0cb0771a45144689aa376e35665986077",
           "crates/core/tests/requests.rs": "514cbd6947b4152101fadc6e4f19ae0626f4d7083a4f8a7136b76b877201d399",
-          "crates/core/tests/snapshots.rs": "19450e1d9809576d00e03940e222b58440185191a007c52910dbe8e0a2fbd297"
+          "crates/core/tests/snapshots.rs": "3a20cf1ad33bf0c4e08c340fe10bfaf3383a6cc5fc2b816effbb82a2fd0a3831"
         },
         "name": "window-management",
-        "source": "git+https://github.com/naviapps/window-management.git?rev=13dd0a7daf086501de8d6142094aa6090e73c1d9#13dd0a7daf086501de8d6142094aa6090e73c1d9",
+        "source": "git+https://github.com/naviapps/window-management.git?rev=73f5d7d869c6eef3adbea119e8fc57646d8d5d88#73f5d7d869c6eef3adbea119e8fc57646d8d5d88",
         "version": "0.1.0"
       },
       {
@@ -3648,8 +3648,8 @@
       "x86_64-apple-darwin"
     ],
     "workspaceInputs": {
-      "Cargo.lock": "f5c8b97c8f236d9e329ee22acfb3b86d7f6536eccdc9a5820617dcef243124dd",
-      "Cargo.toml": "74ed4eea88026502059fc3443a0a6e0e98714eaf3c0bb3e3a63045b7e7ebd318",
+      "Cargo.lock": "ef2df4fccca36fc6b1a3a37eb944d91e4e1c1db4b0acc0b5b857f6b55cee697f",
+      "Cargo.toml": "efdc87c762b81b3f1471bd69a160bf5d3cb2ad9a21c80552dea065b6cdd011e7",
       "crates/core/Cargo.toml": "41bb2e841039178ea5e05b042fc969b6cd0585901ae0d6e5d823d0c67dd5475c",
       "crates/ffi/Cargo.toml": "4dbf5e5624affbf198bb42d5af82f16deca7de0345cbb55d94d76f30531d1218",
       "rust-toolchain.toml": "6b1cf8341d9a08d76c6deb1e9df90a0b208d0ef0d00ee05e0173e9cd4f0f425d"
@@ -3703,8 +3703,8 @@
     "_desktop_actions_windows_target_destroy"
   ],
   "inputs": {
-    "Cargo.lock": "f5c8b97c8f236d9e329ee22acfb3b86d7f6536eccdc9a5820617dcef243124dd",
-    "Cargo.toml": "74ed4eea88026502059fc3443a0a6e0e98714eaf3c0bb3e3a63045b7e7ebd318",
+    "Cargo.lock": "ef2df4fccca36fc6b1a3a37eb944d91e4e1c1db4b0acc0b5b857f6b55cee697f",
+    "Cargo.toml": "efdc87c762b81b3f1471bd69a160bf5d3cb2ad9a21c80552dea065b6cdd011e7",
     "LICENSE": "e18e92825e5b064c568d67d636729c2d8669b61ea9d68b0fa5283b713d70aab1",
     "ThirdParty/Rust/COPYRIGHT": "172020dbfd5b53a226dfde77616190a48dcff519b0bc0e6deb91a8450782c4af",
     "ThirdParty/Rust/COPYRIGHT-library.html": "626556344c12679d7cab2c1aa2ce80de01937b62c2c88c62f0650a469be18799",
@@ -3840,7 +3840,7 @@
     "Artifacts/CDesktopActions.xcframework/macos-arm64_x86_64/CDesktopActions.framework/Headers": "036ae9446c4f0c59046671d1d96e2de4f606b340d8a5c1927b2d51bc293e0365",
     "Artifacts/CDesktopActions.xcframework/macos-arm64_x86_64/CDesktopActions.framework/Modules": "278b6b2d8f8418e2e4877a67a109b6e3865174e4fa7405870a643e95cbc2f783",
     "Artifacts/CDesktopActions.xcframework/macos-arm64_x86_64/CDesktopActions.framework/Resources": "c213ee8e9c523538d862da3e5716b64bf090f6a1be08914954ae33cfbda7dbb2",
-    "Artifacts/CDesktopActions.xcframework/macos-arm64_x86_64/CDesktopActions.framework/Versions/A/CDesktopActions": "1179eb446531245eb47f25e4a554ad61f24cc7f0cfebbf2a3dbbc0ef758e7112",
+    "Artifacts/CDesktopActions.xcframework/macos-arm64_x86_64/CDesktopActions.framework/Versions/A/CDesktopActions": "9636c5a71012ba5bde71a30e43a282668c0162180fa54d9c538b7fa1ac9eda43",
     "Artifacts/CDesktopActions.xcframework/macos-arm64_x86_64/CDesktopActions.framework/Versions/A/Headers/desktop_actions.h": "1a6bb31aa18730094ed32bfeeb80e1bea63d2f0589e54e4f179605bdf9fccfef",
     "Artifacts/CDesktopActions.xcframework/macos-arm64_x86_64/CDesktopActions.framework/Versions/A/Modules/module.modulemap": "e2c080e0366e2583eba5ba71dfad94deb77ce799dc06f3b6fa9a37f5f9b33f15",
     "Artifacts/CDesktopActions.xcframework/macos-arm64_x86_64/CDesktopActions.framework/Versions/A/Resources/Info.plist": "dd868704fc95ad4b32dd4c9329c4810da26651641159426ecaae7cfcd5de2453",

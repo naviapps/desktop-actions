@@ -367,13 +367,14 @@ internal static class Program
             var beforeFolders = new HashSet<ulong>();
             Require(EnumWindows((handle, _) => { beforeFolders.Add(unchecked((ulong)handle)); return true; }, 0),
                 "Cannot capture top-level window handles before opening the owned folder.");
+            using var newFolderWindows = new WindowSnapshotFilter(excludedWindowIdentifiers: beforeFolders);
             var folder = await WindowsActionExecutor.ExecuteAsync(ActionRequest.Create("action.workspace.open-folder", JsonSerializer.SerializeToElement(ownedFolder)));
             Require(folder.FinalResult.Status == ActionResultStatus.Success, "Owned folder open failed.");
             await Wait(() =>
             {
                 // Explorer appends a localized application name to its native window caption.
-                var candidates = WindowsDesktop.GetWindows().Where(w => !beforeFolders.Contains(w.Identity.Handle)
-                    && (w.Title == ownedFolderName || w.Title.StartsWith(ownedFolderName + " - ", StringComparison.Ordinal))
+                var candidates = WindowsDesktop.GetWindows(newFolderWindows).Where(w =>
+                    (w.Title == ownedFolderName || w.Title.StartsWith(ownedFolderName + " - ", StringComparison.Ordinal))
                     && IsOwnedFolderWindow(w)).Take(2).ToArray();
                 if (candidates.Length != 1) return false;
                 explorer = candidates[0];
@@ -394,7 +395,8 @@ internal static class Program
             // Both windows share one process; closing either must never become process termination.
             await Shortcut("ctrl+n");
             await Wait(() => state.Read().CloseWindow != 0, "owned secondary window");
-            var secondary = WindowsDesktop.GetWindows().Single(w => w.Identity.Handle == state.Read().CloseWindow);
+            using var secondaryWindow = new WindowSnapshotFilter(includedWindowIdentifiers: [state.Read().CloseWindow]);
+            var secondary = WindowsDesktop.GetWindows(secondaryWindow).Single();
             Require(secondary.Identity.ProcessId == identity.ProcessId, "Secondary window must share the owned process.");
             var preservedText = state.Read().Text;
             var closeRequest = ActionRequest.Create("action.window.close");
@@ -422,7 +424,7 @@ internal static class Program
             await Focus(secondary.Identity);
             var accepted = await WindowsActionExecutor.ExecuteAsync(ActionRequest.Create("action.window.close"));
             Require(accepted.FinalResult.Status == ActionResultStatus.Success, "Second ordinary close failed.");
-            await Wait(() => !WindowsDesktop.GetWindows().Any(w => w.Identity == secondary.Identity), "owned secondary close");
+            await Wait(() => !WindowsDesktop.GetWindows(secondaryWindow).Any(w => w.Identity == secondary.Identity), "owned secondary close");
             Require(!child.HasExited && WindowsDesktop.GetWindow(identity).Identity == identity, "Single-window close must leave the sibling window and process alive.");
             Require(state.Read().Text == preservedText, "Single-window close changed sibling input.");
             steps.Add("captured target rejected the sibling window and a guarded run kept its own snapshot; ordinary close preserved the sibling window");
