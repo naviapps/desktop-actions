@@ -26,7 +26,7 @@ with Windows and macOS hosts.
 ### Build the macOS packages locally
 
 On macOS, [build the package pair for ARM64 and x64](https://github.com/naviapps/desktop-actions/blob/main/README.md#build-the-macos-nuget-packages-locally)
-using the tracked frameworks. Use `.native-build/macos-packages/` as the local feed.
+using source-built frameworks. Use `.native-build/macos-packages/` as the local feed.
 
 ### Build the Windows x64 packages locally
 

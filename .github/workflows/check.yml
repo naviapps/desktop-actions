@@ -25,5 +25,6 @@ jobs:
     uses: naviapps/sdk-tooling/.github/workflows/check-sdk.yml@main
     with:
       platform: ${{ inputs.platform || 'all' }}
+      prepare-native: true
       windows: rust
       native-aot: ${{ inputs.native-aot == true }}

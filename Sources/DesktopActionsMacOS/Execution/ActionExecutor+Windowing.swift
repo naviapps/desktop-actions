@@ -5,21 +5,25 @@ extension ActionExecutor {
     -> ActionResult
   {
     try checkCancellation()
+    let result: ActionResult
     do {
       let controller = dependencies.makeFocusedWindowController()
-      try await controller.perform(execution)
+      result = try await controller.perform(execution)
     } catch {
       try checkCancellation()
-      return windowingResult(for: error)
+      result = windowingResult(for: error)
     }
     try checkCancellation()
-    return .success
+    if case .failure(let error) = result {
+      return failureResult(error, logLevel: error.code == .permissionDenied ? .warning : .error)
+    }
+    return result
   }
 
   private func windowingResult(for error: FocusedWindowControlError) -> ActionResult {
     switch error {
     case .accessibilityNotTrusted:
-      return permissionDeniedResult(.accessibility)
+      return .failure(.permissionDenied(.accessibility))
     case .targetWindowUnavailable:
       return .skipped(.noFocusedWindow)
     case .invalidAccessibilityValue(let operation):
@@ -32,14 +36,12 @@ extension ActionExecutor {
       )
     case .accessibilityOperationFailed(let error):
       return focusedWindowFailure(reason: "Accessibility window operation failed: \(error)")
-    case .displayNotFound(let screen):
-      return notFoundResult("Window screen not found: \(screen)")
     case .unexpected(let description):
       return focusedWindowFailure(reason: "unexpected error: \(description)")
     }
   }
 
   private func focusedWindowFailure(reason: String) -> ActionResult {
-    internalErrorResult("Focused-window action failed: \(reason)")
+    .failure(.internalError("Focused-window action failed: \(reason)"))
   }
 }

@@ -7,7 +7,6 @@ package enum FocusedWindowControlError: Error, Equatable, Sendable {
   case invalidAccessibilityValue(String)
   case unsupportedAccessibilityOperation(String)
   case accessibilityOperationFailed(String)
-  case displayNotFound(String)
   case unexpected(String)
 
   package init(_ error: WindowAccessibilityError) {
@@ -24,16 +23,9 @@ package enum FocusedWindowControlError: Error, Equatable, Sendable {
       self = .accessibilityOperationFailed("\(operation.rawValue): \(failure.rawValue)")
     }
   }
-
-  package init(_ error: WindowPlacerError) {
-    switch error {
-    case .displayNotFound(let screen):
-      self = .displayNotFound(String(describing: screen))
-    }
-  }
 }
 
 package protocol FocusedWindowControlling: Sendable {
   @MainActor
-  func perform(_ execution: WindowingExecution) throws(FocusedWindowControlError)
+  func perform(_ execution: WindowingExecution) throws(FocusedWindowControlError) -> ActionResult
 }

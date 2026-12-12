@@ -1,4 +1,5 @@
 //! C ABI for desktop action value and bounded execution reducers.
+mod macos;
 mod result;
 mod run;
 mod sequence;

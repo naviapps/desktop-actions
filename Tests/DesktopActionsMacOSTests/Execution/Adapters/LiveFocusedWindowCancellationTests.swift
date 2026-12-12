@@ -21,8 +21,9 @@ final class LiveFocusedWindowCancellationTests: XCTestCase {
       let controller = LiveFocusedWindowController {
         XCTAssertEqual($0, operation)
         effects.record()
+        return .success
       }
-      try await controller.perform(operation)
+      _ = try await controller.perform(operation)
     }
 
     XCTAssertEqual(effects.invocationCount, Self.operations.count)
@@ -30,12 +31,15 @@ final class LiveFocusedWindowCancellationTests: XCTestCase {
 
   func testAlreadyCancelledAdapterSkipsEveryNativeOperation() async throws {
     let effects = InvocationRecorder()
-    let controller = LiveFocusedWindowController { _ in effects.record() }
+    let controller = LiveFocusedWindowController { _ in
+      effects.record()
+      return .success
+    }
     let operations = Self.operations
     let task = Task.detached { @Sendable in
       withUnsafeCurrentTask { $0?.cancel() }
       for operation in operations {
-        try await controller.perform(operation)
+        _ = try await controller.perform(operation)
       }
     }
 
@@ -52,7 +56,10 @@ final class LiveFocusedWindowCancellationTests: XCTestCase {
       let reachedController = expectation(description: "Executor reached the controller factory")
       let releaseController = DispatchSemaphore(value: 0)
       let leavingFactory = DispatchSemaphore(value: 0)
-      let controller = LiveFocusedWindowController { _ in effects.record() }
+      let controller = LiveFocusedWindowController { _ in
+        effects.record()
+        return .success
+      }
       let executor = Self.executor(
         logs: logs, keys: keys,
         makeController: {
@@ -83,8 +90,14 @@ final class LiveFocusedWindowCancellationTests: XCTestCase {
     for operation in Self.operations {
       let logs = InvocationRecorder()
       let keys = TestKeyEventPoster()
-      let controller = LiveFocusedWindowController { _ in
-        try Self.cancelAndFail()
+      let controller = LiveFocusedWindowController { operation in
+        withUnsafeCurrentTask { $0?.cancel() }
+        switch operation {
+        case .placeFocusedWindow, .moveFocusedWindow:
+          return .failure(.internalError("Window operation failed"))
+        default:
+          throw WindowAccessibilityError.unsupportedAccessibilityOperation(.setFrame)
+        }
       }
       let executor = Self.executor(
         logs: logs, keys: keys, makeController: { controller })
@@ -141,11 +154,6 @@ final class LiveFocusedWindowCancellationTests: XCTestCase {
       .init(method: .windowing(operation)),
       .init(method: .keyEvent(virtualKeyCode: 0), isFallback: true),
     ])
-  }
-
-  private static func cancelAndFail() throws {
-    withUnsafeCurrentTask { $0?.cancel() }
-    throw WindowAccessibilityError.unsupportedAccessibilityOperation(.setFrame)
   }
 
   private static func assertCancelled(

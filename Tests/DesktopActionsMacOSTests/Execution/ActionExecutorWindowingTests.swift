@@ -1,8 +1,9 @@
 import DesktopActions
-import DesktopActionsMacOS
 import WindowManagement
 import WindowManagementMacOS
 import XCTest
+
+@testable import DesktopActionsMacOS
 
 final class ActionExecutorWindowingTests: XCTestCase {
   func testCloseRequiresAccessibilityAndRequestsExactlyOneWindowClose() async throws {
@@ -145,15 +146,6 @@ final class ActionExecutorWindowingTests: XCTestCase {
         )
       ),
       .accessibilityOperationFailed("setFrame: cannotComplete")
-    )
-  }
-
-  func testWindowPlacerErrorsMapToStableInternalClassification() {
-    XCTAssertEqual(
-      FocusedWindowControlError(
-        WindowPlacerError.displayNotFound(.orderedIndex(99))
-      ),
-      .displayNotFound("orderedIndex(99)")
     )
   }
 
@@ -393,30 +385,28 @@ final class ActionExecutorWindowingTests: XCTestCase {
 
   func testWindowPlacementMapsMissingScreenToNotFound() async throws {
     let logs = LogRecorder()
-    let recorder = TestFocusedWindowController(
-      placeError: .displayNotFound("orderedIndex(99)")
-    )
+    // macOS display identifiers are 32-bit. This request can never reach an AX write.
+    let placement = WindowPlacementRequest(placement: .fill, display: .displayIdentifier(.max))
     let executor = ActionExecutor(
       configuration: .init(
         permissions: .init(ensureAccessibility: { true }),
         log: { level, message in logs.record(level, message) }
       ),
-      dependencies: makeActionExecutorDependencies(makeFocusedWindowController: { recorder })
+      dependencies: makeActionExecutorDependencies(
+        makeFocusedWindowController: { LiveFocusedWindowController() })
     )
 
     let outcome = try await executor.execute(
       plan: ActionPlan(steps: [
-        ActionStep(method: .windowing(.placeFocusedWindow(.init(placement: .fill))))
+        ActionStep(method: .windowing(.placeFocusedWindow(placement)))
       ]))
 
     guard case .failure(let error) = outcome.finalResult else {
       return XCTFail("Expected failure")
     }
     XCTAssertEqual(error.code, .notFound)
-    XCTAssertTrue(error.diagnosticMessage.contains("Window screen not found"))
-    XCTAssertTrue(error.diagnosticMessage.contains("orderedIndex(99)"))
-    XCTAssertTrue(
-      logs.contains(level: .error, message: "Window screen not found: orderedIndex(99)")
-    )
+    let diagnostic = "Window screen not found: displayIdentifier(\(UInt64.max))"
+    XCTAssertEqual(error.diagnosticMessage, diagnostic)
+    XCTAssertTrue(logs.contains(level: .error, message: diagnostic))
   }
 }

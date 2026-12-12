@@ -34,24 +34,22 @@ gesture matching and product UI.
 - Swift guides for [the shared action model](docs/swift.md),
   [macOS execution](docs/swift-macos.md)
   and [SwiftUI controls](docs/swiftui.md)
-- [C header bundled in the framework](Artifacts/CDesktopActions.xcframework/macos-arm64_x86_64/CDesktopActions.framework/Versions/A/Headers/desktop_actions.h) and
-  [.NET guide](bindings/dotnet/README.md)
+- [C installation](#c) and [.NET guide](bindings/dotnet/README.md)
 
 ## Installation
 
 ### Swift
 
-Swift consumers add `https://github.com/naviapps/desktop-actions.git`, pin a full
-commit ID and select `DesktopActions`, `DesktopActionsMacOS` or the optional `DesktopActionsSwiftUI`. The tracked native
-framework needs no Rust build on the consumer's machine. Consumers that use window
-request types directly also declare the `WindowManagement` product from the pinned
-`window-management` dependency. The macOS adapter also consumes the pinned
-`DesktopApplications` / `DesktopApplicationsMacOS` products from `desktop-applications`.
+Check out the desired DesktopActions revision in a sibling directory. Install the
+[development tools](#development-and-validation) and run
+`mise exec -- make prepare-native` in the SDK checkout. This builds the universal
+DesktopActions framework and prepares WindowManagement at the revision in
+`Cargo.lock`. Historical revisions that bundle both frameworks remain available
+through their original Git pins.
 
-For example, this complete client manifest selects all three public products.
-Replace the revision placeholder with the published 40-character commit ID of
-the SDK build you intend to install. Put client source in
-`Sources/ActionClient/main.swift`.
+Use a local SwiftPM dependency to select `DesktopActions`, `DesktopActionsMacOS`
+or `DesktopActionsSwiftUI`. This example selects all three products and uses
+`Sources/ActionClient/main.swift` as its entry point.
 
 ```swift
 // swift-tools-version: 6.3
@@ -61,9 +59,7 @@ let package = Package(
   name: "ActionClient",
   platforms: [.macOS(.v26)],
   dependencies: [
-    .package(
-      url: "https://github.com/naviapps/desktop-actions.git",
-      revision: "FULL_40_CHARACTER_PUBLISHED_COMMIT_ID"),
+    .package(path: "../desktop-actions"),
   ],
   targets: [
     .executableTarget(
@@ -77,11 +73,11 @@ let package = Package(
 )
 ```
 
-The selected SDK revision's [Package.swift](Package.swift) owns its immutable
-`desktop-applications` and `window-management` revisions and its public
-`swift-subprocess` requirement. Retain the client's `Package.resolved` to record
-the selected public dependency revisions. SwiftPM resolves these dependencies
-without the SDK's developer tooling or package-path overrides.
+Clients that construct window request values can also depend on
+`../desktop-actions/.deps/window-management` and select `WindowManagement`.
+Hosts with a prepared checkout at the same revision can set
+`WINDOW_MANAGEMENT_PACKAGE_PATH` to share it across the SwiftPM graph.
+Retain the client's `Package.resolved` to record its remote dependencies.
 
 ### Rust
 
@@ -103,11 +99,11 @@ values. Use the exact revision in the selected DesktopActions commit's
 
 ### C
 
-For C on macOS 26 or later, install `CDesktopActions.framework` from
-`Artifacts/CDesktopActions.xcframework/macos-arm64_x86_64`, preserving the
-framework symlinks and retained notices. Use the Clang from the macOS developer
-tools and include `<CDesktopActions/desktop_actions.h>`. Set `framework_dir` to
-the absolute directory containing the installed framework:
+For C on macOS 26 or later, run `mise exec -- make native` and install
+`CDesktopActions.framework` from `Artifacts/CDesktopActions.xcframework/macos-arm64_x86_64`.
+Preserve the framework symlinks and retained notices. Use the Clang from the macOS
+developer tools and include `<CDesktopActions/desktop_actions.h>`. Set
+`framework_dir` to the absolute directory containing the installed framework:
 
 ```sh
 xcrun clang -std=c17 -mmacosx-version-min=26.0 consumer.c \
@@ -243,8 +239,8 @@ macOS and Windows and is unsafe to retry because focus can change after a close.
 
 ## Development and validation
 
-Run `make test` for strict Swift tests with Xcode and Swift 6.3 or newer on
-macOS 26 or newer. Swift uses the tracked native framework.
+Run `mise exec -- make test` for strict Swift tests with Xcode and Swift 6.3 or
+newer on macOS 26 or newer.
 
 The full check also needs the [pinned Rust toolchain](rust-toolchain.toml),
 .NET 10 and mise 2026.10.15 or later. [`sdk-tooling.toml`](sdk-tooling.toml) pins
@@ -253,20 +249,25 @@ public SDK Tooling and declares SDK-owned fixtures. Run from the repository root
 ```sh
 mise trust mise.toml
 mise install
-mise exec -- cargo fetch --locked --target host-tuple
+mise exec -- rustup target add aarch64-apple-darwin x86_64-apple-darwin
+mise exec -- cargo fetch --locked
 mise exec -- make check
 ```
 
-`mise install` may download tools. Select Xcode with `DEVELOPER_DIR` when needed. For local host development, set
-`DESKTOP_APPLICATIONS_PACKAGE_PATH` and `WINDOW_MANAGEMENT_PACKAGE_PATH` to the
-same checkouts declared by that host. Without overrides SwiftPM uses immutable pins.
-Keep the Rust and Swift revisions aligned for DesktopApplications and WindowManagement.
+`mise install` may download tools. Select Xcode with `DEVELOPER_DIR` when needed.
+For local host development, use `DESKTOP_APPLICATIONS_PACKAGE_PATH` and
+`WINDOW_MANAGEMENT_PACKAGE_PATH` to share the host's prepared SDK checkouts.
 
 `make check` runs the source checks, Rust workspace tests and Clippy, strict
 Swift tests and the standalone Swift consumer. The first invocation of the
 shared tool can fetch its pinned revision without private credentials. The
 [SDK workflow](.github/workflows/check.yml) runs the Swift tests and consumer on
 macOS 26 and 27 and the Rust workspace tests on Windows x64.
+
+The native framework includes the selected Cargo dependency notices from
+[`ThirdParty/`](ThirdParty/). The objc2 registry notice manifest identifies the
+crate archives and their source commits. The selected packages use the MIT terms
+from the [upstream license text](https://github.com/madsmtm/objc2/blob/ee9a7ada2131f5944b8750428e265c15632f2a19/LICENSE-MIT.txt).
 
 ### Consumer installation checks
 
@@ -317,9 +318,10 @@ mise run sdk-tooling -- distribution check
 
 This includes the installed Rust and C consumers and prepares the public
 WindowManagement mirror in a temporary directory. Use
-`mise exec -- make check-distribution` to verify the tracked framework, build
+`mise exec -- make check-distribution` to prepare the frameworks, build
 the Swift products in release mode and test the [distribution drivers](distribution/).
 For a detailed Swift dependency-graph check, run
+`mise exec -- make prepare-native` followed by
 `mise run sdk-tooling -- swift-consumer --distribution`.
 
 Independent package consumers live in [`fixtures/consumers/`](https://github.com/naviapps/desktop-actions/tree/main/fixtures/consumers).
@@ -335,7 +337,7 @@ Check out the desired DesktopActions commit and install the
 mise run sdk-tooling -- python -m distribution.verify_macos --retain-packages
 ```
 
-The verifier uses the tracked frameworks and the WindowManagement revision in
+The verifier builds both frameworks from source using the WindowManagement revision in
 `Cargo.lock`. It saves both packages and their SHA-256 receipts in
 `.native-build/macos-packages/` after the independent consumers pass. Move an
 existing `macos-packages/` feed before making another candidate.

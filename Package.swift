@@ -30,9 +30,11 @@ let package = Package(
       url: "https://github.com/swiftlang/swift-subprocess.git",
       .upToNextMinor(from: "1.0.2")
     ),
-    dependency(
-      "window-management", environment: "WINDOW_MANAGEMENT_PACKAGE_PATH",
-      revision: "467ce654952ab1da1ee54b856099d6a2683e0a4b"
+    .package(
+      name: "window-management",
+      path: Context.environment["WINDOW_MANAGEMENT_PACKAGE_PATH"].flatMap {
+        $0.isEmpty ? nil : $0
+      } ?? ".deps/window-management"
     ),
   ],
   targets: [

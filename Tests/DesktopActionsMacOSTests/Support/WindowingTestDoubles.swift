@@ -31,7 +31,7 @@ final class TestFocusedWindowController: FocusedWindowControlling, @unchecked Se
   }
 
   @MainActor
-  func perform(_ execution: WindowingExecution) throws(FocusedWindowControlError) {
+  func perform(_ execution: WindowingExecution) throws(FocusedWindowControlError) -> ActionResult {
     switch execution {
     case .closeForegroundWindow:
       if let closeError { throw closeError }
@@ -49,6 +49,7 @@ final class TestFocusedWindowController: FocusedWindowControlling, @unchecked Se
       if let moveError { throw moveError }
       lock.withLock { move = request }
     }
+    return .success
   }
 
   var recordedCloseCalls: Int { lock.withLock { closeCalls } }

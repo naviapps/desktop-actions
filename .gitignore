@@ -14,6 +14,8 @@ xcuserdata/
 
 /target/
 /.native-build/
+/.deps/
+/Artifacts/
 /crates/ffi/include/desktop_actions.h
 /crates/ffi/module.modulemap
 /bindings/dotnet/**/bin/

@@ -1,5 +1,5 @@
 [tooling]
-revision = "2ee88226c0722f56e5b2fa8cfcef510b4ae0fb83"
+revision = "d5ed1492df0dcb59c1cc69aaa05ca9d3357040cc"
 
 [[native.artifacts]]
 id = "sdk"
@@ -7,7 +7,17 @@ symbol_prefix = "desktop_actions_"
 minimum_macos = "26.0"
 
 [checks.swift]
-inputs = ["Package.swift", "Sources", "Artifacts", "ThirdParty"]
+inputs = [
+  "Package.swift",
+  "Sources",
+  "Artifacts",
+  "ThirdParty",
+  ".deps/window-management/Package.swift",
+  ".deps/window-management/Sources",
+  ".deps/window-management/Artifacts",
+  ".deps/window-management/ThirdParty",
+  ".deps/window-management/LICENSE",
+]
 executable = "DesktopActionsConsumer"
 
 [checks.rust_c]
@@ -33,6 +43,8 @@ fixtures = [
 [distribution.macos]
 commands = [
   ["xcrun", "swift", "--version"],
+  ["rustup", "target", "add", "aarch64-apple-darwin", "x86_64-apple-darwin"],
+  ["cargo", "fetch", "--locked"],
   ["make", "check-distribution"],
   [
     "git",

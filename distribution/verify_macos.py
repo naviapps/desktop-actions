@@ -8,7 +8,6 @@ import sys
 from pathlib import Path
 
 from sdk_tooling.adapters import git, load, tooling_command
-from sdk_tooling.c_headers import prepare_generated
 from sdk_tooling.dotnet import subprocess_environment
 from sdk_tooling.manifest import read_section
 from sdk_tooling.native_plan import ffi_product
@@ -29,6 +28,7 @@ from distribution.nuget import (
     verify_acceptance,
     verify_snapshot,
 )
+from distribution.prepare_window_management import prepare_native
 
 MACOS_RUNTIMES = ("osx-arm64", "osx-x64")
 MACOS_FEED = Path(".native-build/macos-packages")
@@ -64,6 +64,7 @@ def pack_pair(root, runtimes, work, *, dependency_source=None):
     environment = subprocess_environment()
     environment["NUGET_PACKAGES"] = str(work / "restore")
     dependency_environment = environment | {"MISE_TRUSTED_CONFIG_PATHS": str(dependency)}
+    prepare_native(dependency, environment=environment)
     dependency_package = pack_window_management(
         metadata,
         ["mise", "run", "sdk-tooling", "--", "distribution", "pack-nuget"],
@@ -72,7 +73,7 @@ def pack_pair(root, runtimes, work, *, dependency_source=None):
         dependency_environment,
     )
     verify_snapshot(dependency, revision)
-    prepare_generated(root, env=environment)
+    prepare_native(root, environment=environment)
     package = pack_sdk(
         xcframework(root),
         load,

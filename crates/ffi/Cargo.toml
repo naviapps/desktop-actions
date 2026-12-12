@@ -21,5 +21,14 @@ desktop-actions = { path = "../core" }
 serde.workspace = true
 serde_json.workspace = true
 
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = { version = "=0.6.5", default-features = false, features = ["std"] }
+objc2-application-services = { version = "=0.3.2", default-features = false, features = [
+  "std",
+  "HIServices",
+  "AXError",
+] }
+window-management-macos.workspace = true
+
 [target.'cfg(windows)'.dependencies]
 desktop-actions-windows = { path = "../windows" }

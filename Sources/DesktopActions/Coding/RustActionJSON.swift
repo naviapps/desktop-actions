@@ -126,6 +126,23 @@ enum RustActionJSON {
   }
 }
 
+extension WindowingExecution {
+  @MainActor
+  package func performNativeFocusedPlacement() throws -> ActionResult {
+    let data = try JSONEncoder().encode(ActionMethod.windowing(self))
+    let result = ActionResult(
+      projection: try RustActionJSON.decode(
+        ActionResult.Projection.self, from: data,
+        using: desktop_actions_macos_perform_focused_placement))
+    guard case .failure(let error) = result, error.code == .notFound else { return result }
+    let screen =
+      if case .placeFocusedWindow(let request) = self { String(describing: request.display) } else {
+        "containingWindow"
+      }
+    return .failure(.notFound("\(error.diagnosticMessage): \(screen)"))
+  }
+}
+
 extension ActionPlatform {
   fileprivate var nativeValue: UInt32 {
     switch self {
