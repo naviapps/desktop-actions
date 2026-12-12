@@ -326,26 +326,29 @@ struct PendingStep {
 /// selection, permission aggregation or Automation-denial notification policy.
 pub struct ActionExecution {
     platform: Platform,
+    macos_editing_letter: Option<u8>,
     progress: ExecutionProgress,
 }
 impl ActionExecution {
     pub fn new(plan: Plan) -> Self {
-        Self::start(plan.steps, plan.platform)
+        Self::start(plan.steps, plan.platform, None)
     }
 
     /// Builds the executable steps without computing inspection metadata.
     pub fn for_action(action: &ActionRequest, platform: Platform) -> Self {
-        Self::start(Plan::action_steps(action, platform), platform)
+        let (steps, macos_editing_letter) = Plan::action_steps(action, platform);
+        Self::start(steps, platform, macos_editing_letter)
     }
 
     /// Normalizes the supplied instructions for execution.
     pub fn from_steps(steps: Vec<Step>, platform: Platform) -> Self {
-        Self::start(Plan::normalize_steps(steps, platform), platform)
+        Self::start(Plan::normalize_steps(steps, platform), platform, None)
     }
 
-    fn start(steps: Vec<Step>, platform: Platform) -> Self {
+    fn start(steps: Vec<Step>, platform: Platform, macos_editing_letter: Option<u8>) -> Self {
         Self {
             platform,
+            macos_editing_letter,
             progress: ExecutionProgress::Running {
                 steps: steps.into_iter(),
                 attempts: vec![],
@@ -356,6 +359,11 @@ impl ActionExecution {
     /// Platform whose instructions and permission requirements this run uses.
     pub fn platform(&self) -> Platform {
         self.platform
+    }
+    /// Logical letter for the sole step of an actual macOS editing action.
+    /// A supplied plan keeps its physical keystrokes.
+    pub fn macos_editing_letter(&self) -> Option<u8> {
+        self.macos_editing_letter
     }
     pub fn next_step(&mut self) -> Result<Option<(u64, Step)>, ExecutionError> {
         let ExecutionProgress::Running {

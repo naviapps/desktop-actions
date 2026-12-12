@@ -54,7 +54,7 @@ both source revisions and the accepted file hashes.
 
 Verify each `.nupkg` against the `sha256` value in its adjacent `.nupkg.json`
 receipt. Put both packages from the same build in one local feed. The native
-ABI is 6.
+ABI is 7.
 
 In a new .NET 10 project directory, use the exact version in the package filename
 and the absolute path to the local feed.

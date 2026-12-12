@@ -8,13 +8,12 @@ use desktop_actions::{
     catalog, macos_key_code,
 };
 use desktop_actions::{
-    ActionKind, ExecutionPool, KeyStroke, MacosEditingChord, Plan, Platform, Step, SystemKey,
-    Terminal, parse_shortcut,
+    ActionKind, ExecutionPool, KeyStroke, Plan, Platform, Step, SystemKey, Terminal, parse_shortcut,
 };
 use std::sync::Mutex;
 
 /// Native ABI version for the C header and Swift and .NET bindings.
-pub const DESKTOP_ACTIONS_ABI_VERSION: u32 = 6u32;
+pub const DESKTOP_ACTIONS_ABI_VERSION: u32 = 7u32;
 
 /// Owned immutable UTF-8 JSON or error text. Views are borrowed until destruction.
 pub struct DesktopActionsJson {
@@ -290,40 +289,6 @@ pub unsafe extern "C" fn desktop_actions_preflight(
             Ok(serde_json::to_vec(&plan.metadata).expect("native plan metadata"))
         })
     }
-}
-
-#[repr(C)]
-#[derive(Default)]
-pub struct DesktopActionsMacosEditingChord {
-    pub letter: u16,
-    pub key_code: u16,
-    pub modifiers: u16,
-}
-
-/// Returns the lowercase ASCII letter and canonical macOS stroke of a dedicated
-/// editing action. Invalid identifiers and other actions return zero fields.
-///
-/// # Safety
-/// The UTF-8 catalog identifier must be readable for length bytes.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn desktop_actions_macos_editing_chord(
-    data: *const u8,
-    length: usize,
-) -> DesktopActionsMacosEditingChord {
-    let Some(bytes) = (unsafe { input_bytes(data, length) }) else {
-        return DesktopActionsMacosEditingChord::default();
-    };
-    std::str::from_utf8(bytes)
-        .ok()
-        .and_then(ActionKind::from_identifier)
-        .and_then(MacosEditingChord::for_kind)
-        .map_or_else(DesktopActionsMacosEditingChord::default, |chord| {
-            DesktopActionsMacosEditingChord {
-                letter: u16::from(chord.letter),
-                key_code: chord.key_code,
-                modifiers: chord.modifiers,
-            }
-        })
 }
 
 /// # Safety

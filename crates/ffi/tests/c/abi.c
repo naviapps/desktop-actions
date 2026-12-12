@@ -142,17 +142,6 @@ static void planning(void) {
     expect_invalid_input(desktop_actions_preflight((const uint8_t *)request, strlen(request), 0, 2));
 }
 
-static void macos_editing_chord(void) {
-    const char redo[] = "action.editing.redo";
-    DesktopActionsMacosEditingChord chord =
-        desktop_actions_macos_editing_chord((const uint8_t *)redo, sizeof(redo) - 1);
-    assert(chord.letter == 'z' && chord.key_code == 6 && chord.modifiers == 3);
-    chord = desktop_actions_macos_editing_chord((const uint8_t *)redo, 1);
-    assert(chord.letter == 0 && chord.key_code == 0 && chord.modifiers == 0);
-    chord = desktop_actions_macos_editing_chord(NULL, 1);
-    assert(chord.letter == 0 && chord.key_code == 0 && chord.modifiers == 0);
-}
-
 static void action_run_ownership(void) {
     const char *request = "{\"kind\":\"action.editing.copy\"}";
     DesktopActionsActionRun *run =
@@ -173,6 +162,7 @@ static void action_run_ownership(void) {
     char *legacy_instruction = take_json_text(instruction, NULL);
     assert(strstr(legacy_instruction, "\"keyCode\":8"));
     assert(!strstr(legacy_instruction, "requiredPermissions"));
+    assert(!strstr(legacy_instruction, "macosEditingLetter"));
     free(legacy_instruction);
     char *copy = take_json_text(owner, NULL);
     assert(strstr(copy, "\"status\":\"success\""));
@@ -188,6 +178,11 @@ static void action_run_ownership(void) {
         desktop_actions_run_destroy(run);
         char *current_instruction = take_json_text(instruction, NULL);
         assert(strstr(current_instruction, permissions[target]));
+        if (target == 0) {
+            assert(strstr(current_instruction, "\"macosEditingLetter\":99"));
+        } else {
+            assert(!strstr(current_instruction, "macosEditingLetter"));
+        }
         free(current_instruction);
     }
 
@@ -323,7 +318,6 @@ int main(void) {
     text_input();
     input_metadata();
     planning();
-    macos_editing_chord();
     semantic_editing_contract();
     action_run_ownership();
     windows_lifetime_without_effects();

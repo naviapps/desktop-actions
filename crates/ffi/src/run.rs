@@ -56,7 +56,9 @@ pub unsafe extern "C" fn desktop_actions_run_next(
 }
 /// # Safety
 /// Run must be live. Claims a step like desktop_actions_run_next, adding ordered
-/// requiredPermissions to its object. Completion and errors have the same shape.
+/// requiredPermissions and an optional macosEditingLetter (lowercase ASCII) to
+/// its object. The letter is present only for a dedicated macOS editing action.
+/// Completion and errors have the same shape.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn desktop_actions_run_next_with_permissions(
     run: *const DesktopActionsActionRun,
@@ -83,6 +85,8 @@ unsafe fn next_step(
         step: Step,
         #[serde(skip_serializing_if = "Option::is_none")]
         required_permissions: Option<Permissions>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        macos_editing_letter: Option<u8>,
     }
     let mut state = run.0.lock().unwrap_or_else(|e| e.into_inner());
     let Ok(step) = state.next_step() else {
@@ -97,6 +101,7 @@ unsafe fn next_step(
                     .expect("native step claimed"),
             )
         }),
+        macos_editing_letter: state.macos_editing_letter().filter(|_| include_permissions),
         step,
     });
     drop(state);

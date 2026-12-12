@@ -60,30 +60,26 @@ public actor ActionExecutor {
     _ action: ActionRequest, beforeStep: (@Sendable () async -> Bool)?
   ) async throws(CancellationError) -> ActionExecutionReport {
     try checkCancellation()
-    guard action.kind.category == .editing else {
-      return try await execute(context: .init(action: action), beforeStep: beforeStep)
-    }
-    let plan = ActionPreflight.plan(for: action)
-    guard let editing = LayoutAwareEditingAction(action.kind), editing.matches(plan) else {
-      try checkCancellation()
-      return .init(
-        result: failureResult(
-          .unsupportedAction("Unexpected native plan for the dedicated editing action."),
-          logLevel: .warning))
-    }
-    return try await execute(context: .init(plan: plan), beforeStep: beforeStep, editing: editing)
+    return try await execute(context: .init(action: action), beforeStep: beforeStep)
   }
 
   private func execute(
     context: ActionExecutionContext,
-    beforeStep: (@Sendable () async -> Bool)? = nil,
-    editing: LayoutAwareEditingAction? = nil
+    beforeStep: (@Sendable () async -> Bool)? = nil
   ) async throws(CancellationError) -> ActionExecutionReport {
     try checkCancellation()
     let clock = ContinuousClock()
     while let next = context.next() {
       try checkCancellation()
-      let step = next.step
+      let editing = next.macosEditingLetter.flatMap {
+        LayoutAwareEditingAction(letter: $0, instruction: next)
+      }
+      guard next.macosEditingLetter == nil || editing != nil else {
+        return .init(
+          result: failureResult(
+            .unsupportedAction("Unexpected native plan for the dedicated editing action."),
+            logLevel: .warning))
+      }
       let start = clock.now
       let failure = try await prerequisiteFailure(for: next, beforeStep: beforeStep)
       let result: ActionResult
@@ -98,7 +94,7 @@ public actor ActionExecutor {
           }
           result = failure
         } else {
-          result = try await execute(step.method)
+          result = try await execute(next.step.method)
         }
       }
       try checkCancellation()

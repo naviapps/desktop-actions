@@ -3,22 +3,16 @@ import DesktopActions
 
 struct LayoutAwareEditingAction: Sendable {
   let letter: EditingKeyResolver.Letter
-  let stroke: ActionKeyStroke
+  let shift: Bool
 
-  init?(_ kind: ActionKind) {
-    guard let chord = ActionPreflight.macOSEditingChord(for: kind),
-      let letter = EditingKeyResolver.Letter(rawValue: chord.letter),
-      [.command, [.command, .shift]].contains(chord.stroke.modifiers)
+  init?(letter: UInt16, instruction: ActionExecutionContext.Next) {
+    guard let letter = EditingKeyResolver.Letter(rawValue: letter),
+      case .keyEvent(let stroke) = instruction.step.method,
+      !instruction.step.isFallback, instruction.requiredPermissions == [.accessibility],
+      [.command, [.command, .shift]].contains(stroke.modifiers)
     else { return nil }
     self.letter = letter
-    stroke = chord.stroke
-  }
-
-  var shift: Bool { stroke.modifiers.contains(.shift) }
-
-  func matches(_ plan: ActionPlan) -> Bool {
-    plan.steps == [.init(method: .keyEvent(stroke))]
-      && plan.permissionRequirements == .init(primary: [.accessibility], fallback: [])
+    shift = stroke.modifiers.contains(.shift)
   }
 }
 

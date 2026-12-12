@@ -94,8 +94,8 @@ event. This ordering applies to the SDK's posts, not input from other sources.
 Dedicated `copy`, `cut`, `paste`, `undo`, `redo`, `selectAll`, and `findInApp` actions
 resolve Command-C, Command-X, Command-V, Command-Z, Command-Shift-Z, Command-A,
 and Command-F on the current effective keyboard layout after Accessibility and
-host admission. The logical letter and canonical stroke come from the same Rust
-editing action definition.
+host admission. Rust supplies the logical letter alongside its validated
+canonical step.
 The executor checks the selected input source, layout and hardware type again
 immediately before sending the pair. A missing, ambiguous or changed mapping
 returns an unsupported-action failure and posts nothing. Explicit keyboard

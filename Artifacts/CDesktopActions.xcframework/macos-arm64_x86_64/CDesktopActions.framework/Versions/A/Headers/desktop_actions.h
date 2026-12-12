@@ -8,7 +8,7 @@
 #include <stddef.h>
 
 // Native ABI version for the C header and Swift and .NET bindings.
-#define DESKTOP_ACTIONS_ABI_VERSION 6u
+#define DESKTOP_ACTIONS_ABI_VERSION 7u
 
 // Owned plan and result reducer. No native effects or callbacks occur under its lock.
 typedef struct DesktopActionsActionRun DesktopActionsActionRun;
@@ -25,12 +25,6 @@ typedef struct DesktopActionsJson DesktopActionsJson;
 typedef struct DesktopActionsWindowsRun DesktopActionsWindowsRun;
 
 typedef struct DesktopActionsWindowsTarget DesktopActionsWindowsTarget;
-
-typedef struct {
-  uint16_t letter;
-  uint16_t key_code;
-  uint16_t modifiers;
-} DesktopActionsMacosEditingChord;
 
 // Code 0 carries canonical JSON. Codes 1, 2 and 3 carry UTF-8 diagnostic text
 // for invalid data, an unsupported envelope version and an unknown action.
@@ -127,14 +121,6 @@ DesktopActionsJson *desktop_actions_preflight(const uint8_t *data,
                                               size_t length,
                                               uint32_t target,
                                               uint32_t input_kind);
-
-// Returns the lowercase ASCII letter and canonical macOS stroke of a dedicated
-// editing action. Invalid identifiers and other actions return zero fields.
-//
-// # Safety
-// The UTF-8 catalog identifier must be readable for length bytes.
-DesktopActionsMacosEditingChord desktop_actions_macos_editing_chord(const uint8_t *data,
-                                                                    size_t length);
 
 // # Safety
 // Input must be readable for length bytes and contain an array of tagged plan
@@ -246,7 +232,9 @@ DesktopActionsJson *desktop_actions_run_next(const DesktopActionsActionRun *run)
 
 // # Safety
 // Run must be live. Claims a step like desktop_actions_run_next, adding ordered
-// requiredPermissions to its object. Completion and errors have the same shape.
+// requiredPermissions and an optional macosEditingLetter (lowercase ASCII) to
+// its object. The letter is present only for a dedicated macOS editing action.
+// Completion and errors have the same shape.
 DesktopActionsJson *desktop_actions_run_next_with_permissions(const DesktopActionsActionRun *run);
 
 // # Safety

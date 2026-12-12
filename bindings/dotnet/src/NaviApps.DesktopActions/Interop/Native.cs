@@ -42,7 +42,7 @@ internal static unsafe partial class Native
 
     private static void EnsureAbi()
     {
-        if (Version() != 6) throw new InvalidOperationException("Unsupported native DesktopActions ABI.");
+        if (Version() != 7) throw new InvalidOperationException("Unsupported native DesktopActions ABI.");
     }
     internal static JsonElement ReadCatalog() { EnsureAbi(); return ReadElement(Catalog()); }
     internal static JsonElement EvaluateTextInput(ReadOnlySpan<byte> bytes)

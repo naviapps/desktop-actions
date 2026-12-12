@@ -206,20 +206,29 @@ pub struct Plan {
 }
 impl Plan {
     pub fn for_action(action: &ActionRequest, platform: Platform) -> Self {
-        Self::with_metadata(Self::action_steps(action, platform), platform)
+        let (steps, _) = Self::action_steps(action, platform);
+        Self::with_metadata(steps, platform)
     }
 
-    pub(crate) fn action_steps(action: &ActionRequest, platform: Platform) -> Vec<Step> {
-        match instruction(action, platform) {
+    pub(crate) fn action_steps(
+        action: &ActionRequest,
+        platform: Platform,
+    ) -> (Vec<Step>, Option<u8>) {
+        let steps = match instruction(action, platform) {
             None => Vec::new(),
             Some(Instruction::Deferred(steps)) => Self::normalize_steps(steps(), platform),
             Some(Instruction::Native(method)) => vec![Step::primary(method)],
+            Some(Instruction::MacosEditing(chord)) => {
+                let step = Step::primary(key(chord.key_code, chord.modifiers));
+                return (vec![step], Some(chord.letter));
+            }
             Some(Instruction::Text(kind, value)) => match kind.normalized(value, platform) {
                 Ok(value) => vec![Step::primary(kind.method(value.into_owned()))],
                 Err(ActionRejection::Invalid(message)) => vec![Step::primary(invalid(message))],
                 Err(ActionRejection::Unsupported) => Vec::new(),
             },
-        }
+        };
+        (steps, None)
     }
 
     /// Check the target and the request's executable inputs without building its instructions.
@@ -405,6 +414,7 @@ fn pair(source: String, fallback: Method) -> Vec<Step> {
 
 enum Instruction<'a> {
     Native(Method),
+    MacosEditing(MacosEditingChord),
     Text(TextMethod, &'a str),
     Deferred(fn() -> Vec<Step>),
 }
@@ -424,7 +434,7 @@ fn instruction(action: &ActionRequest, platform: Platform) -> Option<Instruction
     }
     if mac {
         if let Some(chord) = MacosEditingChord::for_kind(kind) {
-            return one(key(chord.key_code, chord.modifiers));
+            return Some(Instruction::MacosEditing(chord));
         }
     } else if let Some(letter) = editing_letter(kind) {
         let virtual_key = if kind == ActionKind::Redo {

@@ -7,6 +7,7 @@ package final class ActionExecutionContext: @unchecked Sendable {
     package let id: UInt64
     package let step: ActionStep
     package let requiredPermissions: [ActionPermission]
+    package let macosEditingLetter: UInt16?
   }
   package struct Report: Decodable {
     // The reducer already validated each attempt and produced the final result.

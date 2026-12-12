@@ -115,8 +115,10 @@ xcrun clang -std=c17 -mmacosx-version-min=26.0 consumer.c \
   -Xlinker -rpath -Xlinker "$framework_dir" -o consumer
 ```
 
-The C ABI is 6. Keep the header and binary from the same SDK revision. A C client
-needs neither Rust nor the SDK sources. Copy each `desktop_actions_json_view` result before calling
+The C ABI is 7. Keep the header and binary from the same SDK revision. A C client
+needs neither Rust nor the SDK sources. For dedicated macOS editing actions,
+`desktop_actions_run_next_with_permissions` supplies the lowercase ASCII logical
+letter alongside the step. Copy each `desktop_actions_json_view` result before calling
 `desktop_actions_json_destroy` on its owner if the bytes are needed afterward.
 
 ### .NET
