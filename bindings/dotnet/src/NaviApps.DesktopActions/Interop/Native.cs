@@ -42,7 +42,7 @@ internal static unsafe partial class Native
 
     private static void EnsureAbi()
     {
-        if (Version() != 7) throw new InvalidOperationException("Unsupported native DesktopActions ABI.");
+        if (Version() != 8) throw new InvalidOperationException("Unsupported native DesktopActions ABI.");
     }
     internal static JsonElement ReadCatalog() { EnsureAbi(); return ReadElement(Catalog()); }
     internal static JsonElement EvaluateTextInput(ReadOnlySpan<byte> bytes)
@@ -71,15 +71,19 @@ internal static unsafe partial class Native
         EnsureAbi();
         fixed (byte* data = bytes) return ReadElement(InputMetadataNormalize(data, (nuint)bytes.Length, descriptor ? 1u : 0u));
     }
-    internal static JsonElement ReadPlan(ReadOnlySpan<byte> bytes, ActionPlatform platform)
+    internal static JsonElement ReadPlan(ReadOnlySpan<byte> bytes, ActionPlatform platform) =>
+        ReadInspection(bytes, platform, InspectionMode.ActionPlan);
+    internal static JsonElement ReadKindPreflight(ReadOnlySpan<byte> identifier, ActionPlatform platform) =>
+        ReadInspection(identifier, platform, InspectionMode.KindMetadata);
+    private enum InspectionMode : uint
     {
-        EnsureAbi();
-        fixed (byte* data = bytes) return ReadElement(Plan(data, (nuint)bytes.Length, (uint)platform));
+        ActionPlan = 0,
+        KindMetadata = 3,
     }
-    internal static JsonElement ReadKindPreflight(ReadOnlySpan<byte> identifier, ActionPlatform platform)
+    private static JsonElement ReadInspection(ReadOnlySpan<byte> bytes, ActionPlatform platform, InspectionMode mode)
     {
         EnsureAbi();
-        fixed (byte* data = identifier) return ReadElement(Preflight(data, (nuint)identifier.Length, (uint)platform, 1));
+        fixed (byte* data = bytes) return ReadElement(Inspect(data, (nuint)bytes.Length, (uint)platform, mode));
     }
     internal static JsonElement ReadResult(ReadOnlySpan<byte> bytes, uint kind)
     {
@@ -122,8 +126,7 @@ internal static unsafe partial class Native
     [DllImport(Library, EntryPoint = "desktop_actions_action_normalize")] private static extern JsonHandle Normalize(byte* data, nuint length, uint envelope);
     [DllImport(Library, EntryPoint = "desktop_actions_input_normalize")] private static extern JsonHandle InputNormalize(byte* data, nuint length);
     [DllImport(Library, EntryPoint = "desktop_actions_input_metadata_normalize")] private static extern JsonHandle InputMetadataNormalize(byte* data, nuint length, uint kind);
-    [DllImport(Library, EntryPoint = "desktop_actions_action_plan")] private static extern JsonHandle Plan(byte* data, nuint length, uint platform);
-    [DllImport(Library, EntryPoint = "desktop_actions_preflight")] private static extern JsonHandle Preflight(byte* data, nuint length, uint platform, uint inputKind);
+    [DllImport(Library, EntryPoint = "desktop_actions_inspect")] private static extern JsonHandle Inspect(byte* data, nuint length, uint platform, InspectionMode mode);
     [DllImport(Library, EntryPoint = "desktop_actions_result_normalize")] private static extern JsonHandle ResultNormalize(byte* data, nuint length, uint kind);
     [DllImport(Library, EntryPoint = "desktop_actions_error_create")] private static extern JsonHandle ErrorCreate(byte* data, nuint length);
     [DllImport(Library, EntryPoint = "desktop_actions_execution_report_create")] private static extern JsonHandle ExecutionReportCreate(byte* data, nuint length);

@@ -8,7 +8,17 @@
 #include <stddef.h>
 
 // Native ABI version for the C header and Swift and .NET bindings.
-#define DESKTOP_ACTIONS_ABI_VERSION 7u
+#define DESKTOP_ACTIONS_ABI_VERSION 8u
+
+#define DESKTOP_ACTIONS_INSPECT_ACTION_PLAN 0
+
+#define DESKTOP_ACTIONS_INSPECT_KIND_PLAN 1
+
+#define DESKTOP_ACTIONS_INSPECT_ACTION_METADATA 2
+
+#define DESKTOP_ACTIONS_INSPECT_KIND_METADATA 3
+
+#define DESKTOP_ACTIONS_INSPECT_STEPS_METADATA 4
 
 // Owned plan and result reducer. No native effects or callbacks occur under its lock.
 typedef struct DesktopActionsActionRun DesktopActionsActionRun;
@@ -95,39 +105,27 @@ DesktopActionsJson *desktop_actions_input_metadata_normalize(const uint8_t *data
                                                              size_t length,
                                                              uint32_t kind);
 
-// Platform 0 selects macOS and 1 selects Windows. An empty step array means
-// the action is unsupported on the selected platform.
+// Inspects native plans without querying permissions or performing effects.
+// Platform 0 selects macOS and 1 selects Windows. The mode determines the input:
+// ACTION takes bare action JSON, KIND takes a UTF-8 catalog identifier, and STEPS
+// takes a JSON array of plan steps. PLAN returns ordered steps and metadata,
+// while METADATA returns availability and permission metadata alone. An empty
+// step array means that the action is unsupported on the selected platform.
 //
 // # Safety
-// Input must be readable for length bytes and contain a bare action. Planning
-// never queries permissions, launches processes or posts input.
-DesktopActionsJson *desktop_actions_action_plan(const uint8_t *data,
-                                                size_t length,
-                                                uint32_t target);
+// Input must be readable for length bytes.
+DesktopActionsJson *desktop_actions_inspect(const uint8_t *data,
+                                            size_t length,
+                                            uint32_t target,
+                                            uint32_t mode);
 
-// # Safety
-// The UTF-8 catalog identifier must be readable for length bytes.
-// Returns the same plan shape as action planning, using the catalog sample.
-DesktopActionsJson *desktop_actions_action_kind_plan(const uint8_t *data,
-                                                     size_t length,
-                                                     uint32_t target);
-
-// Inspect the planner's availability and permissions without returning instructions.
-// Input kind 0 is a bare action, 1 is a UTF-8 catalog identifier.
+// Returns one when the bare action can be planned for the target platform,
+// zero for invalid or unsupported input. Platform 0 selects macOS and 1 selects
+// Windows. This builds no instructions, queries no permissions and performs no effects.
 //
 // # Safety
-// Input must be readable for length bytes. No native effects occur.
-DesktopActionsJson *desktop_actions_preflight(const uint8_t *data,
-                                              size_t length,
-                                              uint32_t target,
-                                              uint32_t input_kind);
-
-// # Safety
-// Input must be readable for length bytes and contain an array of tagged plan
-// steps. Only permission metadata is returned; no instruction is executed.
-DesktopActionsJson *desktop_actions_plan_metadata(const uint8_t *data,
-                                                  size_t length,
-                                                  uint32_t target);
+// Input must be readable for length bytes.
+uint32_t desktop_actions_action_is_executable(const uint8_t *data, size_t length, uint32_t target);
 
 // # Safety
 // Owner must be live for this call and for all uses of returned bytes. Null produces an empty error view.

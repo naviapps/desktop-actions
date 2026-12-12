@@ -54,23 +54,19 @@ enum RustActionJSON {
       desktop_actions_input_metadata_normalize(bytes, count, kind.rawValue)
     }
   }
-  static func plan<T: Decodable>(_ type: T.Type, _ data: Data, for platform: ActionPlatform) throws
-    -> T
-  {
+  static func inspect<T: Decodable>(
+    _ type: T.Type, _ data: Data, for platform: ActionPlatform, mode: UInt32
+  ) throws -> T {
     try decode(type, from: data) { bytes, count in
-      desktop_actions_action_plan(bytes, count, platform.nativeValue)
+      desktop_actions_inspect(bytes, count, platform.nativeValue, mode)
     }
   }
-  static func preflight(_ data: Data, for platform: ActionPlatform, catalogKind: Bool = false)
-    throws -> RustPlanMetadata
-  {
-    try decode(RustPlanMetadata.self, from: data) { bytes, count in
-      desktop_actions_preflight(bytes, count, platform.nativeValue, catalogKind ? 1 : 0)
-    }
-  }
-  static func planMetadata(_ data: Data, for platform: ActionPlatform) throws -> RustPlanMetadata {
-    try decode(RustPlanMetadata.self, from: data) { bytes, count in
-      desktop_actions_plan_metadata(bytes, count, platform.nativeValue)
+
+  static func isExecutable(_ data: Data, on platform: ActionPlatform) -> Bool {
+    guard desktop_actions_abi_version() == DESKTOP_ACTIONS_ABI_VERSION else { return false }
+    return data.withUnsafeBytes { bytes in
+      desktop_actions_action_is_executable(
+        bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count, platform.nativeValue) != 0
     }
   }
 

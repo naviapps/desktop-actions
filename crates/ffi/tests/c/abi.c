@@ -111,35 +111,49 @@ static void input_metadata(void) {
 static void planning(void) {
     const char *request = "{\"kind\":\"action.editing.copy\"}";
     DesktopActionsJson *owner =
-        desktop_actions_action_plan((const uint8_t *)request, strlen(request), 0);
+        desktop_actions_inspect((const uint8_t *)request, strlen(request), 0,
+                                DESKTOP_ACTIONS_INSPECT_ACTION_PLAN);
     char *copy = take_json_text(owner, NULL);
     assert(strstr(copy, "\"keyCode\":8") && strstr(copy, "accessibility-key-event"));
     free(copy);
     const char *bad = "[{\"method\":{\"kind\":\"hide-frontmost-application\",\"extra\":1}}]";
-    owner = desktop_actions_plan_metadata((const uint8_t *)bad, strlen(bad), 0);
+    owner = desktop_actions_inspect((const uint8_t *)bad, strlen(bad), 0,
+                                    DESKTOP_ACTIONS_INSPECT_STEPS_METADATA);
     assert(desktop_actions_json_view(owner).code == 1);
     desktop_actions_json_destroy(owner);
     expect_invalid_input(
-        desktop_actions_action_plan((const uint8_t *)request, strlen(request), 99));
+        desktop_actions_inspect((const uint8_t *)request, strlen(request), 99,
+                                DESKTOP_ACTIONS_INSPECT_ACTION_PLAN));
     const char *identifier = "action.window.placement";
-    owner = desktop_actions_action_kind_plan((const uint8_t *)identifier, strlen(identifier), 0);
+    owner = desktop_actions_inspect((const uint8_t *)identifier, strlen(identifier), 0,
+                                    DESKTOP_ACTIONS_INSPECT_KIND_PLAN);
     copy = take_json_text(owner, NULL);
     assert(strstr(copy, "\"isExecutable\":true") && strstr(copy, "accessibility-windowing"));
     free(copy);
     const uint8_t invalid_utf8[] = {0xff};
-    expect_invalid_input(desktop_actions_action_kind_plan(invalid_utf8, sizeof invalid_utf8, 0));
-    owner = desktop_actions_preflight((const uint8_t *)identifier, strlen(identifier), 0, 1);
+    expect_invalid_input(desktop_actions_inspect(invalid_utf8, sizeof invalid_utf8, 0,
+                                                 DESKTOP_ACTIONS_INSPECT_KIND_PLAN));
+    owner = desktop_actions_inspect((const uint8_t *)identifier, strlen(identifier), 0,
+                                    DESKTOP_ACTIONS_INSPECT_KIND_METADATA);
     copy = take_json_text(owner, NULL);
     assert(strstr(copy, "\"isExecutable\":true") && strstr(copy, "accessibility-windowing"));
     assert(!strstr(copy, "steps"));
     free(copy);
-    owner = desktop_actions_preflight((const uint8_t *)request, strlen(request), 0, 0);
+    owner = desktop_actions_inspect((const uint8_t *)request, strlen(request), 0,
+                                    DESKTOP_ACTIONS_INSPECT_ACTION_METADATA);
     copy = take_json_text(owner, NULL);
     assert(strstr(copy, "\"isExecutable\":true") && strstr(copy, "accessibility-key-event"));
     assert(!strstr(copy, "keyCode"));
     free(copy);
-    expect_invalid_input(desktop_actions_preflight(invalid_utf8, sizeof invalid_utf8, 0, 1));
-    expect_invalid_input(desktop_actions_preflight((const uint8_t *)request, strlen(request), 0, 2));
+    expect_invalid_input(desktop_actions_inspect(invalid_utf8, sizeof invalid_utf8, 0,
+                                                 DESKTOP_ACTIONS_INSPECT_KIND_METADATA));
+    expect_invalid_input(desktop_actions_inspect((const uint8_t *)request, strlen(request), 0, 99));
+    assert(desktop_actions_action_is_executable((const uint8_t *)request, strlen(request), 0) == 1);
+    assert(desktop_actions_action_is_executable((const uint8_t *)request, strlen(request), 99) == 0);
+    assert(desktop_actions_action_is_executable(invalid_utf8, sizeof invalid_utf8, 0) == 0);
+    const char *unsupported = "{\"kind\":\"action.workspace.run-shortcut\",\"input\":\"Morning\"}";
+    assert(desktop_actions_action_is_executable((const uint8_t *)unsupported, strlen(unsupported),
+                                                1) == 0);
 }
 
 static void action_run_ownership(void) {
@@ -214,8 +228,8 @@ static void semantic_editing_contract(void) {
         desktop_actions_json_destroy(owner);
 
         for (uint32_t platform = 0; platform < 2; ++platform) {
-            owner =
-                desktop_actions_action_plan((const uint8_t *)request, strlen(request), platform);
+            owner = desktop_actions_inspect((const uint8_t *)request, strlen(request), platform,
+                                            DESKTOP_ACTIONS_INSPECT_ACTION_PLAN);
             char *copy = take_json_text(owner, NULL);
             assert(strstr(copy, cases[i].key_code[platform]));
             assert(strstr(copy, platform == 0 ? "\"modifiers\":1" : "\"modifiers\":8"));

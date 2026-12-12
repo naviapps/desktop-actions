@@ -1,3 +1,4 @@
+import CDesktopActions
 import Foundation
 
 struct RustPlanMetadata: Decodable, Sendable, Equatable, Hashable {
@@ -15,10 +16,9 @@ enum RustActionPlanning {
   }
   static func plan(for action: ActionRequest, on platform: ActionPlatform) -> ActionPlan {
     do {
-      let report = try RustActionJSON.plan(
-        Report.self,
-        JSONEncoder().encode(ActionRequest.Projection(kind: action.kind, input: action.input)),
-        for: platform)
+      let report = try RustActionJSON.inspect(
+        Report.self, encode(action), for: platform,
+        mode: UInt32(DESKTOP_ACTIONS_INSPECT_ACTION_PLAN))
       return makePlan(report, on: platform)
     } catch let error as ActionCodecError {
       // Swift enum cases can contain invalid direct input. Preserve the Rust error
@@ -29,11 +29,18 @@ enum RustActionPlanning {
       preconditionFailure("Native action planning facade mismatch: \(error)")
     }
   }
+  static func isExecutable(_ action: ActionRequest, on platform: ActionPlatform) -> Bool {
+    do {
+      return RustActionJSON.isExecutable(try encode(action), on: platform)
+    } catch {
+      preconditionFailure("Native action planning facade mismatch: \(error)")
+    }
+  }
   static func metadata(for action: ActionRequest, on platform: ActionPlatform) -> RustPlanMetadata {
     do {
-      return try RustActionJSON.preflight(
-        JSONEncoder().encode(ActionRequest.Projection(kind: action.kind, input: action.input)),
-        for: platform)
+      return try RustActionJSON.inspect(
+        RustPlanMetadata.self, encode(action), for: platform,
+        mode: UInt32(DESKTOP_ACTIONS_INSPECT_ACTION_METADATA))
     } catch is ActionCodecError {
       return .init(isExecutable: false, permissions: .init(primary: [], fallback: []), hints: [])
     } catch {
@@ -42,8 +49,9 @@ enum RustActionPlanning {
   }
   static func metadata(forKind kind: ActionKind, on platform: ActionPlatform) -> RustPlanMetadata {
     do {
-      return try RustActionJSON.preflight(
-        Data(kind.identifier.utf8), for: platform, catalogKind: true)
+      return try RustActionJSON.inspect(
+        RustPlanMetadata.self, Data(kind.identifier.utf8), for: platform,
+        mode: UInt32(DESKTOP_ACTIONS_INSPECT_KIND_METADATA))
     } catch {
       preconditionFailure("Native catalog planning facade mismatch: \(error)")
     }
@@ -60,9 +68,14 @@ enum RustActionPlanning {
     -> RustPlanMetadata
   {
     do {
-      return try RustActionJSON.planMetadata(JSONEncoder().encode(steps), for: platform)
+      return try RustActionJSON.inspect(
+        RustPlanMetadata.self, JSONEncoder().encode(steps), for: platform,
+        mode: UInt32(DESKTOP_ACTIONS_INSPECT_STEPS_METADATA))
     } catch {
       preconditionFailure("Native plan metadata facade mismatch: \(error)")
     }
+  }
+  private static func encode(_ action: ActionRequest) throws -> Data {
+    try JSONEncoder().encode(ActionRequest.Projection(kind: action.kind, input: action.input))
   }
 }

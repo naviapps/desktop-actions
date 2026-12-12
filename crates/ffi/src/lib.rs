@@ -13,7 +13,13 @@ use desktop_actions::{
 use std::sync::Mutex;
 
 /// Native ABI version for the C header and Swift and .NET bindings.
-pub const DESKTOP_ACTIONS_ABI_VERSION: u32 = 7u32;
+pub const DESKTOP_ACTIONS_ABI_VERSION: u32 = 8u32;
+
+pub const DESKTOP_ACTIONS_INSPECT_ACTION_PLAN: u32 = 0;
+pub const DESKTOP_ACTIONS_INSPECT_KIND_PLAN: u32 = 1;
+pub const DESKTOP_ACTIONS_INSPECT_ACTION_METADATA: u32 = 2;
+pub const DESKTOP_ACTIONS_INSPECT_KIND_METADATA: u32 = 3;
+pub const DESKTOP_ACTIONS_INSPECT_STEPS_METADATA: u32 = 4;
 
 /// Owned immutable UTF-8 JSON or error text. Views are borrowed until destruction.
 pub struct DesktopActionsJson {
@@ -211,50 +217,6 @@ fn platform(value: u32) -> Option<Platform> {
         _ => None,
     }
 }
-/// Platform 0 selects macOS and 1 selects Windows. An empty step array means
-/// the action is unsupported on the selected platform.
-///
-/// # Safety
-/// Input must be readable for length bytes and contain a bare action. Planning
-/// never queries permissions, launches processes or posts input.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn desktop_actions_action_plan(
-    data: *const u8,
-    length: usize,
-    target: u32,
-) -> *mut DesktopActionsJson {
-    let Some(platform) = platform(target) else {
-        return DesktopActionsJson::invalid();
-    };
-    unsafe {
-        DesktopActionsJson::with_input(data, length, |bytes| {
-            ActionRequest::decode(bytes).map(|action| {
-                serde_json::to_vec(&Plan::for_action(&action, platform))
-                    .expect("finite native plan")
-            })
-        })
-    }
-}
-/// # Safety
-/// The UTF-8 catalog identifier must be readable for length bytes.
-/// Returns the same plan shape as action planning, using the catalog sample.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn desktop_actions_action_kind_plan(
-    data: *const u8,
-    length: usize,
-    target: u32,
-) -> *mut DesktopActionsJson {
-    let Some(platform) = platform(target) else {
-        return DesktopActionsJson::invalid();
-    };
-    unsafe {
-        DesktopActionsJson::with_input(data, length, |bytes| {
-            let kind = catalog_kind(bytes)?;
-            Ok(serde_json::to_vec(&Plan::for_kind(kind, platform)).expect("finite catalog plan"))
-        })
-    }
-}
-
 fn catalog_kind(bytes: &[u8]) -> Result<ActionKind, CodecError> {
     let identifier = std::str::from_utf8(bytes).map_err(|_| invalid_input())?;
     ActionKind::from_identifier(identifier).ok_or_else(|| CodecError {
@@ -264,54 +226,71 @@ fn catalog_kind(bytes: &[u8]) -> Result<ActionKind, CodecError> {
     })
 }
 
-/// Inspect the planner's availability and permissions without returning instructions.
-/// Input kind 0 is a bare action, 1 is a UTF-8 catalog identifier.
+/// Inspects native plans without querying permissions or performing effects.
+/// Platform 0 selects macOS and 1 selects Windows. The mode determines the input:
+/// ACTION takes bare action JSON, KIND takes a UTF-8 catalog identifier, and STEPS
+/// takes a JSON array of plan steps. PLAN returns ordered steps and metadata,
+/// while METADATA returns availability and permission metadata alone. An empty
+/// step array means that the action is unsupported on the selected platform.
 ///
 /// # Safety
-/// Input must be readable for length bytes. No native effects occur.
+/// Input must be readable for length bytes.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn desktop_actions_preflight(
+pub unsafe extern "C" fn desktop_actions_inspect(
     data: *const u8,
     length: usize,
     target: u32,
-    input_kind: u32,
+    mode: u32,
 ) -> *mut DesktopActionsJson {
     let Some(platform) = platform(target) else {
         return DesktopActionsJson::invalid();
     };
     unsafe {
         DesktopActionsJson::with_input(data, length, |bytes| {
-            let plan = match input_kind {
-                0 => Plan::for_action(&ActionRequest::decode(bytes)?, platform),
-                1 => Plan::for_kind(catalog_kind(bytes)?, platform),
+            let plan = match mode {
+                DESKTOP_ACTIONS_INSPECT_ACTION_PLAN | DESKTOP_ACTIONS_INSPECT_ACTION_METADATA => {
+                    Plan::for_action(&ActionRequest::decode(bytes)?, platform)
+                }
+                DESKTOP_ACTIONS_INSPECT_KIND_PLAN | DESKTOP_ACTIONS_INSPECT_KIND_METADATA => {
+                    Plan::for_kind(catalog_kind(bytes)?, platform)
+                }
+                DESKTOP_ACTIONS_INSPECT_STEPS_METADATA => {
+                    let steps = serde_json::from_slice::<Vec<Step>>(bytes).map_err(invalid_data)?;
+                    Plan::from_steps(steps, platform)
+                }
                 _ => return Err(invalid_input()),
             };
-            Ok(serde_json::to_vec(&plan.metadata).expect("native plan metadata"))
+            let json = match mode {
+                DESKTOP_ACTIONS_INSPECT_ACTION_PLAN | DESKTOP_ACTIONS_INSPECT_KIND_PLAN => {
+                    serde_json::to_vec(&plan)
+                }
+                _ => serde_json::to_vec(&plan.metadata),
+            };
+            Ok(json.expect("finite native plan"))
         })
     }
 }
 
+/// Returns one when the bare action can be planned for the target platform,
+/// zero for invalid or unsupported input. Platform 0 selects macOS and 1 selects
+/// Windows. This builds no instructions, queries no permissions and performs no effects.
+///
 /// # Safety
-/// Input must be readable for length bytes and contain an array of tagged plan
-/// steps. Only permission metadata is returned; no instruction is executed.
+/// Input must be readable for length bytes.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn desktop_actions_plan_metadata(
+pub unsafe extern "C" fn desktop_actions_action_is_executable(
     data: *const u8,
     length: usize,
     target: u32,
-) -> *mut DesktopActionsJson {
+) -> u32 {
     let Some(platform) = platform(target) else {
-        return DesktopActionsJson::invalid();
+        return 0;
     };
-    unsafe {
-        DesktopActionsJson::with_input(data, length, |bytes| {
-            let steps = serde_json::from_slice::<Vec<Step>>(bytes).map_err(invalid_data)?;
-            Ok(
-                serde_json::to_vec(&Plan::from_steps(steps, platform).metadata)
-                    .expect("native plan metadata"),
-            )
-        })
-    }
+    u32::from(
+        unsafe { input_bytes(data, length) }
+            .and_then(|bytes| ActionRequest::decode(bytes).ok())
+            .is_some_and(|action| Plan::is_action_executable(&action, platform)),
+    )
 }
 /// # Safety
 /// Owner must be live for this call and for all uses of returned bytes. Null produces an empty error view.

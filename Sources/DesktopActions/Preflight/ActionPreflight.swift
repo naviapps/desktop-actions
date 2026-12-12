@@ -23,7 +23,7 @@ public enum ActionPreflight {
 
   /// Whether Rust can plan the request for the given platform without an invalid-input instruction.
   public static func isExecutable(_ action: ActionRequest, on platform: ActionPlatform) -> Bool {
-    RustActionPlanning.metadata(for: action, on: platform).isExecutable
+    RustActionPlanning.isExecutable(action, on: platform)
   }
 
   package static func plan(for action: ActionRequest) -> ActionPlan {

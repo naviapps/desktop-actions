@@ -21,7 +21,7 @@ static void copy_success(DesktopActionsJson *owner, char *response) {
 }
 
 int main(void) {
-    _Static_assert(DESKTOP_ACTIONS_ABI_VERSION == 7U, "The installed header must declare ABI 7");
+    _Static_assert(DESKTOP_ACTIONS_ABI_VERSION == 8U, "The installed header must declare ABI 8");
     assert(desktop_actions_abi_version() == DESKTOP_ACTIONS_ABI_VERSION);
 
     char response[RESPONSE_CAPACITY];
@@ -48,8 +48,10 @@ int main(void) {
     desktop_actions_json_destroy(error);
 
     const char bare[] = ACTION_JSON;
-    copy_success(desktop_actions_action_plan((const uint8_t *)bare, sizeof bare - 1, MACOS),
-                 response);
+    assert(desktop_actions_action_is_executable((const uint8_t *)bare, sizeof bare - 1, MACOS) ==
+           1);
+    copy_success(desktop_actions_inspect((const uint8_t *)bare, sizeof bare - 1, MACOS,
+                                         DESKTOP_ACTIONS_INSPECT_ACTION_PLAN), response);
     assert(strstr(response, "\"platform\":\"macos\"") != NULL);
     assert(
         strstr(response,
