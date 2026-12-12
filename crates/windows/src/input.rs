@@ -17,6 +17,20 @@ pub enum InputError {
     ConflictingState,
 }
 
+const MODIFIER_KEYS: [(u16, u16); 4] = [
+    (ModifierFlags::META, 0x5b),
+    (ModifierFlags::CONTROL, 0xa2),
+    (ModifierFlags::ALT, 0xa4),
+    (ModifierFlags::SHIFT, 0xa0),
+];
+// Each modifier and the main key can have a down and an up edge.
+pub const MAX_EDGES: usize = 2 * (MODIFIER_KEYS.len() + 1);
+
+pub struct Transaction {
+    edges: [Edge; MAX_EDGES],
+    len: usize,
+}
+
 /// Exclude modifiers held by the user from both insertion and recovery. Additional
 /// held modifiers or an already-pressed main key make this transaction ambiguous.
 pub fn transaction(
@@ -24,79 +38,91 @@ pub fn transaction(
     modifiers: u16,
     held: u16,
     key_down: bool,
-) -> Result<Vec<Edge>, InputError> {
+) -> Result<Transaction, InputError> {
     if modifiers & !15 != 0 {
         return Err(InputError::InvalidModifiers);
     }
     if held & !modifiers != 0 || key_down {
         return Err(InputError::ConflictingState);
     }
-    let mut events = Vec::new();
-    let mut pressed = Vec::new();
-    for (flag, vk) in [
-        (ModifierFlags::META, 0x5b),
-        (ModifierFlags::CONTROL, 0xa2),
-        (ModifierFlags::ALT, 0xa4),
-        (ModifierFlags::SHIFT, 0xa0),
-    ] {
+    let mut edges = [Edge { key, up: false }; MAX_EDGES];
+    let mut modifiers_pressed = 0;
+    for (flag, vk) in MODIFIER_KEYS {
         if modifiers & flag != 0 && held & flag == 0 {
-            let key = Key::Virtual(vk);
-            events.push(Edge { key, up: false });
-            pressed.push(key);
+            edges[modifiers_pressed].key = Key::Virtual(vk);
+            modifiers_pressed += 1;
         }
     }
-    events.push(Edge { key, up: false });
-    events.push(Edge { key, up: true });
-    events.extend(pressed.into_iter().rev().map(|key| Edge { key, up: true }));
-    Ok(events)
-}
-/// Recovery is the inverse of the accepted prefix, never an arbitrary release of
-/// the global keyboard state. Completed up edges remove their ownership first.
-pub fn recovery(events: &[Edge], inserted: usize) -> Vec<Edge> {
-    let mut pressed = Vec::new();
-    for edge in events.iter().take(inserted) {
-        if edge.up {
-            pressed.retain(|key| key != &edge.key);
-        } else if !pressed.contains(&edge.key) {
-            pressed.push(edge.key);
-        }
+    let down_count = modifiers_pressed + 1;
+    for index in 0..down_count {
+        edges[down_count + index] = Edge {
+            key: edges[down_count - 1 - index].key,
+            up: true,
+        };
     }
-    pressed
-        .into_iter()
-        .rev()
-        .map(|key| Edge { key, up: true })
-        .collect()
+    Ok(Transaction {
+        edges,
+        len: 2 * down_count,
+    })
 }
 #[derive(Debug, PartialEq, Eq)]
 pub struct PostFailure {
     pub insertion_error: u32,
     pub cleanup_error: Option<u32>,
 }
-/// Complete partial key-up batches while they make progress. A zero insertion
-/// stops recovery rather than spinning indefinitely against a blocked desktop.
-pub fn insert(
-    events: &[Edge],
-    mut send: impl FnMut(&[Edge]) -> (usize, u32),
-) -> Result<(), PostFailure> {
-    let (inserted, insertion_error) = send(events);
-    if inserted == events.len() {
-        return Ok(());
-    }
-    let mut pending = recovery(events, inserted);
-    while !pending.is_empty() {
-        let (released, error) = send(&pending);
-        if released == 0 || released > pending.len() {
-            return Err(PostFailure {
-                insertion_error,
-                cleanup_error: Some(error),
-            });
+impl Transaction {
+    /// Complete partial key-up batches while they make progress. A zero insertion
+    /// stops recovery rather than spinning indefinitely against a blocked desktop.
+    pub fn insert(
+        mut self,
+        mut send: impl FnMut(&[Edge]) -> (usize, u32),
+    ) -> Result<(), PostFailure> {
+        let (inserted, insertion_error) = send(&self.edges[..self.len]);
+        if inserted == self.len {
+            return Ok(());
         }
-        pending.drain(..released);
+        let mut pending = self.remaining_releases(inserted);
+        while !pending.is_empty() {
+            let (released, error) = send(pending);
+            if released == 0 || released > pending.len() {
+                return Err(PostFailure {
+                    insertion_error,
+                    cleanup_error: Some(error),
+                });
+            }
+            pending = &pending[released..];
+        }
+        Err(PostFailure {
+            insertion_error,
+            cleanup_error: None,
+        })
     }
-    Err(PostFailure {
-        insertion_error,
-        cleanup_error: None,
-    })
+
+    fn remaining_releases(&mut self, inserted: usize) -> &[Edge] {
+        let inserted = inserted.min(self.len);
+        let middle = self.len / 2;
+        // Downs occupy the first half and their reversals the second. Outstanding
+        // releases are a suffix whether insertion stopped in the downs or the ups.
+        let mut first = self.len - inserted.min(self.len - inserted);
+        if inserted >= middle
+            && let Some(modifier) = self.edges[..middle - 1]
+                .iter()
+                .position(|edge| edge.key == self.edges[middle].key)
+        {
+            // A main key can equal a modifier. Keep its one release in the
+            // modifier's position, or omit it once the main up was accepted.
+            let skip = if inserted == middle {
+                middle
+            } else {
+                self.len - modifier - 1
+            };
+            if skip >= first {
+                self.edges[first..=skip].rotate_right(1);
+                first += 1;
+            }
+        }
+        &self.edges[first..self.len]
+    }
 }
 /// USB HID keyboard usage to US-ANSI Set 1 physical position. Extended navigation
 /// keys retain their E0 prefix, independently of the active character layout.
@@ -148,29 +174,18 @@ pub fn scan(usage: u16) -> Option<Key> {
 mod tests {
     use super::*;
     #[test]
-    fn every_partial_prefix_recovers_only_owned_keys_in_reverse_order() {
-        let events = transaction(Key::Virtual(0x43), 9, 8, false).unwrap();
-        assert_eq!(events[0].key, Key::Virtual(0x5b));
-        for count in 0..=events.len() {
-            let mut combined = events[..count].to_vec();
-            combined.extend(recovery(&events, count));
-            assert!(recovery(&combined, combined.len()).is_empty());
-            assert!(
-                !combined.iter().any(|e| e.key == Key::Virtual(0xa2)),
-                "Held Control was changed"
-            );
-        }
+    fn ambiguous_shortcuts_are_rejected_before_any_insertion() {
         assert_eq!(
-            transaction(Key::Virtual(0x43), 8, 2, false),
-            Err(InputError::ConflictingState)
+            transaction(Key::Virtual(0x43), 8, 2, false).err(),
+            Some(InputError::ConflictingState)
         );
         assert_eq!(
-            transaction(Key::Virtual(0x43), 8, 0, true),
-            Err(InputError::ConflictingState)
+            transaction(Key::Virtual(0x43), 8, 0, true).err(),
+            Some(InputError::ConflictingState)
         );
         assert_eq!(
-            transaction(Key::Virtual(0x43), 16, 0, false),
-            Err(InputError::InvalidModifiers)
+            transaction(Key::Virtual(0x43), 16, 0, false).err(),
+            Some(InputError::InvalidModifiers)
         );
     }
     #[test]
@@ -200,11 +215,11 @@ mod tests {
     }
     #[test]
     fn partial_insertion_and_partial_cleanup_progress_are_acknowledged_separately() {
-        let events = transaction(Key::Virtual(0x43), 9, 8, false).unwrap();
-        for accepted in 0..events.len() {
+        let shortcut = || transaction(Key::Virtual(0x43), 15, 8, false).unwrap();
+        for accepted in 0..8 {
             let mut sent = Vec::new();
             let mut first = true;
-            let result = insert(&events, |batch| {
+            let result = shortcut().insert(|batch| {
                 let count = if first {
                     first = false;
                     accepted
@@ -221,12 +236,16 @@ mod tests {
                     cleanup_error: None
                 })
             );
-            assert!(recovery(&sent, sent.len()).is_empty());
             assert!(!sent.iter().any(|e| e.key == Key::Virtual(0xa2)));
+            for (down, up) in sent.iter().zip(sent.iter().rev()).take(sent.len() / 2) {
+                assert!(!down.up && up.up);
+                assert_eq!(down.key, up.key);
+            }
+            assert_eq!(sent.len() % 2, 0);
         }
         let mut first = true;
         assert_eq!(
-            insert(&events, |_| if first {
+            shortcut().insert(|_| if first {
                 first = false;
                 (1, 5)
             } else {
@@ -235,6 +254,27 @@ mod tests {
             Err(PostFailure {
                 insertion_error: 5,
                 cleanup_error: Some(87)
+            })
+        );
+    }
+
+    #[test]
+    fn repeated_down_edge_needs_only_one_recovery_release() {
+        let key = Key::Virtual(0x5b);
+        let mut batches = Vec::new();
+        let result = transaction(key, ModifierFlags::META, 0, false)
+            .unwrap()
+            .insert(|edges| {
+                batches.push(edges.to_vec());
+                (if batches.len() == 1 { 2 } else { edges.len() }, 5)
+            });
+        assert_eq!(batches.len(), 2);
+        assert_eq!(batches[1], [Edge { key, up: true }]);
+        assert_eq!(
+            result,
+            Err(PostFailure {
+                insertion_error: 5,
+                cleanup_error: None,
             })
         );
     }

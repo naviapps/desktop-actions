@@ -431,8 +431,8 @@ fn post(
         | (u16::from(down(VK_SHIFT)) << 1)
         | (u16::from(down(VK_MENU)) << 2)
         | (u16::from(down(VK_CONTROL)) << 3);
-    let events = match input::transaction(key, modifiers, held, down(virtual_key)) {
-        Ok(events) => events,
+    let transaction = match input::transaction(key, modifiers, held, down(virtual_key)) {
+        Ok(transaction) => transaction,
         Err(InputError::InvalidModifiers) => return unsupported(),
         Err(InputError::ConflictingState) => {
             return failure(
@@ -452,7 +452,7 @@ fn post(
     if cancelled.load(Ordering::Acquire) {
         return failure(ErrorCode::InternalError, "Execution cancelled", None);
     }
-    match input::insert(&events, send) {
+    match transaction.insert(send) {
         Ok(()) => ActionResult::success(),
         Err(error) => match error.cleanup_error {
             Some(code) => native_failure(
@@ -468,31 +468,30 @@ fn post(
 }
 
 fn send(events: &[Edge]) -> (usize, u32) {
-    let inputs: Vec<INPUT> = events
-        .iter()
-        .map(|edge| {
-            let (vk, scan, flags) = match edge.key {
-                Key::Virtual(vk) => (vk, 0, 0),
-                Key::Scan { code, extended } => (
-                    0,
-                    code,
-                    KEYEVENTF_SCANCODE | if extended { KEYEVENTF_EXTENDEDKEY } else { 0 },
-                ),
-            };
-            INPUT {
-                r#type: INPUT_KEYBOARD,
-                Anonymous: INPUT_0 {
-                    ki: KEYBDINPUT {
-                        wVk: vk,
-                        wScan: scan,
-                        dwFlags: flags | if edge.up { KEYEVENTF_KEYUP } else { 0 },
-                        time: 0,
-                        dwExtraInfo: 0,
-                    },
+    let mut inputs = [INPUT::default(); input::MAX_EDGES];
+    let inputs = &mut inputs[..events.len()];
+    for (input, edge) in inputs.iter_mut().zip(events) {
+        let (vk, scan, flags) = match edge.key {
+            Key::Virtual(vk) => (vk, 0, 0),
+            Key::Scan { code, extended } => (
+                0,
+                code,
+                KEYEVENTF_SCANCODE | if extended { KEYEVENTF_EXTENDEDKEY } else { 0 },
+            ),
+        };
+        *input = INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT {
+                    wVk: vk,
+                    wScan: scan,
+                    dwFlags: flags | if edge.up { KEYEVENTF_KEYUP } else { 0 },
+                    time: 0,
+                    dwExtraInfo: 0,
                 },
-            }
-        })
-        .collect();
+            },
+        };
+    }
     unsafe {
         SetLastError(0);
         let inserted = SendInput(
