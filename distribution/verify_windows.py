@@ -15,7 +15,7 @@ from sdk_tooling import vm_environment as vm
 from sdk_tooling.adapters import git, load, pinned_tooling, support_inputs
 from sdk_tooling.artifacts import file_sha256
 from sdk_tooling.distribution import ordinary_file
-from sdk_tooling.manifest import read_section
+from sdk_tooling.manifest import read_section, tooling_revision
 from sdk_tooling.native_plan import ffi_product
 from sdk_tooling.windows_delivery import RID, TARGET, X64Acceptance, locked_fetch_args
 from sdk_tooling.workspaces import temporary_workspace
@@ -39,6 +39,7 @@ from distribution.nuget import (
 )
 
 ROOT = Path(__file__).resolve().parents[1]
+SDK_TOOLING_URL = "https://github.com/naviapps/sdk-tooling.git"
 DESKTOP = Path("fixtures/acceptance/windows/host/DesktopActions.WindowsAcceptance.csproj")
 DESKTOP_TARGET = "test_owned_input_target"
 
@@ -261,8 +262,12 @@ def accept(
         actions = ffi_product(parent)
         window_tooling = work / "window-tooling"
         # The companion NuGet is later verified with the dependency SDK's own tooling.
-        window_selected = pinned_tooling(child, window_tooling)
-        window_tooling_revision = git(window_tooling, "rev-parse", "HEAD^{commit}").decode().strip()
+        window_tooling_revision = tooling_revision(child)
+        if window_tooling_revision is None:
+            raise ValueError("WindowManagement must declare its SDK Tooling revision")
+        window_selected = pinned_tooling(
+            window_tooling, repository_url=SDK_TOOLING_URL, revision=window_tooling_revision
+        )
         window = window_selected("native_plan").ffi_product(child)
         actions_checks = read_section(parent, "checks")
         window_checks = read_section(child, "checks")

@@ -399,6 +399,7 @@ class NativeFixtureTests(unittest.TestCase):
                 windows_sdk, "dependency_source", return_value=("mirror", "source")
             ) as dependency,
             patch.object(windows_sdk, "ffi_product", return_value=actions),
+            patch.object(windows_sdk, "tooling_revision", return_value="a" * 40) as revision,
             patch.object(windows_sdk, "pinned_tooling", return_value=window_selected) as pin,
             patch.object(
                 windows_sdk, "read_section", side_effect=[actions_checks, window_checks]
@@ -424,7 +425,8 @@ class NativeFixtureTests(unittest.TestCase):
             with self.assertRaisesRegex(OSError, "stop at primary build"):
                 windows_sdk.accept(Path(temporary), {}, "x64", "tools", "dotnet", selected, False)
 
-        child = pin.call_args.args[0]
+        tooling = pin.call_args.args[0]
+        child = tooling.with_name("window")
         parent = child.with_name("actions")
         fetches = run.call_args_list
         self.assertEqual([fetch.kwargs["cwd"] for fetch in fetches], [parent, child])
@@ -432,6 +434,12 @@ class NativeFixtureTests(unittest.TestCase):
             [fetch.args[0] for fetch in fetches], [windows_sdk.locked_fetch_args()] * 2
         )
         dependency.assert_called_once_with(parent, fetches[0].kwargs["env"])
+        revision.assert_called_once_with(child)
+        pin.assert_called_once_with(
+            tooling,
+            repository_url="https://github.com/naviapps/sdk-tooling.git",
+            revision="a" * 40,
+        )
         self.assertEqual(window_selected.call_args_list, [call("native_plan"), call("nuget")])
         window_plan.ffi_product.assert_called_once_with(child)
         self.assertEqual(

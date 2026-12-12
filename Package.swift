@@ -32,7 +32,7 @@ let package = Package(
     ),
     dependency(
       "window-management", environment: "WINDOW_MANAGEMENT_PACKAGE_PATH",
-      revision: "73f5d7d869c6eef3adbea119e8fc57646d8d5d88"
+      revision: "467ce654952ab1da1ee54b856099d6a2683e0a4b"
     ),
   ],
   targets: [

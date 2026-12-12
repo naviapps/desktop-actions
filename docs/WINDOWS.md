@@ -155,7 +155,8 @@ Visual Studio C++ tools for the x64 target, and the x64 .NET SDK selected by
 [`global.json`](../global.json). On an ARM64 host, follow the
 [Windows on Arm setup](https://github.com/naviapps/sdk-tooling#windows-on-arm).
 Set `DOTNET_BIN` to the absolute path of the x64 `dotnet.exe`.
-The [SDK Tooling task](../mise.toml) loads the pinned tooling revision.
+The [SDK Tooling task](../mise.toml) uses the revision in
+[`sdk-tooling.toml`](../sdk-tooling.toml) and requires mise 2026.10.15 or later.
 The command without `--desktop` runs the C and managed fixtures,
 Rust tests and isolated NuGet consumers. Add `--desktop` only when the
 desktop belongs to the acceptance fixture. The managed driver exercises the

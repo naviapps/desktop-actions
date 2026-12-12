@@ -246,9 +246,9 @@ macOS and Windows and is unsafe to retry because focus can change after a close.
 Run `make test` for strict Swift tests with Xcode and Swift 6.3 or newer on
 macOS 26 or newer. Swift uses the tracked native framework.
 
-The full check also needs the [pinned Rust toolchain](rust-toolchain.toml) and
-.NET 10. It uses public SDK Tooling pinned in [`mise.toml`](mise.toml), together
-with SDK-owned fixtures and validation settings. Run from the repository root.
+The full check also needs the [pinned Rust toolchain](rust-toolchain.toml),
+.NET 10 and mise 2026.10.15 or later. [`sdk-tooling.toml`](sdk-tooling.toml) pins
+public SDK Tooling and declares SDK-owned fixtures. Run from the repository root.
 
 ```sh
 mise trust mise.toml
@@ -282,7 +282,7 @@ or bundle containing the locked commit.
 
 ```sh
 mise run sdk-tooling -- rust-c-consumers --language rust \
-  --git-dependency-source naviapps/window-management=/path/to/window-management.bundle
+  --git-dependency-source https://github.com/naviapps/window-management.git=/path/to/window-management.bundle
 ```
 
 Run the Rust and C checks from a clean committed checkout. Shallow producer
