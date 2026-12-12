@@ -30,12 +30,12 @@ from distribution.nuget import (
     locked_window_management_revision,
     managed_project,
     pack_sdk,
-    pack_window_management,
     package_declaration,
     snapshot,
     verify_acceptance,
     verify_snapshot,
     window_management_package,
+    window_management_package_path,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -272,13 +272,11 @@ def accept(
         subprocess.run(locked_fetch_args(), cwd=child, env=env, check=True)
         window_binary = build_sdk(window, window_selected, tools, env, host)
         check_c_fixture(window, window_selected, window_binary, window_checks)
-        window_package = pack_window_management(
-            window,
-            window_selected("adapters").tooling_command("distribution", "pack-nuget", root=child),
-            [RID],
-            work / "window-package.txt",
-            env,
+        window_package = window_selected("nuget").pack_declared(
+            child, (RID,), environment=env, native=window
         )
+        if window_package != window_management_package_path(window):
+            raise ValueError("WindowManagement packer did not return the locked package path")
         window_package_id, window_nuget = package_declaration(window_checks)
         for fixture, _ in nuget_fixtures(child, window_nuget):
             check_installed_package(

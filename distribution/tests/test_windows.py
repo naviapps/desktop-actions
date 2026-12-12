@@ -384,19 +384,23 @@ class NativeFixtureTests(unittest.TestCase):
                 )
 
     def test_window_management_uses_its_own_pinned_build_and_acceptance_tools(self):
-        actions, window = Mock(), Mock()
+        actions = Mock()
+        window = SimpleNamespace(root=None, version="0.1.0")
         actions_checks, window_checks = object(), object()
         actions_nuget, window_nuget = object(), object()
         selected = Mock()
+
+        def window_product(root):
+            window.root = root
+            return window
+
         window_plan = Mock()
-        window_plan.ffi_product.return_value = window
-        window_adapters = Mock()
-        window_command = ["pinned-tooling", "distribution", "pack-nuget"]
-        window_adapters.tooling_command.return_value = window_command
-        window_selected = Mock(
-            side_effect={"native_plan": window_plan, "adapters": window_adapters}.get
-        )
-        binary, package = Mock(), Mock()
+        window_plan.ffi_product.side_effect = window_product
+        package_path = ".native-build/packages/NaviApps.WindowManagement.0.1.0.nupkg"
+        window_packer = Mock()
+        window_packer.pack_declared.side_effect = lambda root, *args, **kwargs: root / package_path
+        window_selected = Mock(side_effect={"native_plan": window_plan, "nuget": window_packer}.get)
+        binary = Mock()
         with (
             tempfile.TemporaryDirectory() as temporary,
             patch.object(windows_sdk, "git", return_value=b"source"),
@@ -423,7 +427,6 @@ class NativeFixtureTests(unittest.TestCase):
                 windows_sdk, "build_sdk", side_effect=[binary, OSError("stop at primary build")]
             ) as build,
             patch.object(windows_sdk, "check_c_fixture") as check_c,
-            patch.object(windows_sdk, "pack_window_management", return_value=package) as pack,
             patch.object(
                 windows_sdk,
                 "nuget_fixtures",
@@ -442,11 +445,8 @@ class NativeFixtureTests(unittest.TestCase):
             [fetch.args[0] for fetch in fetches], [windows_sdk.locked_fetch_args()] * 2
         )
         dependency.assert_called_once_with(parent, fetches[0].kwargs["env"])
-        self.assertEqual(window_selected.call_args_list, [call("native_plan"), call("adapters")])
+        self.assertEqual(window_selected.call_args_list, [call("native_plan"), call("nuget")])
         window_plan.ffi_product.assert_called_once_with(child)
-        window_adapters.tooling_command.assert_called_once_with(
-            "distribution", "pack-nuget", root=child
-        )
         self.assertEqual(
             [item.args[:2] for item in build.call_args_list],
             [(window, window_selected), (actions, selected)],
@@ -455,19 +455,13 @@ class NativeFixtureTests(unittest.TestCase):
         self.assertEqual(declaration.call_args_list, [call(actions_checks), call(window_checks)])
         project.assert_called_once_with(parent, "Fixture.Actions")
         check_c.assert_called_once_with(window, window_selected, binary, window_checks)
-        self.assertEqual(
-            pack.call_args.args,
-            (
-                window,
-                window_command,
-                [windows_sdk.RID],
-                child.parent / "window-package.txt",
-                fetches[1].kwargs["env"],
-            ),
+        window_packer.pack_declared.assert_called_once_with(
+            child, (windows_sdk.RID,), environment=fetches[1].kwargs["env"], native=window
         )
         fixtures.assert_called_once_with(child, window_nuget)
         self.assertEqual(check_package.call_args.args[0], window_selected)
         self.assertEqual(check_package.call_args.args[4], "Fixture.Window")
+        self.assertEqual(check_package.call_args.args[5], child / package_path)
         self.assertEqual(check_package.call_args.args[-1], Path("declared/Program.cs"))
 
     def test_window_management_package_result_must_match_locked_version(self):
@@ -479,16 +473,21 @@ class NativeFixtureTests(unittest.TestCase):
             env = {"DOTNET_BIN": "owned-dotnet"}
             expected = "NaviApps.WindowManagement.0.1.0.nupkg"
             with patch.object(nuget.subprocess, "run") as run:
-                result.write_text("NaviApps.WindowManagement.0.2.0.nupkg", encoding="utf-8")
+                run.side_effect = lambda *args, **kwargs: result.write_text(
+                    "NaviApps.WindowManagement.0.2.0.nupkg", encoding="utf-8"
+                )
                 with self.assertRaisesRegex(ValueError, "locked package filename"):
-                    nuget.pack_window_management(native, command, ["win-x64"], result, env)
+                    nuget.pack_window_management(native, command, ["osx-arm64"], result, env)
                 run.assert_called_once_with(
-                    [*command, "--runtime", "win-x64", "--result", result],
+                    [*command, "--runtime", "osx-arm64", "--result", str(result)],
                     cwd=root,
                     env=env,
                     check=True,
                 )
-                result.write_text(expected, encoding="utf-8")
+                result.unlink()
+                run.side_effect = lambda *args, **kwargs: result.write_text(
+                    expected, encoding="utf-8"
+                )
                 self.assertEqual(
                     nuget.pack_window_management(native, command, ["osx-arm64"], result, env),
                     root / ".native-build/packages" / expected,

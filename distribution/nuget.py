@@ -8,7 +8,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from sdk_tooling.adapters import git
-from sdk_tooling.distribution import ordinary_file
+from sdk_tooling.distribution import ordinary_file, run_nuget_packer
 from sdk_tooling.windows_delivery import RID
 
 DOTNET = Path("bindings/dotnet")
@@ -116,22 +116,19 @@ def check_dependency_version(project, dependency):
         raise ValueError("Managed WindowManagement version differs from the locked Rust SDK")
 
 
-def pack_window_management(native, command, runtimes, result, environment):
-    subprocess.run(
-        [
-            *command,
-            *(argument for rid in runtimes for argument in ("--runtime", rid)),
-            "--result",
-            result,
-        ],
-        cwd=native.root,
-        env=environment,
-        check=True,
-    )
+def window_management_package_path(native):
     name = f"{WINDOW_MANAGEMENT_PACKAGE_ID}.{native.version}.nupkg"
-    if result.read_text(encoding="utf-8") != name:
-        raise ValueError("WindowManagement packer did not return the locked package filename")
     return native.root / ".native-build/packages" / name
+
+
+def pack_window_management(native, command, runtimes, result, environment):
+    def pack(*arguments):
+        subprocess.run([*command, *arguments], cwd=native.root, env=environment, check=True)
+
+    package = window_management_package_path(native)
+    if run_nuget_packer(pack, runtimes, result) != [package.name]:
+        raise ValueError("WindowManagement packer did not return the locked package filename")
+    return package
 
 
 def verify_acceptance(directory, artifacts, expected=None):

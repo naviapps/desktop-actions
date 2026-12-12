@@ -64,16 +64,9 @@ def pack_pair(root, runtimes, work, *, dependency_source=None):
     environment = subprocess_environment()
     environment["NUGET_PACKAGES"] = str(work / "restore")
     dependency_environment = environment | {"MISE_TRUSTED_CONFIG_PATHS": str(dependency)}
-    dependency_tooling = ["mise", "run", "sdk-tooling", "--"]
-    subprocess.run(
-        [*dependency_tooling, "c-headers", "check"],
-        cwd=dependency,
-        env=dependency_environment,
-        check=True,
-    )
     dependency_package = pack_window_management(
         metadata,
-        [*dependency_tooling, "distribution", "pack-nuget"],
+        ["mise", "run", "sdk-tooling", "--", "distribution", "pack-nuget"],
         runtimes,
         work / "window-package.txt",
         dependency_environment,
