@@ -1,85 +1,63 @@
 use super::*;
-use desktop_actions::Plan;
 use std::cell::Cell;
 
-fn methods() -> [Method; 4] {
-    fn planned_method(json: &[u8]) -> Method {
-        let action = ActionRequest::decode(json).unwrap();
-        let mut plan = Plan::for_action(&action, Platform::Windows);
-        assert_eq!(plan.steps.len(), 1);
-        plan.steps.pop().unwrap().method
+fn identity() -> windowing::WindowIdentity {
+    windowing::WindowIdentity {
+        handle: 1,
+        process: 2,
+        thread: 3,
     }
-    [
-        Method::WindowClose {},
-        Method::WindowMinimize {},
-        planned_method(
-            br#"{"kind":"action.window.placement","input":{"placement":{"kind":"fill"}}}"#,
-        ),
-        planned_method(br#"{"kind":"action.window.move","input":{"direction":"next"}}"#),
-    ]
 }
 
-fn snapshot() -> windowing::WindowSnapshot {
-    windowing::WindowSnapshot {
-        identity: windowing::WindowIdentity {
-            handle: 1,
-            process: 2,
-            thread: 3,
+#[test]
+fn cancellation_during_foreground_query_skips_the_effect() {
+    let cancelled = AtomicBool::new(false);
+    let result = foreground_window_effect(
+        &cancelled,
+        || {
+            cancelled.store(true, Ordering::Release);
+            Ok(identity())
         },
-        frame: Default::default(),
-        title: String::new(),
-        minimized: false,
-        maximized: false,
-    }
+        |_| panic!("A cancelled query must never apply a window effect"),
+    );
+    assert_eq!(result, cancelled_failure());
 }
 
 #[test]
-fn cancellation_during_query_skips_all_four_foreground_window_effects() {
-    for method in methods() {
-        let cancelled = AtomicBool::new(false);
-        let queries = Cell::new(0);
-        let effects = Cell::new(0);
-        let result = foreground_window_effect(
-            &method,
-            &cancelled,
-            || {
-                queries.set(queries.get() + 1);
-                cancelled.store(true, Ordering::Release);
-                Ok(snapshot())
+fn an_observed_identity_is_used_without_loading_window_metadata() {
+    let result = foreground_window_effect(
+        &AtomicBool::new(false),
+        || Ok(identity()),
+        |window| {
+            assert_eq!(window, identity());
+            ActionResult::success()
+        },
+    );
+    assert_eq!(result, ActionResult::success());
+}
+
+#[test]
+fn absent_and_replaced_foreground_windows_never_receive_an_effect() {
+    for (error, expected) in [
+        (
+            windowing::Error::Unavailable,
+            ActionResult::Skipped {
+                skip_reason: SkipReason::NoFocusedWindow,
             },
-            |_, _| {
-                effects.set(effects.get() + 1);
-                ActionResult::success()
-            },
-        );
-        assert_eq!(queries.get(), 1, "{method:?}");
-        assert_eq!(effects.get(), 0, "{method:?}");
+        ),
+        (
+            windowing::Error::TargetChanged,
+            window_failure(windowing::Error::TargetChanged),
+        ),
+    ] {
         assert_eq!(
-            result,
-            failure(ErrorCode::InternalError, "Execution cancelled", None),
-            "{method:?}"
+            foreground_window_effect(
+                &AtomicBool::new(false),
+                || Err(error),
+                |_| panic!("A failed query must never apply a window effect"),
+            ),
+            expected,
         );
-    }
-}
-
-#[test]
-fn uncancelled_query_applies_each_method_to_the_captured_window() {
-    for method in methods() {
-        let cancelled = AtomicBool::new(false);
-        let effects = Cell::new(0);
-        let result = foreground_window_effect(
-            &method,
-            &cancelled,
-            || Ok(snapshot()),
-            |selected, current| {
-                assert_eq!(selected, &method);
-                assert_eq!(current.identity, snapshot().identity);
-                effects.set(effects.get() + 1);
-                ActionResult::success()
-            },
-        );
-        assert_eq!(result, ActionResult::success());
-        assert_eq!(effects.get(), 1, "{method:?}");
     }
 }
 
@@ -88,18 +66,14 @@ fn cancellation_takes_precedence_over_a_query_error() {
     for error in [windowing::Error::Unavailable, windowing::Error::Native(5)] {
         let cancelled = AtomicBool::new(false);
         let result = foreground_window_effect(
-            &Method::WindowMinimize {},
             &cancelled,
             || {
                 cancelled.store(true, Ordering::Release);
                 Err(error)
             },
-            |_, _| panic!("A failed query must never apply a window effect"),
+            |_| panic!("A failed query must never apply a window effect"),
         );
-        assert_eq!(
-            result,
-            failure(ErrorCode::InternalError, "Execution cancelled", None)
-        );
+        assert_eq!(result, cancelled_failure());
     }
 }
 
@@ -107,7 +81,7 @@ fn application() -> ApplicationSnapshot {
     use desktop_applications::{ApplicationIdentifier, IdentifierKind, ProcessIdentity};
     ApplicationSnapshot {
         identity: ProcessIdentity {
-            process_id: snapshot().identity.process,
+            process_id: identity().process,
             start_time: 100,
         },
         identifier: Some(ApplicationIdentifier {
@@ -122,18 +96,18 @@ fn application() -> ApplicationSnapshot {
 #[test]
 fn queued_target_rejects_replaced_handle_process_and_thread_before_an_effect() {
     let application = application();
-    let window = snapshot().identity;
+    let window = identity();
     for changed in [
-        None,
-        Some(windowing::WindowIdentity {
+        Err(windowing::Error::Unavailable),
+        Ok(windowing::WindowIdentity {
             handle: 4,
             ..window
         }),
-        Some(windowing::WindowIdentity {
+        Ok(windowing::WindowIdentity {
             process: 4,
             ..window
         }),
-        Some(windowing::WindowIdentity {
+        Ok(windowing::WindowIdentity {
             thread: 4,
             ..window
         }),
@@ -154,7 +128,7 @@ fn queued_target_rejects_replaced_handle_process_and_thread_before_an_effect() {
 #[test]
 fn process_lookup_cannot_silently_retarget_a_queued_effect() {
     let application = application();
-    let window = snapshot().identity;
+    let window = identity();
     let samples = Cell::new(0);
     let result = check_target_with(
         &AtomicBool::new(false),
@@ -164,7 +138,7 @@ fn process_lookup_cannot_silently_retarget_a_queued_effect() {
         },
         || {
             samples.set(samples.get() + 1);
-            Some(if samples.get() == 1 {
+            Ok(if samples.get() == 1 {
                 window
             } else {
                 windowing::WindowIdentity {
@@ -190,9 +164,9 @@ fn target_guard_preserves_cancellation_over_lookup_and_identity_failures() {
         &cancelled,
         Target {
             application: &application,
-            window: snapshot().identity,
+            window: identity(),
         },
-        || None,
+        || Err(windowing::Error::Unavailable),
         |_| {
             cancelled.store(true, Ordering::Release);
             Err(applications::Error::Native(5))

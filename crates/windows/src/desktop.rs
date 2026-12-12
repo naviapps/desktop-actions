@@ -17,7 +17,7 @@ use window_management_windows as windowing;
 use windows_sys::Win32::{
     Foundation::*,
     System::{Com::*, Shutdown::LockWorkStation, Threading::GetCurrentProcessId},
-    UI::{Input::KeyboardAndMouse::*, Shell::*, WindowsAndMessaging::*},
+    UI::{Input::KeyboardAndMouse::*, Shell::*, WindowsAndMessaging::SW_SHOWNORMAL},
 };
 
 fn failure(code: ErrorCode, message: &str, native_code: Option<i64>) -> ActionResult {
@@ -129,11 +129,11 @@ pub struct ForegroundTarget {
 impl ForegroundTarget {
     /// Capture a stable foreground observation without requesting an effect.
     pub fn capture() -> Option<Self> {
-        let window = foreground_identity()?;
+        let window = windowing::foreground_window_identity().ok()?;
         let application = crate::target::capture_application(
             window.process,
             |process| applications::application(process).ok(),
-            || foreground_identity() == Some(window),
+            || windowing::foreground_window_identity() == Ok(window),
         )?;
         Some(Self {
             application,
@@ -169,23 +169,6 @@ fn cancelled_failure() -> ActionResult {
     failure(ErrorCode::InternalError, "Execution cancelled", None)
 }
 
-fn foreground_identity() -> Option<windowing::WindowIdentity> {
-    let handle = unsafe { GetForegroundWindow() };
-    if handle.is_null() {
-        return None;
-    }
-    let mut process = 0;
-    let thread = unsafe { GetWindowThreadProcessId(handle, &mut process) };
-    if process == 0 || thread == 0 {
-        return None;
-    }
-    Some(windowing::WindowIdentity {
-        handle: handle as usize as u64,
-        process,
-        thread,
-    })
-}
-
 fn check_target(cancelled: &AtomicBool, target: Option<Target<'_>>) -> Result<(), ActionResult> {
     if cancelled.load(Ordering::Acquire) {
         return Err(cancelled_failure());
@@ -196,7 +179,7 @@ fn check_target(cancelled: &AtomicBool, target: Option<Target<'_>>) -> Result<()
     check_target_with(
         cancelled,
         target,
-        foreground_identity,
+        windowing::foreground_window_identity,
         applications::application,
     )
 }
@@ -204,7 +187,7 @@ fn check_target(cancelled: &AtomicBool, target: Option<Target<'_>>) -> Result<()
 fn check_target_with(
     cancelled: &AtomicBool,
     target: Target<'_>,
-    mut query_window: impl FnMut() -> Option<windowing::WindowIdentity>,
+    mut query_window: impl FnMut() -> Result<windowing::WindowIdentity, windowing::Error>,
     query_application: impl FnOnce(u32) -> Result<ApplicationSnapshot, applications::Error>,
 ) -> Result<(), ActionResult> {
     if cancelled.load(Ordering::Acquire) {
@@ -218,7 +201,7 @@ fn check_target_with(
     if cancelled.load(Ordering::Acquire) {
         return Err(cancelled_failure());
     }
-    if before != Some(target.window) || after != Some(target.window) {
+    if before != Ok(target.window) || after != Ok(target.window) {
         return Err(target_changed());
     }
     let current = application.map_err(|error| match error {
@@ -306,17 +289,11 @@ fn effect(method: &Method, cancelled: &AtomicBool, target: Option<Target<'_>>) -
         | Method::WindowPlacement { .. }
         | Method::WindowMove { .. }
         | Method::WindowMinimize {} => {
+            let apply = |window| apply_window_effect(method, window, cancelled, target);
             if let Some(target) = target {
-                apply_window_effect(method, target.window, cancelled, Some(target))
+                apply(target.window)
             } else {
-                foreground_window_effect(
-                    method,
-                    cancelled,
-                    windowing::foreground_window,
-                    |method, current| {
-                        apply_window_effect(method, current.identity, cancelled, None)
-                    },
-                )
+                foreground_window_effect(cancelled, windowing::foreground_window_identity, apply)
             }
         }
         Method::LockSession {} => {
@@ -342,17 +319,16 @@ fn effect(method: &Method, cancelled: &AtomicBool, target: Option<Target<'_>>) -
 }
 
 fn foreground_window_effect(
-    method: &Method,
     cancelled: &AtomicBool,
-    query: impl FnOnce() -> Result<windowing::WindowSnapshot, windowing::Error>,
-    apply: impl FnOnce(&Method, windowing::WindowSnapshot) -> ActionResult,
+    query: impl FnOnce() -> Result<windowing::WindowIdentity, windowing::Error>,
+    apply: impl FnOnce(windowing::WindowIdentity) -> ActionResult,
 ) -> ActionResult {
     let current = query();
     if cancelled.load(Ordering::Acquire) {
-        return failure(ErrorCode::InternalError, "Execution cancelled", None);
+        return cancelled_failure();
     }
     match current {
-        Ok(current) => apply(method, current),
+        Ok(current) => apply(current),
         Err(windowing::Error::Unavailable) => ActionResult::Skipped {
             skip_reason: SkipReason::NoFocusedWindow,
         },
@@ -417,18 +393,25 @@ fn post(
     if let Err(error) = check_target(cancelled, expected) {
         return error;
     }
-    let target = expected
-        .map(|target| target.window.handle as usize as HWND)
-        .unwrap_or_else(|| unsafe { GetForegroundWindow() });
-    if target.is_null() {
-        return ActionResult::Skipped {
-            skip_reason: SkipReason::NoFrontmostApplication,
-        };
-    }
-    let thread = expected
-        .map(|target| target.window.thread)
-        .unwrap_or_else(|| unsafe { GetWindowThreadProcessId(target, std::ptr::null_mut()) });
-    let layout = unsafe { GetKeyboardLayout(thread) };
+    let foreground_changed = || {
+        failure(
+            ErrorCode::Busy,
+            "Foreground window changed before input",
+            None,
+        )
+    };
+    let window = match expected.map_or_else(windowing::foreground_window_identity, |target| {
+        Ok(target.window)
+    }) {
+        Ok(window) => window,
+        Err(windowing::Error::Unavailable) => {
+            return ActionResult::Skipped {
+                skip_reason: SkipReason::NoFrontmostApplication,
+            };
+        }
+        Err(windowing::Error::TargetChanged) => return foreground_changed(),
+        Err(error) => return window_failure(error),
+    };
     let virtual_key = match key {
         Key::Virtual(code) => code,
         Key::Scan { code, extended } => {
@@ -436,7 +419,7 @@ fn post(
                 MapVirtualKeyExW(
                     u32::from(code) | if extended { 0xe000 } else { 0 },
                     MAPVK_VSC_TO_VK_EX,
-                    layout,
+                    GetKeyboardLayout(window.thread),
                 )
             }) as u16
         }
@@ -463,12 +446,8 @@ fn post(
         if let Err(error) = check_target(cancelled, expected) {
             return error;
         }
-    } else if target != unsafe { GetForegroundWindow() } {
-        return failure(
-            ErrorCode::Busy,
-            "Foreground window changed before input",
-            None,
-        );
+    } else if windowing::foreground_window_identity() != Ok(window) {
+        return foreground_changed();
     }
     if cancelled.load(Ordering::Acquire) {
         return failure(ErrorCode::InternalError, "Execution cancelled", None);
