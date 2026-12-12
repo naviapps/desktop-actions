@@ -1,0 +1,22 @@
+[package]
+name = "desktop-actions-ffi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+rust-version.workspace = true
+
+[package.metadata.c-bindings]
+module = "CDesktopActions"
+generated = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+desktop-actions = { path = "../core" }
+serde.workspace = true
+serde_json.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+desktop-actions-windows = { path = "../windows" }
