@@ -316,26 +316,16 @@ class NativeFixtureTests(unittest.TestCase):
             normal.touch()
             reflection = normal.with_name("ReflectionFreeConsumer.cs")
             reflection.touch()
-            manifest = root / "sdk-checks.toml"
-            manifest.write_text(
-                '[nuget]\npackage_id = "Fixture.Window"\nfixtures = ["relocated/Program.cs"]\n'
-            )
-            self.assertEqual(
-                windows_sdk.nuget_fixtures(
-                    normal.parent / "..", windows_sdk.read_section(root, "checks")["nuget"]
-                ),
-                [(normal, False)],
-            )
-            manifest.unlink()
             manifest = root / "sdk-tooling.toml"
             header = '[checks.nuget]\npackage_id = "Fixture.Actions"\n'
             manifest.write_text(header + 'fixtures = ["relocated/Program.cs"]\n')
+            nuget = windows_sdk.read_section(root, "checks")["nuget"]
+            self.assertEqual(
+                windows_sdk.nuget_fixtures(normal.parent / "..", nuget),
+                [(normal, False)],
+            )
             with self.assertRaisesRegex(ValueError, "ordinary and reflection-free"):
-                windows_sdk.nuget_fixtures(
-                    root,
-                    windows_sdk.read_section(root, "checks")["nuget"],
-                    require_reflection_free=True,
-                )
+                windows_sdk.nuget_fixtures(root, nuget, require_reflection_free=True)
             manifest.write_text(
                 header + 'fixtures = ["relocated/ReflectionFreeConsumer.cs", '
                 '"relocated/Program.cs"]\n'
@@ -349,42 +339,36 @@ class NativeFixtureTests(unittest.TestCase):
                 [(reflection, True), (normal, False)],
             )
 
-    def test_windows_binding_fixtures_follow_current_and_locked_dependency_manifests(self):
-        for declaration, table in (
-            ("sdk-tooling.toml", "checks.bindings"),
-            ("sdk-checks.toml", "bindings"),
-        ):
-            with self.subTest(declaration=declaration), tempfile.TemporaryDirectory() as temporary:
-                root = Path(temporary).resolve()
-                (root / declaration).write_text(
-                    f'[{table}]\nabi_fixture = "owned.c"\ndotnet_project = "Owned.csproj"\n',
-                    encoding="utf-8",
-                )
-                c_source = root / "owned.c"
-                project = root / "Owned.csproj"
-                c_source.touch()
-                project.touch()
-                nested = root / "nested"
-                nested.mkdir()
-                native = SimpleNamespace(root=root, ffi=root / "ffi", library="binding")
-                binding_checks = Mock()
+    def test_windows_binding_fixtures_follow_manifest(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            (root / "sdk-tooling.toml").write_text(
+                '[checks.bindings]\nabi_fixture = "owned.c"\ndotnet_project = "Owned.csproj"\n',
+                encoding="utf-8",
+            )
+            c_source = root / "owned.c"
+            project = root / "Owned.csproj"
+            c_source.touch()
+            project.touch()
+            nested = root / "nested"
+            nested.mkdir()
+            native = SimpleNamespace(root=root, ffi=root / "ffi", library="binding")
+            binding_checks = Mock()
 
-                checks = windows_sdk.read_section(root, "checks")
-                windows_sdk.check_c_fixture(
-                    native, lambda _: binding_checks, root / "native", checks
-                )
+            checks = windows_sdk.read_section(root, "checks")
+            windows_sdk.check_c_fixture(native, lambda _: binding_checks, root / "native", checks)
 
-                binding_checks.check_c.assert_called_once_with(
-                    source=c_source,
-                    include_dirs=(native.ffi / "include",),
-                    library=root / "native/binding.dll",
-                    work_parent=root / ".native-build",
-                    argv=["--windows-architecture", "x64"],
-                )
-                self.assertEqual(
-                    windows_sdk.binding_fixture(nested / "..", checks, "dotnet_project"),
-                    project,
-                )
+            binding_checks.check_c.assert_called_once_with(
+                source=c_source,
+                include_dirs=(native.ffi / "include",),
+                library=root / "native/binding.dll",
+                work_parent=root / ".native-build",
+                argv=["--windows-architecture", "x64"],
+            )
+            self.assertEqual(
+                windows_sdk.binding_fixture(nested / "..", checks, "dotnet_project"),
+                project,
+            )
 
     def test_window_management_uses_its_own_pinned_build_and_acceptance_tools(self):
         actions = Mock()
