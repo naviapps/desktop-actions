@@ -4,7 +4,6 @@
 import argparse
 import json
 import os
-import re
 import subprocess
 import sys
 import tomllib
@@ -59,27 +58,38 @@ def dependency_source(root, environment):
     if manifest.is_symlink() or not manifest.is_file():
         raise ValueError("The captured source manifest must be a local file")
     repository = f"naviapps/{WINDOW_MANAGEMENT}"
-    entries = [e for e in json.loads(manifest.read_bytes()) if e["repository"] == repository]
+    records = json.loads(manifest.read_bytes())
+    if not isinstance(records, list) or any(not isinstance(entry, dict) for entry in records):
+        raise ValueError("Expected a captured source manifest")
+    entries = [
+        (index, entry)
+        for index, entry in enumerate(records)
+        if entry.get("repository") == repository
+    ]
     if len(entries) != 1:
         raise ValueError("Expected one captured WindowManagement source")
-    entry = entries[0]
+    index, entry = entries[0]
+    kind = "pack" if "pack" in entry else "bundle"
+    filename = f"{index}.{kind}"
     if (
-        entry["revision"] != revision
+        entry.keys() != {"repository", "revision", "url", "sha256", kind}
+        or entry[kind] != filename
+        or entry["revision"] != revision
         or entry["url"] != source_url(WINDOW_MANAGEMENT)
-        or not re.fullmatch(r"[0-9]+\.bundle", entry["bundle"])
     ):
         raise ValueError("Captured WindowManagement source differs from the Cargo lock")
-    bundle = manifest.parent / entry["bundle"]
-    mirror = bundle.with_suffix(".git")
+    payload = manifest.parent / filename
+    mirror = payload.with_suffix(".git")
     if (
-        bundle.is_symlink()
-        or not bundle.is_file()
+        payload.is_symlink()
+        or not payload.is_file()
         or mirror.is_symlink()
         or not mirror.is_dir()
-        or artifacts.file_sha256(bundle) != entry["sha256"]
-        or git(mirror, "rev-parse", "HEAD^{commit}").decode().strip() != revision
+        or artifacts.file_sha256(payload) != entry["sha256"]
+        or git(mirror, "rev-parse", "--is-bare-repository", "HEAD^{commit}").decode().splitlines()
+        != ["true", revision]
     ):
-        raise ValueError("Captured WindowManagement bundle or mirror differs from its receipt")
+        raise ValueError("Captured WindowManagement source or mirror differs from its receipt")
     return mirror, revision
 
 

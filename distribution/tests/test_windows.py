@@ -22,6 +22,7 @@ class LockedDependencyTests(unittest.TestCase):
         self.source.mkdir()
         self.git(self.source, "init", "-q")
         self.contract = self.source / "Cargo.toml"
+        self.commit("ancestor")
         self.commit("first")
         self.revision = self.git(self.source, "rev-parse", "HEAD")
         self.commit("newer")
@@ -46,18 +47,35 @@ class LockedDependencyTests(unittest.TestCase):
             text += f'source = "{source}"\n'
         (root / "Cargo.lock").write_text(text, encoding="utf-8")
 
-    def capture_source(self):
+    def capture_source(self, kind="bundle"):
         self.prepare_source()
-        self.bundle = self.root / "0.bundle"
-        self.git(self.source, "bundle", "create", str(self.bundle), "HEAD", "--all")
-        self.mirror = self.bundle.with_suffix(".git")
-        self.git(self.source, "clone", "-q", "--mirror", str(self.bundle), str(self.mirror))
+        self.payload = self.root / f"0.{kind}"
+        self.mirror = self.payload.with_suffix(".git")
+        if kind == "pack":
+            self.git(self.root, "init", "-q", "--bare", str(self.mirror))
+            self.git(
+                self.mirror,
+                "-c",
+                "fetch.unpackLimit=1",
+                "fetch",
+                "-q",
+                "--depth=1",
+                "--no-tags",
+                self.source.as_uri(),
+                f"{self.revision}:refs/heads/ci-source",
+            )
+            self.git(self.mirror, "symbolic-ref", "HEAD", "refs/heads/ci-source")
+            (pack,) = (self.mirror / "objects" / "pack").glob("*.pack")
+            self.payload.write_bytes(pack.read_bytes())
+        else:
+            self.git(self.source, "bundle", "create", str(self.payload), "HEAD", "--all")
+            self.git(self.source, "clone", "-q", "--mirror", str(self.payload), str(self.mirror))
         entry = {
             "repository": f"naviapps/{sources.WINDOW_MANAGEMENT}",
             "url": sources.source_url(sources.WINDOW_MANAGEMENT),
             "revision": self.revision,
-            "bundle": self.bundle.name,
-            "sha256": hashlib.sha256(self.bundle.read_bytes()).hexdigest(),
+            kind: self.payload.name,
+            "sha256": hashlib.sha256(self.payload.read_bytes()).hexdigest(),
         }
         manifest = self.root / "manifest.json"
         manifest.write_text(json.dumps([entry]), encoding="utf-8")
@@ -103,20 +121,49 @@ class LockedDependencyTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "differs from its accepted revision"):
             sources.verify_snapshot(checkout, revision)
 
+    def test_job_accepts_a_verified_one_commit_pack(self):
+        environment = self.capture_source("pack")
+        mirror, revision = windows_sdk.dependency_source(self.root, environment)
+        self.assertEqual((mirror, revision), (self.mirror, self.revision))
+        self.assertEqual(self.git(mirror, "rev-list", "HEAD"), self.revision)
+        checkout = self.root / "detached pack"
+        sources.snapshot(mirror, revision, checkout)
+        self.assertEqual((checkout / "Cargo.toml").read_text(encoding="utf-8"), "first")
+
+        self.payload.write_bytes(b"changed")
+        with self.assertRaisesRegex(ValueError, "source or mirror differs"):
+            windows_sdk.dependency_source(self.root, environment)
+
+    def test_pack_record_requires_one_canonical_member(self):
+        environment = self.capture_source("pack")
+        manifest = Path(environment["VM_RUNNER_SOURCE_MANIFEST"])
+        (entry,) = json.loads(manifest.read_bytes())
+        for changes in (
+            {"pack": "../0.pack"},
+            {"pack": "1.pack"},
+            {"pack": "0.bundle"},
+            {"bundle": "0.bundle"},
+            {"revision": self.newer_revision},
+        ):
+            with self.subTest(changes=changes):
+                manifest.write_text(json.dumps([entry | changes]), encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "source differs from the Cargo lock"):
+                    windows_sdk.dependency_source(self.root, environment)
+
     def test_bundle_bytes_must_match_capture(self):
         environment = self.capture_source()
-        self.bundle.write_bytes(b"changed")
-        with self.assertRaisesRegex(ValueError, "bundle or mirror differs"):
+        self.payload.write_bytes(b"changed")
+        with self.assertRaisesRegex(ValueError, "source or mirror differs"):
             windows_sdk.dependency_source(self.root, environment)
 
     def test_package_snapshot_accepts_a_bundle_and_checks_the_required_revision(self):
         self.capture_source()
         checkout = self.root / "bundle checkout"
-        sources.snapshot(self.bundle, self.revision, checkout)
+        sources.snapshot(self.payload, self.revision, checkout)
         self.assertEqual(sources.verify_snapshot(checkout), self.revision)
         self.assertEqual((checkout / "Cargo.toml").read_text(encoding="utf-8"), "first")
         with self.assertRaisesRegex(ValueError, "differs from its immutable revision"):
-            sources.snapshot(self.bundle, "1" * 40, self.root / "missing revision")
+            sources.snapshot(self.payload, "1" * 40, self.root / "missing revision")
 
     def test_local_repository_snapshot_uses_the_exact_pin_outside_visible_refs(self):
         self.prepare_source()
@@ -140,7 +187,7 @@ class LockedDependencyTests(unittest.TestCase):
     def test_captured_head_must_match_cargo_revision(self):
         environment = self.capture_source()
         self.git(self.mirror, "update-ref", "HEAD", self.newer_revision)
-        with self.assertRaisesRegex(ValueError, "bundle or mirror differs"):
+        with self.assertRaisesRegex(ValueError, "source or mirror differs"):
             windows_sdk.dependency_source(self.root, environment)
 
     def test_lock_cannot_be_replaced_by_workspace_or_mismatched_source(self):
