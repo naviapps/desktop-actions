@@ -13,7 +13,7 @@ from unittest.mock import Mock, call, patch
 
 from sdk_tooling.adapters import load
 
-from distribution import nuget, pack_nuget, verify_macos
+from distribution import nuget, pack_nuget, sources, verify_macos
 from distribution import verify_windows as windows_sdk
 
 
@@ -31,7 +31,7 @@ class LockedDependencyTests(unittest.TestCase):
         self.commit("newer")
         self.newer_revision = self.git(self.source, "rev-parse", "HEAD")
         self.git(self.source, "checkout", "-q", "--detach", self.revision)
-        self.source_uri = f"git+{nuget.WINDOW_MANAGEMENT_URL}?rev={self.revision}#{self.revision}"
+        self.source_uri = f"git+{sources.source_url(sources.WINDOW_MANAGEMENT)}?rev={self.revision}#{self.revision}"
         self.write_lock(self.root, self.source_uri)
         self.metadata = {
             "packages": [
@@ -57,8 +57,8 @@ class LockedDependencyTests(unittest.TestCase):
         self.mirror = self.bundle.with_suffix(".git")
         self.git(self.source, "clone", "-q", "--mirror", str(self.bundle), str(self.mirror))
         entry = {
-            "repository": nuget.WINDOW_MANAGEMENT,
-            "url": nuget.WINDOW_MANAGEMENT_URL,
+            "repository": f"naviapps/{sources.WINDOW_MANAGEMENT}",
+            "url": sources.source_url(sources.WINDOW_MANAGEMENT),
             "revision": self.revision,
             "bundle": self.bundle.name,
             "sha256": hashlib.sha256(self.bundle.read_bytes()).hexdigest(),
@@ -100,12 +100,12 @@ class LockedDependencyTests(unittest.TestCase):
         self.assertFalse(any(command.args[0][0] == "cargo" for command in commands.call_args_list))
         self.assertEqual((mirror, revision), (self.mirror, self.revision))
         checkout = self.root / "detached"
-        nuget.snapshot(mirror, revision, checkout)
+        sources.snapshot(mirror, revision, checkout)
         self.assertEqual((checkout / "Cargo.toml").read_text(encoding="utf-8"), "first")
         self.assertEqual(self.contract.read_text(encoding="utf-8"), "uncommitted local edit")
         (checkout / "Cargo.toml").write_text("altered", encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "differs from its accepted revision"):
-            nuget.verify_snapshot(checkout, revision)
+            sources.verify_snapshot(checkout, revision)
 
     def test_combined_pack_rejects_invalid_result_before_packing(self):
         existing = self.root / "result.txt"
@@ -166,11 +166,11 @@ class LockedDependencyTests(unittest.TestCase):
     def test_package_snapshot_accepts_a_bundle_and_checks_the_required_revision(self):
         self.capture_source()
         checkout = self.root / "bundle checkout"
-        nuget.snapshot(self.bundle, self.revision, checkout)
-        self.assertEqual(nuget.verify_snapshot(checkout), self.revision)
+        sources.snapshot(self.bundle, self.revision, checkout)
+        self.assertEqual(sources.verify_snapshot(checkout), self.revision)
         self.assertEqual((checkout / "Cargo.toml").read_text(encoding="utf-8"), "first")
         with self.assertRaisesRegex(ValueError, "differs from its immutable revision"):
-            nuget.snapshot(self.bundle, "1" * 40, self.root / "missing revision")
+            sources.snapshot(self.bundle, "1" * 40, self.root / "missing revision")
 
     def test_local_repository_snapshot_uses_the_exact_pin_outside_visible_refs(self):
         self.prepare_source()
@@ -185,7 +185,7 @@ class LockedDependencyTests(unittest.TestCase):
         self.assertEqual(self.git(self.source, "rev-parse", self.revision), self.revision)
 
         checkout = self.root / "exact historical checkout"
-        nuget.snapshot(self.source, self.revision, checkout)
+        sources.snapshot(self.source, self.revision, checkout)
         self.assertEqual(self.git(checkout, "rev-parse", "HEAD"), self.revision)
         self.assertEqual((checkout / "Cargo.toml").read_text(encoding="utf-8"), "first")
         self.assertEqual(self.git(self.source, "rev-parse", "HEAD"), replacement)
@@ -201,10 +201,10 @@ class LockedDependencyTests(unittest.TestCase):
         environment = self.capture_source()
         for bad in (
             None,
-            f"git+{nuget.WINDOW_MANAGEMENT_URL}?rev={self.revision}#{self.newer_revision}",
+            f"git+{sources.source_url(sources.WINDOW_MANAGEMENT)}?rev={self.revision}#{self.newer_revision}",
         ):
             self.write_lock(self.root, bad)
-            with self.assertRaisesRegex(ValueError, "one immutable WindowManagement"):
+            with self.assertRaisesRegex(ValueError, "one immutable window-management"):
                 windows_sdk.dependency_source(self.root, environment)
 
     def test_local_source_path_must_still_resolve_to_the_locked_commit(self):
@@ -230,7 +230,7 @@ class LockedDependencyTests(unittest.TestCase):
         self.assertEqual(source, self.source)
         self.assertEqual(revision, self.revision)
         with self.assertRaisesRegex(ValueError, "differs from its immutable revision"):
-            nuget.snapshot(source, "1" * 40, self.root / "invalid")
+            sources.snapshot(source, "1" * 40, self.root / "invalid")
 
     def test_managed_package_version_is_bound_to_rust_dependency(self):
         declaration = self.root / "sdk-tooling.toml"

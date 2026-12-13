@@ -43,9 +43,9 @@ gesture matching and product UI.
 Check out the desired DesktopActions revision in a sibling directory. Install the
 [development tools](#development-and-validation) and run
 `mise exec -- make prepare-native` in the SDK checkout. This builds the universal
-DesktopActions framework and prepares WindowManagement at the revision in
-`Cargo.lock`. Historical revisions that bundle both frameworks remain available
-through their original Git pins.
+DesktopActions framework and prepares DesktopApplications and WindowManagement
+at the revisions in `Cargo.lock`. Earlier revisions with bundled frameworks are
+available at their original Git pins.
 
 Use a local SwiftPM dependency to select `DesktopActions`, `DesktopActionsMacOS`
 or `DesktopActionsSwiftUI`. This example selects all three products and uses

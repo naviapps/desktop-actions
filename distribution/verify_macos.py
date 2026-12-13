@@ -16,28 +16,35 @@ from sdk_tooling.workspaces import temporary_workspace
 from sdk_tooling.xcframework import xcframework
 
 from distribution.nuget import (
-    WINDOW_MANAGEMENT_URL,
     WINDOWS_DEPENDENCY,
     check_dependency_version,
-    locked_window_management_revision,
     managed_project,
     pack_sdk,
     pack_window_management,
     package_declaration,
-    snapshot,
     verify_acceptance,
+)
+from distribution.prepare_dependencies import prepare_native
+from distribution.sources import (
+    WINDOW_MANAGEMENT,
+    locked_revision,
+    snapshot,
+    source_url,
     verify_snapshot,
 )
-from distribution.prepare_window_management import prepare_native
 
 MACOS_RUNTIMES = ("osx-arm64", "osx-x64")
 MACOS_FEED = Path(".native-build/macos-packages")
 
 
 def pack_pair(root, runtimes, work, *, dependency_source=None):
-    revision = locked_window_management_revision(root)
-    dependency = work / "window-management"
-    source = dependency_source.resolve(strict=True) if dependency_source else WINDOW_MANAGEMENT_URL
+    revision = locked_revision(root, WINDOW_MANAGEMENT)
+    dependency = work / WINDOW_MANAGEMENT
+    source = (
+        dependency_source.resolve(strict=True)
+        if dependency_source
+        else source_url(WINDOW_MANAGEMENT)
+    )
     snapshot(source, revision, dependency)
     metadata = ffi_product(dependency)
     package_id, _ = package_declaration(read_section(root, "checks"))

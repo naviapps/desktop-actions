@@ -4,7 +4,7 @@ SWIFT_STRICT_FLAGS := -Xswiftc -warnings-as-errors
 
 .DEFAULT_GOAL := check
 
-.PHONY: check check-source check-distribution build build-release clean format lint test test-consumer native prepare-native prepare-window-management native-verify check-header test-rust test-c test-installed-c test-dotnet test-distribution-tools
+.PHONY: check check-source check-distribution build build-release clean format lint test test-consumer native prepare-native prepare-dependencies native-verify check-header test-rust test-c test-installed-c test-dotnet test-distribution-tools
 
 check: check-source test test-consumer
 
@@ -39,13 +39,13 @@ test:
 test-consumer:
 	$(SDK_TOOLING) swift-consumer
 
-prepare-native: native prepare-window-management
+prepare-native: native prepare-dependencies
 
 native:
 	$(SDK_TOOLING) xcframework --ensure
 
-prepare-window-management:
-	$(SDK_TOOLING) python -m distribution.prepare_window_management
+prepare-dependencies:
+	$(SDK_TOOLING) python -m distribution.prepare_dependencies
 
 native-verify:
 	$(SDK_TOOLING) xcframework --verify

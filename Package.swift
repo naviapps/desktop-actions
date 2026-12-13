@@ -1,11 +1,11 @@
 // swift-tools-version: 6.3
 import PackageDescription
 
-func dependency(_ name: String, environment: String, revision: String) -> Package.Dependency {
-  if let path = Context.environment[environment], !path.isEmpty {
-    return .package(name: name, path: path)
-  }
-  return .package(url: "https://github.com/naviapps/\(name).git", revision: revision)
+func dependency(_ name: String, environment: String) -> Package.Dependency {
+  .package(
+    name: name,
+    path: Context.environment[environment].flatMap { $0.isEmpty ? nil : $0 } ?? ".deps/\(name)"
+  )
 }
 
 let package = Package(
@@ -23,19 +23,12 @@ let package = Package(
     .library(name: "DesktopActionsSwiftUI", targets: ["DesktopActionsSwiftUI"]),
   ],
   dependencies: [
-    dependency(
-      "desktop-applications", environment: "DESKTOP_APPLICATIONS_PACKAGE_PATH",
-      revision: "899378d12652b51afbbeb67b223a93bb6940b50b"),
+    dependency("desktop-applications", environment: "DESKTOP_APPLICATIONS_PACKAGE_PATH"),
     .package(
       url: "https://github.com/swiftlang/swift-subprocess.git",
       .upToNextMinor(from: "1.0.2")
     ),
-    .package(
-      name: "window-management",
-      path: Context.environment["WINDOW_MANAGEMENT_PACKAGE_PATH"].flatMap {
-        $0.isEmpty ? nil : $0
-      } ?? ".deps/window-management"
-    ),
+    dependency("window-management", environment: "WINDOW_MANAGEMENT_PACKAGE_PATH"),
   ],
   targets: [
     .binaryTarget(name: "CDesktopActions", path: "Artifacts/CDesktopActions.xcframework"),

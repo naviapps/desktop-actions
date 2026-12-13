@@ -22,20 +22,22 @@ from sdk_tooling.workspaces import temporary_workspace
 
 from distribution.nuget import (
     NUGET_CONFIG,
-    WINDOW_MANAGEMENT,
-    WINDOW_MANAGEMENT_URL,
     WINDOWS_DEPENDENCY,
     WINDOWS_RECEIPT,
     check_dependency_version,
-    locked_window_management_revision,
     managed_project,
     pack_sdk,
     package_declaration,
-    snapshot,
     verify_acceptance,
-    verify_snapshot,
-    window_management_package,
     window_management_package_path,
+)
+from distribution.sources import (
+    WINDOW_MANAGEMENT,
+    locked_package,
+    locked_revision,
+    snapshot,
+    source_url,
+    verify_snapshot,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -62,19 +64,20 @@ def dependency_source(root, environment):
                 env=environment,
             )
         )
-        package, revision = window_management_package(metadata["packages"])
+        package, revision = locked_package(metadata["packages"], WINDOW_MANAGEMENT)
         return Path(package["manifest_path"]).resolve().parents[2], revision
 
-    revision = locked_window_management_revision(root)
+    revision = locked_revision(root, WINDOW_MANAGEMENT)
     if manifest.is_symlink() or not manifest.is_file():
         raise ValueError("The captured source manifest must be a local file")
-    entries = [e for e in json.loads(manifest.read_bytes()) if e["repository"] == WINDOW_MANAGEMENT]
+    repository = f"naviapps/{WINDOW_MANAGEMENT}"
+    entries = [e for e in json.loads(manifest.read_bytes()) if e["repository"] == repository]
     if len(entries) != 1:
         raise ValueError("Expected one captured WindowManagement source")
     entry = entries[0]
     if (
         entry["revision"] != revision
-        or entry["url"] != WINDOW_MANAGEMENT_URL
+        or entry["url"] != source_url(WINDOW_MANAGEMENT)
         or not re.fullmatch(r"[0-9]+\.bundle", entry["bundle"])
     ):
         raise ValueError("Captured WindowManagement source differs from the Cargo lock")

@@ -3,91 +3,17 @@
 import json
 import re
 import subprocess
-import tomllib
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-from sdk_tooling.adapters import git
 from sdk_tooling.distribution import ordinary_file, run_nuget_packer
 from sdk_tooling.windows_delivery import RID
 
 DOTNET = Path("bindings/dotnet")
 NUGET_CONFIG = DOTNET / "NuGet.Config"
-WINDOW_MANAGEMENT = "naviapps/window-management"
-WINDOW_MANAGEMENT_URL = f"https://github.com/{WINDOW_MANAGEMENT}.git"
 WINDOW_MANAGEMENT_PACKAGE_ID = "NaviApps.WindowManagement"
-WINDOW_MANAGEMENT_SOURCE = re.compile(
-    rf"git\+{re.escape(WINDOW_MANAGEMENT_URL)}\?rev=([a-f0-9]{{40}})#\1"
-)
 WINDOWS_RECEIPT = "acceptance.json"
 WINDOWS_DEPENDENCY = "dependencies/window-management"
-
-
-def snapshot(source, revision, destination):
-    """Detach exact Git objects in a private build directory."""
-    local_repository = source != WINDOW_MANAGEMENT_URL and not Path(source).is_file()
-    if local_repository:
-        require_revision(source, revision)
-    git(
-        None,
-        "clone",
-        "--no-local",
-        "--no-checkout",
-        "--config",
-        "core.autocrlf=false",
-        "--config",
-        "core.longpaths=true",
-        "--",
-        str(source),
-        str(destination),
-    )
-    try:
-        require_revision(destination, revision)
-    except ValueError:
-        if not local_repository:
-            raise
-        # A local repository can retain a pinned object without advertising it in a ref.
-        git(destination, "fetch", "--no-tags", "origin", revision)
-        require_revision(destination, revision)
-    git(destination, "checkout", "--detach", revision)
-    verify_snapshot(destination, revision)
-
-
-def require_revision(source, revision):
-    try:
-        actual = git(source, "rev-parse", revision + "^{commit}").decode().strip()
-    except RuntimeError as error:
-        raise ValueError("The SDK source differs from its immutable revision") from error
-    if actual != revision:
-        raise ValueError("The SDK source differs from its immutable revision")
-
-
-def verify_snapshot(root, revision=None):
-    status = git(root, "status", "--porcelain=v2", "-z", "--branch", "--no-ahead-behind", "-uall")
-    records = status.rstrip(b"\0").split(b"\0")
-    prefix = b"# branch.oid "
-    head = next((record[len(prefix) :] for record in records if record.startswith(prefix)), b"")
-    if (
-        not re.fullmatch(rb"[a-f0-9]{40}(?:[a-f0-9]{24})?", head)
-        or (revision is not None and head != revision.encode())
-        or any(not record.startswith(b"# ") for record in records)
-    ):
-        raise ValueError("The SDK checkout differs from its accepted revision")
-    return head.decode("ascii")
-
-
-def window_management_package(packages):
-    matches = [p for p in packages if p["name"] == "window-management"]
-    if len(matches) != 1 or not (
-        revision := WINDOW_MANAGEMENT_SOURCE.fullmatch(matches[0].get("source") or "")
-    ):
-        raise ValueError("Exactly one immutable WindowManagement dependency is required")
-    return matches[0], revision[1]
-
-
-def locked_window_management_revision(root):
-    lock = tomllib.loads((root / "Cargo.lock").read_text(encoding="utf-8"))
-    return window_management_package(lock["package"])[1]
 
 
 def package_declaration(checks):
@@ -167,6 +93,8 @@ def pack_sdk(native, selected, runtimes, *, project, sources=(), environment=Non
             root / "mise.toml",
             root / "distribution/pack_nuget.py",
             root / "distribution/nuget.py",
+            root / "distribution/prepare_dependencies.py",
+            root / "distribution/sources.py",
             root / "distribution/verify_macos.py",
             root / "distribution/verify_windows.py",
         ],
