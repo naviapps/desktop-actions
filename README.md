@@ -228,6 +228,10 @@ macOS and Windows and is unsafe to retry because focus can change after a close.
 
 ## Development and validation
 
+For Rust changes, use the [pinned Rust toolchain](rust-toolchain.toml), run
+`cargo fetch --locked` once, and run `make check-source` for formatting, Clippy
+and workspace tests. This check needs only the Rust development environment.
+
 Run `mise exec -- make test` for strict Swift tests with Xcode and Swift 6.3 or
 newer on macOS 26 or newer.
 
@@ -247,8 +251,9 @@ mise exec -- make check
 For local host development, use `DESKTOP_APPLICATIONS_PACKAGE_PATH` and
 `WINDOW_MANAGEMENT_PACKAGE_PATH` to share the host's prepared SDK checkouts.
 
-`make check` runs the source checks, Rust workspace tests and Clippy, strict
-Swift tests and the standalone Swift consumer. The first invocation of the
+`make check` runs the Rust source checks, binding validation, strict Swift tests
+and the standalone Swift consumer. Run `mise exec -- make check-bindings` for
+shared lint and generated C header validation. The first invocation of the
 shared tool can fetch its pinned revision without private credentials. The
 [SDK workflow](.github/workflows/check.yml) runs the Swift tests and consumer on
 macOS 26 and 27 and the Rust workspace tests on Windows x64.

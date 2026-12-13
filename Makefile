@@ -3,11 +3,13 @@ SWIFT_STRICT_FLAGS := -Xswiftc -warnings-as-errors
 
 .DEFAULT_GOAL := check
 
-.PHONY: check check-source check-distribution build build-release clean format lint test test-consumer native prepare-native prepare-dependencies native-verify check-header test-rust test-c test-installed-c test-distribution-tools
+.PHONY: check check-source check-bindings check-distribution build build-release clean format lint test test-consumer native prepare-native prepare-dependencies native-verify check-header test-rust test-c test-installed-c test-distribution-tools
 
-check: check-source test test-consumer
+check: check-source check-bindings test test-consumer
 
-check-source: lint check-header test-rust
+check-source: test-rust
+
+check-bindings: lint check-header
 
 check-distribution: build-release test-distribution-tools
 
@@ -50,6 +52,7 @@ check-header: native
 	$(SDK_TOOLING) c-headers check
 
 test-rust:
+	cargo fmt --all -- --check
 	cargo clippy --workspace --all-targets --locked --offline -- -D warnings
 	cargo test --workspace --locked --offline
 
