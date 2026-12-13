@@ -142,6 +142,8 @@ An explicit `.app` path targets the installation at that location. The workspace
 reuse that copy when it is already running, but cannot substitute a running copy at
 another location. The adapter does not request a new instance. Name and bundle
 identifier launches keep the default workspace substitution policy.
+Desktop Applications validates the current identity of each registered bundle
+at its selected URL before Desktop Actions accepts the opening request.
 
 ## Permissions
 

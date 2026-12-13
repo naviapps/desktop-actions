@@ -108,8 +108,9 @@ final class ActionExecutorLaunchApplicationTests: XCTestCase {
   func testLiveExplicitPathLaunchDoesNotSubstituteAnotherRunningCopy() async throws {
     let bundle = try makeTemporaryApplicationBundleDirectory()
     let opened = InvocationRecorder()
-    let workspace = LiveWorkspace(requestOpening: { url, configuration in
+    let workspace = LiveWorkspace(requestOpening: { url, identifier, configuration in
       XCTAssertEqual(url.standardizedFileURL, bundle.standardizedFileURL)
+      XCTAssertNil(identifier)
       XCTAssertTrue(configuration.activates)
       XCTAssertFalse(configuration.allowsRunningApplicationSubstitution)
       XCTAssertFalse(configuration.createsNewApplicationInstance)
@@ -356,61 +357,23 @@ final class ActionExecutorLaunchApplicationTests: XCTestCase {
     XCTAssertTrue(snapshot.resolvedApplicationNames.isEmpty)
   }
 
-  func testLiveRegisteredLaunchRejectsAChangedBundleIdentifierBeforeDispatch() async throws {
-    let bundle = try makeTemporaryApplicationBundleDirectory()
-    let contents = bundle.appendingPathComponent("Contents")
-    try FileManager.default.createDirectory(at: contents, withIntermediateDirectories: false)
-    let info = contents.appendingPathComponent("Info.plist")
+  func testLiveRegisteredLaunchForwardsTheCandidateAndExpectedIdentity() async throws {
+    let bundle = URL(fileURLWithPath: "/fixture/Registered.app")
+    let expected = "com.example.App"
     let opened = InvocationRecorder()
-    let workspace = LiveWorkspace(requestOpening: { _, configuration in
+    let workspace = LiveWorkspace(requestOpening: { url, identifier, configuration in
+      XCTAssertEqual(url, bundle)
+      XCTAssertEqual(identifier, expected)
+      XCTAssertTrue(configuration.activates)
       XCTAssertTrue(configuration.allowsRunningApplicationSubstitution)
       XCTAssertFalse(configuration.createsNewApplicationInstance)
       opened.record()
     })
 
-    let expected = "com.example.app"
-    try writeIdentifier(expected, to: info)
     try await workspace.openApplication(
       at: bundle, activates: true, expectedBundleIdentifier: expected,
       allowsRunningApplicationSubstitution: true)
     XCTAssertEqual(opened.invocationCount, 1)
-
-    try writeIdentifier("com.example.replacement", to: info)
-    do {
-      try await workspace.openApplication(
-        at: bundle, activates: true, expectedBundleIdentifier: expected,
-        allowsRunningApplicationSubstitution: true)
-      XCTFail("A stale registration must not dispatch a different application")
-    } catch let error as ApplicationLaunchError {
-      XCTAssertEqual(error, .invalidApplicationBundleURL)
-    }
-    XCTAssertEqual(opened.invocationCount, 1)
-  }
-
-  func testLiveRegisteredLaunchFollowsMatchingRegularInfoPlistLink() async throws {
-    let bundle = try makeTemporaryApplicationBundleDirectory()
-    let contents = bundle.appendingPathComponent("Contents")
-    try FileManager.default.createDirectory(at: contents, withIntermediateDirectories: false)
-    let metadata = contents.appendingPathComponent("AppInfo.plist")
-    let identifier = "com.example.app"
-    try writeIdentifier(identifier, to: metadata)
-    try FileManager.default.createSymbolicLink(
-      atPath: contents.appendingPathComponent("Info.plist").path,
-      withDestinationPath: metadata.lastPathComponent)
-    let opened = InvocationRecorder()
-    let workspace = LiveWorkspace(requestOpening: { _, _ in opened.record() })
-
-    try await workspace.openApplication(
-      at: bundle, activates: true, expectedBundleIdentifier: identifier,
-      allowsRunningApplicationSubstitution: true)
-
-    XCTAssertEqual(opened.invocationCount, 1)
-  }
-
-  private func writeIdentifier(_ value: String, to url: URL) throws {
-    let data = try PropertyListSerialization.data(
-      fromPropertyList: ["CFBundleIdentifier": value], format: .binary, options: 0)
-    try data.write(to: url, options: .atomic)
   }
 
   func testLaunchApplicationFallsBackToApplicationNameWhenBundleIdentifierLookupMisses()
