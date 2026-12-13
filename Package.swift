@@ -14,11 +14,11 @@ let nativeFramework: Target =
   }
 
 func dependency(_ name: String, environment: String) -> Package.Dependency {
+  if let path = Context.environment[environment], !path.isEmpty {
+    return .package(name: name, path: path)
+  }
   if useLocalFrameworks {
-    return .package(
-      name: name,
-      path: Context.environment[environment].flatMap { $0.isEmpty ? nil : $0 } ?? ".deps/\(name)"
-    )
+    return .package(name: name, path: ".deps/\(name)")
   }
   return .package(url: "https://github.com/naviapps/\(name)", exact: "0.1.0")
 }

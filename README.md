@@ -244,9 +244,9 @@ mise exec -- make check
 
 `mise install` may download tools. Select Xcode with `DEVELOPER_DIR` when needed.
 The Make targets select prepared frameworks. For direct Swift commands that
-use those frameworks, set `SDK_TOOLING_LOCAL_FRAMEWORKS=1`. In that mode, hosts
-can set `DESKTOP_APPLICATIONS_PACKAGE_PATH` and `WINDOW_MANAGEMENT_PACKAGE_PATH`
-to share their prepared SDK checkouts.
+use those frameworks, set `SDK_TOOLING_LOCAL_FRAMEWORKS=1`.
+Hosts can set `DESKTOP_APPLICATIONS_PACKAGE_PATH` and `WINDOW_MANAGEMENT_PACKAGE_PATH`
+to share their SDK checkouts in either framework mode.
 
 `make check` runs the Rust source checks, binding validation, strict Swift tests
 and the standalone Swift consumer. Run `mise exec -- make check-bindings` for
