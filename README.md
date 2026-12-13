@@ -257,6 +257,9 @@ mise run check
 `mise install` may download tools. Select Xcode with `DEVELOPER_DIR` when needed.
 For local host development, use `DESKTOP_APPLICATIONS_PACKAGE_PATH` and
 `WINDOW_MANAGEMENT_PACKAGE_PATH` to share the host's prepared SDK checkouts.
+The default checkouts reuse verified frameworks without fetching their Cargo
+dependencies. For an absent or stale framework, preparation uses the dependency's
+own pinned Rust toolchain and SDK Tooling producer.
 
 `mise run check` runs the Rust source checks, binding validation, strict Swift tests
 and the standalone Swift consumer. Run `mise run check-bindings` for

@@ -1,11 +1,11 @@
 """Prepare the locked native Swift dependencies from source."""
 
 import os
-import subprocess
 from pathlib import Path
 
 from sdk_tooling.adapters import git
 from sdk_tooling.artifacts import build_lock
+from sdk_tooling.macos_source import MacOSSourceCheckout
 from sdk_tooling.workspaces import temporary_workspace
 
 from distribution.sources import (
@@ -20,14 +20,9 @@ from distribution.sources import (
 
 
 def prepare_native(checkout, *, environment):
-    environment = environment | {"MISE_TRUSTED_CONFIG_PATHS": str(checkout)}
-    subprocess.run(["cargo", "fetch", "--locked"], cwd=checkout, env=environment, check=True)
-    subprocess.run(
-        ["mise", "run", "sdk-tooling", "--", "xcframework", "--ensure"],
-        cwd=checkout,
-        env=environment,
-        check=True,
-    )
+    producer = MacOSSourceCheckout(checkout, environment=environment)
+    if not (checkout / "Artifacts").is_dir() or not producer.verify(check=False):
+        producer.prepare()
 
 
 def prepare_dependency(root, name):
