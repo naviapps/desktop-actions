@@ -1,5 +1,8 @@
 use std::ffi::c_void;
 
+#[cfg(target_os = "macos")]
+mod layout;
+
 /// A synchronous, same-thread check after both events are ready and the posting
 /// lock is held. When recheck_layout is 1, check cancellation and any selected
 /// keyboard layout. When it is 0, only check cancellation. Return 1 to proceed.
@@ -34,6 +37,35 @@ pub unsafe extern "C" fn desktop_actions_macos_post_key_stroke(
     0
 }
 
+/// Post a logical macOS Command shortcut for a lowercase ASCII letter, optionally
+/// with Shift. Returns 1 if both events were sent, 2 if the current keyboard layout
+/// is unavailable, ambiguous, or changed before posting, and 0 otherwise.
+///
+/// # Safety
+/// The caller owns permission and focus checks. The callback must accept `context`
+/// synchronously and must not enter another posting function. It only needs to check
+/// cancellation (`recheck_layout` is always 0). Nothing is posted off the macOS main
+/// thread, with a null callback, or when `shift` is outside 0 and 1.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn desktop_actions_macos_post_editing_shortcut(
+    letter: u16,
+    shift: u8,
+    context: *const c_void,
+    check: DesktopActionsKeyPairCheck,
+) -> u8 {
+    #[cfg(target_os = "macos")]
+    if let (Some(check), Ok(letter), 0..=1) = (check, u8::try_from(letter), shift)
+        && letter.is_ascii_lowercase()
+    {
+        return native::post_editing_shortcut(letter, shift == 1, || unsafe {
+            check(context, 0) == 1
+        });
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = (letter, shift, context, check);
+    0
+}
+
 /// Post a macOS consumer key down/up pair under the same lock as keyboard
 /// events. Returns 1 if both events were sent, 0 otherwise.
 ///
@@ -60,7 +92,8 @@ pub unsafe extern "C" fn desktop_actions_macos_post_system_key(
 
 #[cfg(target_os = "macos")]
 mod native {
-    use objc2::{rc::Retained, rc::autoreleasepool};
+    use super::layout::KeyboardLayout;
+    use objc2::{MainThreadMarker, rc::Retained, rc::autoreleasepool};
     use objc2_app_kit::{NSEvent, NSEventModifierFlags, NSEventType};
     use objc2_core_graphics::{
         CGEvent, CGEventFlags, CGEventSource, CGEventSourceStateID, CGEventTapLocation,
@@ -75,6 +108,11 @@ mod native {
         .union(CGEventFlags::MaskCommand)
         .union(CGEventFlags::MaskHelp)
         .union(CGEventFlags::MaskSecondaryFn);
+    const LAYOUT_UNAVAILABLE: u8 = 2;
+
+    fn hid_modifier_flags() -> CGEventFlags {
+        CGEventSource::flags_state(CGEventSourceStateID::HIDSystemState) & MODIFIER_FLAGS
+    }
 
     pub(super) fn post_keyboard(
         virtual_key: u16,
@@ -84,10 +122,71 @@ mod native {
         keyboard_pair(
             virtual_key,
             CGEventFlags(flags),
-            || CGEventSource::flags_state(CGEventSourceStateID::HIDSystemState) & MODIFIER_FLAGS,
+            hid_modifier_flags,
             check,
             post_to_hid,
         )
+    }
+
+    pub(super) fn post_editing_shortcut(
+        letter: u8,
+        shift: bool,
+        mut check: impl FnMut() -> bool,
+    ) -> u8 {
+        let Some(main) = MainThreadMarker::new() else {
+            return 0;
+        };
+        if !check() {
+            return 0;
+        }
+        let Some(layout) = KeyboardLayout::capture(main) else {
+            return LAYOUT_UNAVAILABLE;
+        };
+        let Some(key) = layout.resolve(letter, shift) else {
+            return LAYOUT_UNAVAILABLE;
+        };
+        editing_pair(
+            key,
+            shift,
+            check,
+            || layout.is_current(main, key, letter, shift),
+            post_to_hid,
+        )
+    }
+
+    fn editing_pair(
+        key: u16,
+        shift: bool,
+        mut check: impl FnMut() -> bool,
+        is_current: impl Fn() -> bool,
+        post: impl FnMut(&CGEvent),
+    ) -> u8 {
+        let flags = if shift {
+            CGEventFlags::MaskCommand | CGEventFlags::MaskShift
+        } else {
+            CGEventFlags::MaskCommand
+        };
+        let mut stale = false;
+        let sent = keyboard_pair(
+            key,
+            flags,
+            hid_modifier_flags,
+            |verify_layout| {
+                if !check() {
+                    return false;
+                }
+                if verify_layout {
+                    stale = !is_current();
+                }
+                !stale
+            },
+            post,
+        );
+        if stale {
+            LAYOUT_UNAVAILABLE
+        } else {
+            u8::from(sent)
+        }
     }
 
     pub(super) fn post_system(code: u16, mut check: impl FnMut() -> bool) -> bool {

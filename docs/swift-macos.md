@@ -95,15 +95,14 @@ press. This ordering applies to the SDK's posts, not input from other sources.
 
 Dedicated `copy`, `cut`, `paste`, `undo`, `redo`, `selectAll`, and `findInApp` actions
 resolve Command-C, Command-X, Command-V, Command-Z, Command-Shift-Z, Command-A,
-and Command-F on the current effective keyboard layout after Accessibility and
-host admission. Rust supplies the logical letter alongside its validated
-canonical step.
-The executor checks the selected input source, layout and hardware type again
-immediately before sending the pair. A missing, ambiguous or changed mapping
-returns an unsupported-action failure and posts nothing. Explicit keyboard
-shortcuts stay physical. Rust plan inspection continues to report the canonical
-physical instruction. The executor does not switch input sources or guarantee
-how a target app handles a shortcut.
+and Command-F on the current effective keyboard layout. Swift completes
+Accessibility and host admission before calling the Rust adapter and checks
+task cancellation during dispatch. Rust resolves the logical letter and
+rechecks the selected input source, effective layout and hardware type under
+the posting lock before sending the pair. A missing, ambiguous or changed
+mapping returns an unsupported-action failure and posts nothing. Explicit
+keyboard shortcuts stay physical. Plan inspection reports the canonical
+physical instruction. The target app decides how to handle the shortcut.
 
 Child-process lifecycle and bounded I/O use Swift Subprocess. AppleScript uses an
 owned `osascript` process with bounded stderr instead of a detached `NSAppleScript`.

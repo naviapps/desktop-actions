@@ -7,7 +7,6 @@ package struct ActionExecutorDependencies: Sendable {
   let screenCaptureProcessRunner: any ScreenCaptureProcessRunning
   let screenCaptureAccessChecker: any ScreenCaptureAccessChecking
   let makeFocusedWindowController: @Sendable () -> any FocusedWindowControlling
-  let editingKeyResolver: EditingKeyResolver
 
   package init(
     keyEventPoster: any KeyEventPosting,
@@ -17,8 +16,7 @@ package struct ActionExecutorDependencies: Sendable {
     systemEventsLauncher: any SystemEventsLaunching,
     screenCaptureProcessRunner: any ScreenCaptureProcessRunning,
     screenCaptureAccessChecker: any ScreenCaptureAccessChecking,
-    makeFocusedWindowController: @escaping @Sendable () -> any FocusedWindowControlling,
-    editingKeyResolver: EditingKeyResolver = .live
+    makeFocusedWindowController: @escaping @Sendable () -> any FocusedWindowControlling
   ) {
     self.keyEventPoster = keyEventPoster
     self.workspace = workspace
@@ -28,7 +26,6 @@ package struct ActionExecutorDependencies: Sendable {
     self.screenCaptureProcessRunner = screenCaptureProcessRunner
     self.screenCaptureAccessChecker = screenCaptureAccessChecker
     self.makeFocusedWindowController = makeFocusedWindowController
-    self.editingKeyResolver = editingKeyResolver
   }
 }
 

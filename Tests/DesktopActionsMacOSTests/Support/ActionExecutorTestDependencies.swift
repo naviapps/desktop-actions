@@ -2,7 +2,6 @@ import DesktopActionsMacOS
 
 func makeActionExecutorDependencies(
   keyEventPoster: any KeyEventPosting = TestKeyEventPoster(),
-  editingKeyResolver: EditingKeyResolver = .live,
   workspace: any WorkspaceControlling = TestWorkspace(),
   frontmostApplicationController: any FrontmostApplicationControlling =
     TestFrontmostApplicationController(),
@@ -22,7 +21,6 @@ func makeActionExecutorDependencies(
     systemEventsLauncher: systemEventsLauncher,
     screenCaptureProcessRunner: screenCaptureProcessRunner,
     screenCaptureAccessChecker: screenCaptureAccessChecker,
-    makeFocusedWindowController: makeFocusedWindowController,
-    editingKeyResolver: editingKeyResolver
+    makeFocusedWindowController: makeFocusedWindowController
   )
 }

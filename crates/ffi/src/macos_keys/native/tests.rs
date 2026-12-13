@@ -109,6 +109,54 @@ fn allocation_or_guard_failure_posts_neither_edge() {
 }
 
 #[test]
+fn editing_pair_distinguishes_stale_layout_from_cancellation() {
+    for (current, cancelled, expected) in [
+        (false, false, LAYOUT_UNAVAILABLE),
+        (true, true, 0),
+        (true, false, 1),
+    ] {
+        let trace = RefCell::new(Vec::new());
+        let checks = Cell::new(0);
+        let result = editing_pair(
+            14,
+            true,
+            || {
+                trace.borrow_mut().push("check");
+                checks.set(checks.get() + 1);
+                !cancelled || checks.get() == 1
+            },
+            || {
+                trace.borrow_mut().push("layout");
+                current
+            },
+            |event| {
+                assert_eq!(
+                    CGEvent::integer_value_field(Some(event), CGEventField::KeyboardEventKeycode),
+                    14
+                );
+                match CGEvent::r#type(Some(event)) {
+                    CGEventType::KeyDown => {
+                        assert_eq!(
+                            CGEvent::flags(Some(event)),
+                            CGEventFlags::MaskCommand | CGEventFlags::MaskShift
+                        );
+                        trace.borrow_mut().push("down");
+                    }
+                    CGEventType::KeyUp => trace.borrow_mut().push("up"),
+                    _ => panic!("Unexpected keyboard event"),
+                }
+            },
+        );
+        assert_eq!(result, expected);
+        match expected {
+            LAYOUT_UNAVAILABLE => assert_eq!(*trace.borrow(), ["check", "layout"]),
+            0 => assert_eq!(*trace.borrow(), ["check", "layout", "check"]),
+            _ => assert_eq!(*trace.borrow(), ["check", "layout", "check", "down", "up"]),
+        }
+    }
+}
+
+#[test]
 fn concurrent_pairs_are_serialized_and_cancelled_waiters_do_not_post() {
     for cancel in [false, true] {
         let events = Mutex::new(Vec::new());

@@ -16,6 +16,12 @@ static uint8_t reject_key_pair(const void *context, uint8_t recheck_layout) {
     return 0;
 }
 
+static uint8_t cancel_editing_shortcut(const void *context, uint8_t recheck_layout) {
+    assert(context != NULL && *(const unsigned *)context == 73);
+    assert(recheck_layout == 0);
+    return 0;
+}
+
 static void copy_success(DesktopActionsJson *owner, char *response) {
     assert(owner != NULL);
     const DesktopActionsJsonView view = desktop_actions_json_view(owner);
@@ -32,6 +38,8 @@ int main(void) {
     const unsigned marker = 73;
     assert(desktop_actions_macos_post_key_stroke(12, 0, &marker, reject_key_pair) == 0);
     assert(desktop_actions_macos_post_system_key(16, NULL, NULL) == 0);
+    assert(desktop_actions_macos_post_editing_shortcut('z', 0, NULL, NULL) == 0);
+    assert(desktop_actions_macos_post_editing_shortcut('z', 0, &marker, cancel_editing_shortcut) == 0);
 
     char response[RESPONSE_CAPACITY];
     const char input[] =

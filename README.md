@@ -10,7 +10,7 @@ coverage belongs to its recorded source, platform and test conditions.
 
 - `crates/core`: the authoritative catalog, action codec, input normalization,
   physical shortcut parser, execution plans, permission metadata, result codecs/reduction and bounded execution state.
-- `crates/ffi`: owned C JSON results, execution handles and native macOS key posting.
+- `crates/ffi`: owned C JSON results, execution handles, macOS keyboard layout resolution and native key posting.
 - `Sources`: Swift values, optional SwiftUI inputs and the native macOS adapter.
 - `crates/windows`: the native Windows adapter.
 - `Artifacts`: SwiftPM native frameworks and their build receipt.
@@ -116,7 +116,11 @@ mode in the header for action plans, catalog previews and permission metadata.
 `desktop_actions_action_is_executable` checks availability without building a
 plan or returning JSON. `desktop_actions_run_next_with_permissions` reports whether
 the complete prepared macOS plan posts only synthetic keys. It also supplies the
-lowercase ASCII logical letter for dedicated editing actions. Copy each
+lowercase ASCII logical letter for dedicated editing actions. On the macOS main
+thread, `desktop_actions_macos_post_editing_shortcut` resolves that letter in
+the current layout after the caller checks its permission and focus. Its
+return value distinguishes a sent pair, an unavailable layout and a failed
+or cancelled post. Copy each
 `desktop_actions_json_view` result before calling
 `desktop_actions_json_destroy` on its owner if the bytes are needed afterward.
 

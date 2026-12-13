@@ -1,12 +1,11 @@
-import ApplicationServices
 import DesktopActions
 
 struct LayoutAwareEditingAction: Sendable {
-  let letter: EditingKeyResolver.Letter
+  let letter: UInt16
   let shift: Bool
 
   init?(letter: UInt16, instruction: ActionExecutionContext.Next) {
-    guard let letter = EditingKeyResolver.Letter(rawValue: letter),
+    guard (0x61...0x7a).contains(letter),
       case .keyEvent(let stroke) = instruction.step.method,
       !instruction.step.isFallback, instruction.requiredPermissions == [.accessibility],
       [.command, [.command, .shift]].contains(stroke.modifiers)
@@ -20,9 +19,8 @@ extension ActionExecutor {
   func executeLayoutAwareEditing(
     _ action: LayoutAwareEditingAction, beforeStep: (@Sendable () async -> Bool)?
   ) async throws(CancellationError) -> ActionResult {
-    let outcome = try await LayoutAwareEditingDispatch.perform(
-      action, resolver: dependencies.editingKeyResolver, poster: dependencies.keyEventPoster,
-      beforeStep: beforeStep)
+    let outcome = try await dispatchEditingShortcut(
+      action, poster: dependencies.keyEventPoster, beforeStep: beforeStep)
     try checkCancellation()
     switch outcome {
     case .posted:
@@ -38,37 +36,13 @@ extension ActionExecutor {
   }
 }
 
-private enum LayoutAwareEditingDispatch: Sendable {
-  case posted
-  case unavailableLayout
-  case postingFailed
-
-  @MainActor
-  static func perform(
-    _ action: LayoutAwareEditingAction, resolver: EditingKeyResolver,
-    poster: any KeyEventPosting, beforeStep: (@Sendable () async -> Bool)?
-  ) async throws(CancellationError) -> Self {
-    guard !Task.isCancelled else { throw CancellationError() }
-    if let beforeStep, !(await beforeStep()) { throw CancellationError() }
-    guard !Task.isCancelled else { throw CancellationError() }
-
-    // All remaining work is synchronous on the MainActor. The live poster rechecks
-    // the layout inside the existing pair lock just before emitting key down.
-    guard let match = resolver.resolve(action.letter, shift: action.shift) else {
-      return .unavailableLayout
-    }
-    guard !Task.isCancelled else { throw CancellationError() }
-    let flags: CGEventFlags = action.shift ? [.maskCommand, .maskShift] : [.maskCommand]
-    var staleLayout = false
-    let posted = poster.postKeyStroke(
-      virtualKey: match.virtualKey, flags: flags,
-      beforePosting: {
-        let current = resolver.isCurrent(match)
-        staleLayout = !current
-        return current
-      })
-    guard !Task.isCancelled else { throw CancellationError() }
-    if staleLayout { return .unavailableLayout }
-    return posted ? .posted : .postingFailed
-  }
+@MainActor
+private func dispatchEditingShortcut(
+  _ action: LayoutAwareEditingAction, poster: any KeyEventPosting,
+  beforeStep: (@Sendable () async -> Bool)?
+) async throws(CancellationError) -> MacOSKeyEvents.EditingOutcome {
+  guard !Task.isCancelled else { throw CancellationError() }
+  if let beforeStep, !(await beforeStep()) { throw CancellationError() }
+  guard !Task.isCancelled else { throw CancellationError() }
+  return poster.postEditingKey(letter: action.letter, shift: action.shift)
 }
