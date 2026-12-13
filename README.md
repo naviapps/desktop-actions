@@ -253,9 +253,11 @@ shared tool can fetch its pinned revision without private credentials. The
 macOS 26 and 27 and the Rust workspace tests on Windows x64.
 
 SDK Tooling extracts the selected Cargo dependency notices from the locked crate
-archives during native builds. [`ThirdParty/`](ThirdParty/) holds the original
-Rust and manually sourced upstream notices. The objc2 upstream notice manifest
-identifies the crate archives and their source commits. The selected objc2
+archives during native builds. The builder verifies the Rust standard library
+HTML from the pinned compiler against the provenance under
+[`ThirdParty/`](ThirdParty/), which also holds the other Rust originals and
+manually sourced upstream notices. The objc2 upstream notice manifest identifies
+the crate archives and their source commits. The selected objc2
 packages use the MIT terms from the [upstream license text](https://github.com/madsmtm/objc2/blob/ee9a7ada2131f5944b8750428e265c15632f2a19/LICENSE-MIT.txt).
 
 ### Consumer installation checks
