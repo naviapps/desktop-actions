@@ -36,14 +36,6 @@ header = "desktop_actions.h"
 
 [checks.bindings]
 abi_fixture = "crates/ffi/tests/c/abi.c"
-dotnet_project = "bindings/dotnet/tests/DesktopActions.Tests/DesktopActions.Tests.csproj"
-
-[checks.nuget]
-package_id = "NaviApps.DesktopActions"
-fixtures = [
-  "fixtures/consumers/dotnet/PackageConsumer.cs",
-  "fixtures/consumers/dotnet/ReflectionFreeConsumer.cs",
-]
 
 [distribution.macos]
 commands = [
@@ -71,15 +63,5 @@ commands = [
 commands = [
   ["rustup", "install", "--no-self-update"],
   ["sdk-tooling", "python", "-m", "unittest", "discover", "-s", "distribution/tests"],
-  [
-    "sdk-tooling",
-    "windows",
-    "-m",
-    "distribution.verify_windows",
-    "--native-aot",
-    "--export-native",
-  ],
+  ["sdk-tooling", "windows", "-m", "distribution.verify_windows"],
 ]
-
-[distribution.nuget]
-pack = "distribution/pack_nuget.py"

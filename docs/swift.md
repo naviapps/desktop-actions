@@ -157,7 +157,6 @@ rounds to the nearest attosecond.
 
 Use `ActionPreflight.inspectKind(_:on:)` to inspect a kind's availability and
 privacy requirements for the selected platform before collecting input.
-.NET offers the same information through `ActionCatalog.InspectKind`.
 Plan the actual request to check its input and inspect its instructions.
 
 ## Bounded Execution
@@ -165,8 +164,7 @@ Plan the actual request to check its input and inspect its instructions.
 `ActionRunner` applies host-supplied capacity and deadlines around an explicit async
 operation. A worker waits for its cancellation handle to be registered before it
 can run the operation. The Rust pool arbitrates completion, cancellation and timeout
-exactly once. The .NET timer rounds each scheduler wait up to a whole millisecond
-and uses the original Rust deadline to arbitrate delivery. The runner signals
+exactly once. The runner signals
 worker cancellation before delivering a cancellation or timeout result.
 Cancellation handlers may finish after delivery. Cancelled or
 timed-out workers keep capacity until they return. Native effects already in progress
@@ -176,19 +174,13 @@ Completion checks the deadline even if timer scheduling is delayed, so a late re
 cannot become success. Interactive timeout exemptions are an explicit host choice.
 The C reducer rejects duplicate or out-of-order step results without advancing state.
 
-`ActionRunner.runSequence` (and .NET `ActionRunner.RunSequenceAsync`) delivers requests in order using the same bounded
+`ActionRunner.runSequence` delivers requests in order using the same bounded
 runner as individual requests. The host explicitly chooses whether completed
 failures and skipped operations stop the sequence. Cancellation, timeout and
 capacity rejection always stop: the native worker may still be acknowledging
 cancellation, so a later request must not overlap it. A completed sequence has
 delivered every request; inspect `allActionsSucceeded` for effect success. Empty
-captured sequences complete successfully without invoking an operation. In .NET,
-cancellation before or during deferred enumeration abandons the snapshot and releases
-its iterator. An iterator that throws cancellation with the supplied token produces
-the cancelled report with zero deliveries. An empty array still completes successfully.
-A synchronous iteration step already in progress can finish before the adapter observes
-cancellation. If the timeout selector throws cancellation with the supplied token,
-the sequence retains earlier results and records cancellation for the issued action.
+captured sequences complete successfully without invoking an operation.
 Rust owns order, continuation and aggregate success. Bindings retain immutable
 request and result values.
 Hosts retain custom commands, permission guidance, logging and deadline exemptions.
@@ -216,7 +208,7 @@ An automatic retry may undo the transition or affect a different window.
 
 ## Input Presentation
 
-Swift `ActionTextInputKind.evaluate`, .NET `ActionTextInput.Evaluate` and C
+Swift `ActionTextInputKind.evaluate` and C
 `desktop_actions_text_input_evaluate` share Rust's pure draft evaluator, including supplied Shortcut
 catalogs and directory observations. They leave drafts and saved payloads untouched.
 The optional `DesktopActionsSwiftUI` product supplies standard controls and symbols;

@@ -11,14 +11,10 @@ on:
         type: choice
         default: all
         options: [all, macos, windows]
-      native-aot:
-        description: Publish and run the win-x64 Native AOT NuGet consumer
-        type: boolean
-        default: false
 permissions:
   contents: read
 concurrency:
-  group: sdk-${{ github.event_name == 'push' && github.run_id || github.ref }}-${{ inputs.native-aot && 'native-aot' || inputs.platform || 'all' }}
+  group: sdk-${{ github.event_name == 'push' && github.run_id || github.ref }}-${{ inputs.platform || 'all' }}
   cancel-in-progress: true
 jobs:
   check:
@@ -27,4 +23,3 @@ jobs:
       platform: ${{ inputs.platform || 'all' }}
       prepare-native: true
       windows: rust
-      native-aot: ${{ inputs.native-aot == true }}

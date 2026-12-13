@@ -14,9 +14,9 @@ def source_url(name):
     return f"https://github.com/naviapps/{name}.git"
 
 
-def locked_package(packages, name):
+def locked_package(packages, name, *, repository=None):
     matches = [package for package in packages if package["name"] == name]
-    pattern = rf"git\+{re.escape(source_url(name))}\?rev=([a-f0-9]{{40}})#\1"
+    pattern = rf"git\+{re.escape(source_url(repository or name))}\?rev=([a-f0-9]{{40}})#\1"
     if len(matches) != 1 or not (revision := re.fullmatch(pattern, matches[0].get("source") or "")):
         raise ValueError(f"Exactly one immutable {name} dependency is required")
     return matches[0], revision[1]

@@ -1,6 +1,6 @@
 # DesktopActions
 
-Desktop action SDK with shared Rust semantics and Swift, C and .NET interfaces.
+Desktop action SDK with Rust, Swift and C interfaces.
 The macOS adapter uses AppKit and Accessibility. The Rust Windows adapter performs
 native effects through the same plans and result reducer. Catalog presence alone
 does not mean that an operation is available on a particular OS. Native runtime
@@ -13,7 +13,6 @@ coverage belongs to its recorded source, platform and test conditions.
 - `crates/ffi`: owned C JSON results and thread-safe execution handles.
 - `Sources`: Swift values, optional SwiftUI inputs and the native macOS adapter.
 - `crates/windows`: the native Windows adapter.
-- `bindings/dotnet`: managed values and native interop.
 - `Artifacts`: SwiftPM native frameworks and their build receipt.
 - `fixtures`: standalone SDK consumers and SDK-specific distribution checks.
 
@@ -34,7 +33,7 @@ gesture matching and product UI.
 - Swift guides for [the shared action model](docs/swift.md),
   [macOS execution](docs/swift-macos.md)
   and [SwiftUI controls](docs/swiftui.md)
-- [C installation](#c) and [.NET guide](bindings/dotnet/README.md)
+- [C installation](#c)
 
 ## Installation
 
@@ -120,10 +119,8 @@ plan or returning JSON. For dedicated macOS editing actions,
 letter alongside the step. Copy each `desktop_actions_json_view` result before calling
 `desktop_actions_json_destroy` on its owner if the bytes are needed afterward.
 
-### .NET
-
-Use [NaviApps.DesktopActions](bindings/dotnet/README.md#install) and its exact
-`NaviApps.WindowManagement` dependency.
+The [historical .NET guide](https://github.com/naviapps/desktop-actions/blob/0fe68e0a6b4b0968d9cf5e28ff860a3c8a94d4dc/bindings/dotnet/README.md)
+covers the previous NuGet package and its Window Management dependency.
 
 ## Inspect an action
 
@@ -141,15 +138,12 @@ let saved = try ActionCodec.encode(action)
 let restored = try ActionCodec.decode(saved)
 ```
 
-Swift `ActionRequest.plan(for:)` and .NET `ActionRequest.Plan` inspect either adapter,
+Swift `ActionRequest.plan(for:)` inspects either adapter,
 including its ordered instructions, fallback roles and permission metadata. Preflight
 does not query permissions, discover installed targets or execute the request.
-Swift `ActionPreflight.inspectKind(_:on:)` and .NET `ActionCatalog.InspectKind`
-preview availability and privacy requirements before the host collects input.
+`ActionPreflight.inspectKind(_:on:)` previews availability and privacy requirements
+before the host collects input.
 Plan an actual request to validate its input and inspect its instructions.
-
-For the C# example and managed projections, see
-[Inspect an action in .NET](bindings/dotnet/README.md#inspect-an-action).
 
 For live macOS execution and host permission hooks, see the
 [macOS API guide](docs/swift-macos.md).
@@ -157,10 +151,9 @@ For live Windows execution, see the [Windows guide](docs/WINDOWS.md).
 
 ## Platform boundaries
 
-Swift window-action callers import `WindowManagement` for request values; .NET uses
-`ActionRequest.PlaceWindow` / `MoveWindow` with that SDK's request classes.
-`ActionKind.supportedPlatforms` / .NET `ActionDescriptor.SupportedPlatforms` derive
-adapter availability from Rust plans; they do not prove valid input, permission,
+Swift window-action callers import `WindowManagement` for request values.
+`ActionKind.supportedPlatforms` derives adapter availability from Rust plans.
+The result does not prove valid input, permission,
 installed targets or successful effects.
 
 | Action                          | Boundary                                                                                                                                                                            |
@@ -189,10 +182,6 @@ mismatched action input.
 - In Swift, pass `Data` to `ActionCodec.decode` for an envelope, `decodeRequest`
   for a bare action, or `decodeInput` for standalone input. Use
   `ActionResultCodec` for errors, results, attempts and execution reports.
-- In .NET, pass `ReadOnlySpan<byte>` to `ActionRequest.FromUtf8Envelope` for
-  an envelope. Use `FromUtf8Json` on `ActionRequest`, `ActionInput`,
-  `ActionError`, `ActionResult`, `ActionAttempt` or `ActionExecutionReport`
-  for the corresponding bare payload.
 
 The codec trims Unicode whitespace from text and rejects text that becomes
 empty. Format characters such as U+200B keep their spelling. Planning rejects
@@ -208,13 +197,12 @@ final result must match its last attempt. Native failure codes remain distinct
 from macOS privacy denials. Round trips preserve
 finite duration and window-coordinate values exactly. Attempt duration is
 optional, finite and nonnegative when present. Errors, results, attempts and
-reports compare by value in Swift and .NET, including exact diagnostic spelling,
+reports compare by value in Swift, including exact diagnostic spelling,
 attempt order, and the distinction between absent and zero durations. Run results
 compare their status and execution report. Sequence reports compare their status,
 aggregate success and ordered deliveries.
 
-In .NET, codec failures throw `ActionDataException` with a portable `Code` and
-the unsupported `Version` when applicable. For Swift's nested Codable behavior,
+For Swift's nested Codable behavior,
 see the [Swift coding guide](docs/swift.md#coding).
 
 ## Saved-data migrations
@@ -242,8 +230,8 @@ macOS and Windows and is unsafe to retry because focus can change after a close.
 Run `mise exec -- make test` for strict Swift tests with Xcode and Swift 6.3 or
 newer on macOS 26 or newer.
 
-The full check also needs the [pinned Rust toolchain](rust-toolchain.toml),
-.NET 10 and mise 2026.10.15 or later. [`sdk-tooling.toml`](sdk-tooling.toml) pins
+The full check also needs the [pinned Rust toolchain](rust-toolchain.toml) and
+mise 2026.10.15 or later. [`sdk-tooling.toml`](sdk-tooling.toml) pins
 public SDK Tooling and declares SDK-owned fixtures. Run from the repository root.
 
 ```sh
@@ -300,15 +288,12 @@ declares the commands for each platform.
 
 ```sh
 gh workflow run check-sdk-distribution.yml -R naviapps/sdk-tooling \
-  -f sdk=desktop-actions -f "revision=$(git rev-parse HEAD)" -f windows-on-arm=true
+  -f sdk=desktop-actions -f "revision=$(git rev-parse HEAD)"
 ```
 
-The Windows job verifies both x64 builds and runs the Native AOT consumer.
-The macOS job combines the accepted DLLs with both macOS architectures in each
-package. The workflow verifies the same primary package and exact dependency
-on macOS ARM64, macOS x64 through Rosetta and Windows x64, including emulation
-on Windows 11 ARM64 when requested. Use the
-[.NET installation guide](bindings/dotnet/README.md#install) to consume the packages.
+The Windows job runs Rust tests, verifies the x64 DLL with an independent C
+client and builds the Rust desktop fixture. The macOS job checks the installed
+Rust, C and Swift clients and archives the universal framework with its receipt.
 
 Run the macOS commands from the distribution plan locally on a clean commit:
 
@@ -326,93 +311,25 @@ For a detailed Swift dependency-graph check, run
 
 Independent package consumers live in [`fixtures/consumers/`](https://github.com/naviapps/desktop-actions/tree/main/fixtures/consumers).
 See the [Windows acceptance guide](docs/WINDOWS.md#windows-ci-and-owned-acceptance)
-for live desktop checks on an owned worker, including the pinned WindowManagement dependency.
+for live desktop checks on an owned worker.
 
-### Build the macOS NuGet packages locally
+### Native artifacts and checks
 
-Check out the desired DesktopActions commit and install the
-[development tools](#development-and-validation). Run on macOS:
-
-```sh
-mise run sdk-tooling -- python -m distribution.verify_macos --retain-packages
-```
-
-The verifier builds both frameworks from source using the WindowManagement revision in
-`Cargo.lock`. It saves both packages and their SHA-256 receipts in
-`.native-build/macos-packages/` after the independent consumers pass. Move an
-existing `macos-packages/` feed before making another candidate.
-
-### Build the combined NuGet packages locally
-
-Use clean Windows and macOS checkouts at the same DesktopActions commit. On
-the [prepared Windows worker](docs/WINDOWS.md#windows-ci-and-owned-acceptance),
-set `VM_RUNNER_ARTIFACTS_DIR` to an existing absolute output directory you own.
-On Windows ARM64, also install the pinned ARM64 .NET SDK for
-[Native AOT](https://github.com/naviapps/sdk-tooling#windows-on-arm).
-
-```powershell
-mise run sdk-tooling -- python -m distribution.verify_windows --native-aot --export-native
-```
-
-Copy the contents of the resulting `sdk-windows/` directory to
-`.native-build/windows/` in the macOS checkout, preserving the paths and
-receipts. With the development tools installed there, pack the three runtimes.
-The result file must be new.
-
-```sh
-mise run sdk-tooling -- distribution pack-nuget \
-  --runtime osx-arm64 --runtime osx-x64 --runtime win-x64 \
-  --result .native-build/combined-packages.txt
-```
-
-The packer verifies the Windows acceptance receipt and the tracked macOS
-frameworks. Both packages and their SHA-256 receipts are in
-`.native-build/packages/`.
-
-### Native artifacts and package checks
-
-A clean clone uses the tracked framework. Before rebuilding, install both Darwin
-Rust targets and prepare all target dependencies with
-`mise exec -- cargo fetch --locked`. Rebuild after changes to the Rust FFI or
-other native build inputs with `mise exec -- make native`. The `[native]`
+Install both Darwin Rust targets and fetch locked dependencies before building
+the framework with `mise exec -- make native`. The `[native]`
 section of [`sdk-tooling.toml`](sdk-tooling.toml) declares the artifact.
 The build generates the C header and module map in `crates/ffi` and bundles them
 in the framework. `make native-verify` checks the framework against the
 generated declarations and its build receipt. Rust tests cover the input codec,
-metadata invariants and platform plans. Run the C and .NET fixtures separately
-against the tracked framework to check typed projections, error mapping,
-ownership and adapter behavior.
+metadata invariants and platform plans. The C fixture checks typed projections,
+error mapping, ownership and adapter behavior.
 
 ```sh
 mise exec -- make test-c
-mise exec -- make test-dotnet DOTNET_TEST_FLAGS='--package-source /path/to/local-feed'
 ```
 
-Supply a local NuGet feed containing the pinned WindowManagement package.
-The managed check uses a fresh package cache and leaves global NuGet sources
-untouched. `DOTNET_BIN` selects an existing .NET executable.
-Verify both macOS NuGet packages from the repository root:
-
-```sh
-mise run sdk-tooling -- python -m distribution.verify_macos
-```
-
-The verifier uses temporary snapshots of the current DesktopActions commit and
-the public WindowManagement revision pinned in `Cargo.lock`. Add
-`--window-management-source PATH` to use a local checkout, mirror or complete
-Git bundle. Each SDK uses the Tooling revision recorded with its own framework.
-The check audits both macOS RIDs and runs the consumers with the host .NET
-architecture and a fresh package cache. Use `--retain-packages` to keep the
-[verified macOS feed](#build-the-macos-nuget-packages-locally).
-To check an existing package pair:
-
-```sh
-mise run sdk-tooling -- nuget-consumer /path/to/NaviApps.DesktopActions.0.1.0.nupkg --dependency /path/to/NaviApps.WindowManagement.0.1.0.nupkg
-```
-
-The package fixture checks codecs, platform planning, shared window requests/runtime and bounded execution
-without posting input. Keep `ThirdParty/`, Rust provenance, framework
-`Resources/ThirdPartyNotices.txt` and NuGet runtime notices intact.
+Keep `ThirdParty/`, Rust provenance and framework
+`Resources/ThirdPartyNotices.txt` with redistributed artifacts.
 
 ### Documentation and static checks
 

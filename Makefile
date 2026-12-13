@@ -1,10 +1,9 @@
-DOTNET_TEST_FLAGS ?=
 SDK_TOOLING ?= mise run sdk-tooling --
 SWIFT_STRICT_FLAGS := -Xswiftc -warnings-as-errors
 
 .DEFAULT_GOAL := check
 
-.PHONY: check check-source check-distribution build build-release clean format lint test test-consumer native prepare-native prepare-dependencies native-verify check-header test-rust test-c test-installed-c test-dotnet test-distribution-tools
+.PHONY: check check-source check-distribution build build-release clean format lint test test-consumer native prepare-native prepare-dependencies native-verify check-header test-rust test-c test-installed-c test-distribution-tools
 
 check: check-source test test-consumer
 
@@ -22,16 +21,13 @@ build-release:
 
 clean:
 	$(SDK_TOOLING) clean .build target .native-build .deps Artifacts fixtures/consumers/swift/.build \
-	  fixtures/acceptance/windows/target-app/target \
-	  fixtures/acceptance/windows/host/bin fixtures/acceptance/windows/host/obj \
-	  bindings/dotnet/src/NaviApps.DesktopActions/bin bindings/dotnet/src/NaviApps.DesktopActions/obj \
-	  bindings/dotnet/tests/DesktopActions.Tests/bin bindings/dotnet/tests/DesktopActions.Tests/obj
+	  fixtures/acceptance/windows/target-app/target fixtures/acceptance/windows/host/target
 
 format:
-	$(SDK_TOOLING) quality format --dotnet
+	$(SDK_TOOLING) quality format
 
 lint:
-	$(SDK_TOOLING) quality check --dotnet
+	$(SDK_TOOLING) quality check
 
 test:
 	swift test $(SWIFT_STRICT_FLAGS)
@@ -56,9 +52,6 @@ check-header: native
 test-rust:
 	cargo clippy --workspace --all-targets --locked --offline -- -D warnings
 	cargo test --workspace --locked --offline
-
-test-dotnet: $(if $(filter Darwin,$(shell uname -s)),native)
-	$(SDK_TOOLING) check-binding dotnet $(DOTNET_TEST_FLAGS)
 
 test-c: native
 	$(SDK_TOOLING) check-binding c

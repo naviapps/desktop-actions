@@ -1,19 +1,15 @@
-"""Windows x64 packaging inputs and native fixture selection."""
+"""Windows x64 locked sources and desktop fixture delivery."""
 
 import hashlib
 import json
+import struct
 import subprocess
 import tempfile
 import unittest
-from contextlib import redirect_stderr
-from io import StringIO
 from pathlib import Path
-from types import SimpleNamespace
-from unittest.mock import Mock, call, patch
+from unittest.mock import patch
 
-from sdk_tooling.adapters import load
-
-from distribution import nuget, pack_nuget, sources, verify_macos
+from distribution import sources
 from distribution import verify_windows as windows_sdk
 
 
@@ -107,56 +103,6 @@ class LockedDependencyTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "differs from its accepted revision"):
             sources.verify_snapshot(checkout, revision)
 
-    def test_combined_pack_rejects_invalid_result_before_packing(self):
-        existing = self.root / "result.txt"
-        existing.write_text("preserve", encoding="utf-8")
-        runtimes = [arg for runtime in pack_nuget.RUNTIMES for arg in ("--runtime", runtime)]
-        for path in (existing, self.root / "missing" / "result.txt"):
-            with (
-                self.subTest(path=path),
-                patch.object(pack_nuget, "pack_pair", side_effect=AssertionError("packing began")),
-                redirect_stderr(StringIO()) as message,
-            ):
-                with self.assertRaises(SystemExit) as error:
-                    pack_nuget.main([*runtimes, "--result", str(path)])
-                self.assertEqual(error.exception.code, 2)
-                self.assertIn("result path must name a new file", message.getvalue())
-        self.assertEqual(existing.read_text(encoding="utf-8"), "preserve")
-
-    def test_macos_feed_retains_verified_pairs_without_replacing_existing_packages(self):
-        destination = self.root / verify_macos.MACOS_FEED
-        combined = destination.parent / "packages" / "actions.nupkg"
-        combined.parent.mkdir(parents=True)
-        combined.write_bytes(b"combined")
-        package = self.root / "actions.nupkg"
-        dependency = self.root / "windows.nupkg"
-        for candidate in (package, dependency):
-            candidate.write_bytes(candidate.name.encode())
-            candidate.with_suffix(".nupkg.json").write_text(
-                json.dumps(
-                    {
-                        "package": candidate.name,
-                        "runtimes": verify_macos.MACOS_RUNTIMES,
-                        "sha256": hashlib.sha256(candidate.read_bytes()).hexdigest(),
-                    }
-                ),
-                encoding="utf-8",
-            )
-        dependency.write_bytes(b"changed")
-        with self.assertRaisesRegex(ValueError, "package differs from its accepted receipt"):
-            verify_macos.retain_macos_feed(destination, (package, dependency))
-        self.assertFalse(destination.exists())
-
-        dependency.write_bytes(dependency.name.encode())
-        verify_macos.retain_macos_feed(destination, (package, dependency))
-        with self.assertRaisesRegex(ValueError, "Move the existing macOS feed"):
-            verify_macos.retain_macos_feed(destination, (package, dependency))
-        self.assertEqual(combined.read_bytes(), b"combined")
-        self.assertCountEqual(
-            [path.name for path in destination.iterdir()],
-            ["actions.nupkg", "actions.nupkg.json", "windows.nupkg", "windows.nupkg.json"],
-        )
-
     def test_bundle_bytes_must_match_capture(self):
         environment = self.capture_source()
         self.bundle.write_bytes(b"changed")
@@ -232,460 +178,103 @@ class LockedDependencyTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "differs from its immutable revision"):
             sources.snapshot(source, "1" * 40, self.root / "invalid")
 
-    def test_managed_package_version_is_bound_to_rust_dependency(self):
-        declaration = self.root / "sdk-tooling.toml"
-        declaration.write_text('[checks.nuget]\npackage_id = "Fixture.Actions"\n')
-        project = self.root / "bindings/dotnet/src/Fixture.Actions/Fixture.Actions.csproj"
-        project.parent.mkdir(parents=True)
-        project.write_text(
-            '<Project><ItemGroup><PackageReference Include="NaviApps.WindowManagement" '
-            'Version="[0.1.0]" /></ItemGroup></Project>',
-            encoding="utf-8",
-        )
-        checks = windows_sdk.read_section(self.root, "checks")
-        package_id, _ = nuget.package_declaration(checks)
-        self.assertEqual(nuget.managed_project(self.root, package_id), project)
-        nuget.check_dependency_version(project, SimpleNamespace(version="0.1.0"))
-        with self.assertRaisesRegex(ValueError, "version differs from the locked Rust SDK"):
-            nuget.check_dependency_version(project, SimpleNamespace(version="0.2.0"))
-        declaration.write_text('[checks.nuget]\npackage_id = "../Fixture.Actions"\n')
-        with self.assertRaisesRegex(ValueError, "Declare the NuGet package ID"):
-            nuget.package_declaration(windows_sdk.read_section(self.root, "checks"))
 
-    def test_combined_pack_requires_both_locked_sources_and_accepted_native_aot(self):
-        self.prepare_source()
-        self.write_lock(self.source, self.source_uri)
-        handoff = self.source / ".native-build/windows"
-        handoff.mkdir(parents=True)
-        receipt = {
-            "schema": 1,
-            "runtime": "win-x64",
-            "source": self.revision,
-            "windowManagementSource": self.revision,
-            "nativeAotFixtureExecuted": True,
-            "outputs": {},
+class DesktopFixtureTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+
+    def test_builds_and_stages_both_locked_x64_fixtures(self):
+        executables = {
+            "host": "desktop_acceptance.exe",
+            "target-app": "test_owned_input_target.exe",
         }
-        for changed, value, message in (
-            ("source", self.newer_revision, "locked SDK revisions"),
-            ("windowManagementSource", self.newer_revision, "locked SDK revisions"),
-            ("nativeAotFixtureExecuted", False, "successful Native AOT fixture"),
-        ):
-            with (
-                self.subTest(changed=changed),
-                tempfile.TemporaryDirectory() as work,
-                patch.object(verify_macos, "ffi_product"),
-                patch.object(
-                    verify_macos,
-                    "read_section",
-                    return_value={"nuget": {"package_id": "Fixture.Actions"}},
-                ),
-                patch.object(verify_macos, "managed_project"),
-                patch.object(verify_macos, "check_dependency_version"),
-            ):
-                load("artifacts").write_json(
-                    handoff / nuget.WINDOWS_RECEIPT, receipt | {changed: value}
-                )
-                with self.assertRaisesRegex(ValueError, message):
-                    verify_macos.pack_pair(
-                        self.source,
-                        (*verify_macos.MACOS_RUNTIMES, "win-x64"),
-                        Path(work),
-                        dependency_source=self.source,
+        for machine in (0x8664, 0xAA64):
+            with self.subTest(target_machine=hex(machine)):
+                candidate = self.root / hex(machine)
+                candidate.mkdir()
+                commands = {name: [] for name in executables}
+
+                def cargo(command, **_):
+                    arguments = list(map(str, command))
+                    tool, operation = arguments[:2]
+                    self.assertEqual(tool, "cargo")
+                    self.assertIn("--locked", arguments)
+                    self.assertEqual(arguments[arguments.index("--target") + 1], windows_sdk.TARGET)
+                    manifest = Path(arguments[arguments.index("--manifest-path") + 1])
+                    self.assertEqual(
+                        manifest.parent.parent, self.root / "fixtures/acceptance/windows"
+                    )
+                    project = manifest.parent.name
+                    commands[project].append(operation)
+                    if operation == "build":
+                        self.assertIn("--offline", arguments)
+                        target = Path(arguments[arguments.index("--target-dir") + 1])
+                        profile = "release" if "--release" in arguments else "debug"
+                        output = target / windows_sdk.TARGET / profile / executables[project]
+                        output.parent.mkdir(parents=True, exist_ok=True)
+                        dos = bytearray(64)
+                        dos[:2] = b"MZ"
+                        struct.pack_into("<I", dos, 0x3C, len(dos))
+                        platform = machine if project == "target-app" else 0x8664
+                        output.write_bytes(dos + b"PE\0\0" + struct.pack("<H", platform))
+
+                with patch.object(windows_sdk.subprocess, "run", side_effect=cargo):
+                    if machine == 0xAA64:
+                        with self.assertRaisesRegex(ValueError, "target-native x64 PE image"):
+                            windows_sdk.build_desktop_fixtures(self.root, {}, candidate)
+                    else:
+                        host, target = windows_sdk.build_desktop_fixtures(self.root, {}, candidate)
+                        self.assertEqual((host.name, target.name), tuple(executables.values()))
+                        self.assertEqual(host.parent, target.parent)
+                        self.assertTrue(host.parent.is_relative_to(candidate))
+                        self.assertTrue(host.is_file() and target.is_file())
+                self.assertEqual(commands, {name: ["fetch", "build"] for name in executables})
+
+    def test_runs_desktop_with_a_new_absolute_output_path_and_checks_report(self):
+        executable = self.root / "desktop_acceptance.exe"
+        output_parent = self.root / "artifacts"
+        output_parent.mkdir()
+        environment = {"VM_RUNNER_ARTIFACTS_DIR": str(output_parent)}
+
+        for status in ("passed", "failed"):
+            with self.subTest(report_status=status):
+
+                def run(command, *, cwd, env, check, **_):
+                    self.assertEqual(len(command), 2)
+                    self.assertEqual(Path(command[0]), executable)
+                    output = Path(command[1])
+                    self.assertTrue(output.is_absolute() and output.is_relative_to(output_parent))
+                    self.assertFalse(output.exists())
+                    self.assertEqual(cwd, executable.parent)
+                    self.assertEqual(env, environment)
+                    self.assertTrue(check)
+                    output.mkdir()
+                    (output / "result.json").write_text(
+                        json.dumps({"status": status}), encoding="utf-8"
                     )
 
+                with patch.object(windows_sdk.subprocess, "run", side_effect=run) as execute:
+                    if status == "passed":
+                        receipt = windows_sdk.run_desktop(
+                            executable, output_parent, env=environment
+                        )
+                        self.assertEqual(
+                            receipt, Path(execute.call_args.args[0][1]) / "result.json"
+                        )
+                    else:
+                        with self.assertRaisesRegex(ValueError, "desktop acceptance did not pass"):
+                            windows_sdk.run_desktop(executable, output_parent, env=environment)
+                execute.assert_called_once()
 
-class NativeFixtureTests(unittest.TestCase):
-    def test_consumer_cannot_select_a_different_package_from_the_feed(self):
-        with self.assertRaisesRegex(ValueError, "declared consumer package ID differs"):
-            windows_sdk.check_installed_package(
-                Mock(side_effect=AssertionError("consumer started")),
-                "dotnet",
-                {},
-                SimpleNamespace(version="0.1.0"),
-                "Fixture.Window",
-                Path("Fixture.Actions.0.1.0.nupkg"),
-                Path("Program.cs"),
-                Path("Fixture.Window.0.1.0.nupkg"),
-            )
-
-    def test_windows_nuget_acceptance_uses_declared_fixture_paths_and_modes(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary).resolve()
-            normal = root / "relocated/Program.cs"
-            normal.parent.mkdir()
-            normal.touch()
-            reflection = normal.with_name("ReflectionFreeConsumer.cs")
-            reflection.touch()
-            manifest = root / "sdk-tooling.toml"
-            header = '[checks.nuget]\npackage_id = "Fixture.Actions"\n'
-            manifest.write_text(header + 'fixtures = ["relocated/Program.cs"]\n')
-            nuget = windows_sdk.read_section(root, "checks")["nuget"]
-            self.assertEqual(
-                windows_sdk.nuget_fixtures(normal.parent / "..", nuget),
-                [(normal, False)],
-            )
-            with self.assertRaisesRegex(ValueError, "ordinary and reflection-free"):
-                windows_sdk.nuget_fixtures(root, nuget, require_reflection_free=True)
-            manifest.write_text(
-                header + 'fixtures = ["relocated/ReflectionFreeConsumer.cs", '
-                '"relocated/Program.cs"]\n'
-            )
-            self.assertEqual(
-                windows_sdk.nuget_fixtures(
-                    root,
-                    windows_sdk.read_section(root, "checks")["nuget"],
-                    require_reflection_free=True,
-                ),
-                [(reflection, True), (normal, False)],
-            )
-
-    def test_windows_binding_fixtures_follow_manifest(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary).resolve()
-            (root / "sdk-tooling.toml").write_text(
-                '[checks.bindings]\nabi_fixture = "owned.c"\ndotnet_project = "Owned.csproj"\n',
-                encoding="utf-8",
-            )
-            c_source = root / "owned.c"
-            project = root / "Owned.csproj"
-            c_source.touch()
-            project.touch()
-            nested = root / "nested"
-            nested.mkdir()
-            native = SimpleNamespace(root=root, ffi=root / "ffi", library="binding")
-            binding_checks = Mock()
-
-            checks = windows_sdk.read_section(root, "checks")
-            windows_sdk.check_c_fixture(native, lambda _: binding_checks, root / "native", checks)
-
-            binding_checks.check_c.assert_called_once_with(
-                source=c_source,
-                include_dirs=(native.ffi / "include",),
-                library=root / "native/binding.dll",
-                work_parent=root / ".native-build",
-                argv=["--windows-architecture", "x64"],
-            )
-            self.assertEqual(
-                windows_sdk.binding_fixture(nested / "..", checks, "dotnet_project"),
-                project,
-            )
-
-    def test_window_management_uses_its_own_pinned_build_and_acceptance_tools(self):
-        actions = Mock()
-        window = SimpleNamespace(root=None, version="0.1.0")
-        actions_checks, window_checks = object(), object()
-        actions_nuget, window_nuget = object(), object()
-        selected = Mock()
-
-        def window_product(root):
-            window.root = root
-            return window
-
-        window_plan = Mock()
-        window_plan.ffi_product.side_effect = window_product
-        package_path = ".native-build/packages/NaviApps.WindowManagement.0.1.0.nupkg"
-        window_packer = Mock()
-        window_packer.pack_declared.side_effect = lambda root, *args, **kwargs: root / package_path
-        window_selected = Mock(side_effect={"native_plan": window_plan, "nuget": window_packer}.get)
-        binary = Mock()
+    def test_hosted_acceptance_rejects_explicit_desktop_execution(self):
         with (
-            tempfile.TemporaryDirectory() as temporary,
-            patch.object(windows_sdk, "git", return_value=b"source"),
-            patch.object(windows_sdk, "verify_snapshot", return_value="source"),
-            patch.object(windows_sdk, "snapshot"),
-            patch.object(windows_sdk, "support_inputs", return_value={}),
-            patch.object(windows_sdk.subprocess, "run") as run,
-            patch.object(
-                windows_sdk, "dependency_source", return_value=("mirror", "source")
-            ) as dependency,
-            patch.object(windows_sdk, "ffi_product", return_value=actions),
-            patch.object(windows_sdk, "tooling_revision", return_value="a" * 40) as revision,
-            patch.object(windows_sdk, "pinned_tooling", return_value=window_selected) as pin,
-            patch.object(
-                windows_sdk, "read_section", side_effect=[actions_checks, window_checks]
-            ) as read,
-            patch.object(
-                windows_sdk,
-                "package_declaration",
-                side_effect=[("Fixture.Actions", actions_nuget), ("Fixture.Window", window_nuget)],
-            ) as declaration,
-            patch.object(windows_sdk, "managed_project") as project,
-            patch.object(windows_sdk, "check_dependency_version"),
-            patch.object(
-                windows_sdk, "build_sdk", side_effect=[binary, OSError("stop at primary build")]
-            ) as build,
-            patch.object(windows_sdk, "check_c_fixture") as check_c,
-            patch.object(
-                windows_sdk,
-                "nuget_fixtures",
-                return_value=[(Path("declared/Program.cs"), False)],
-            ) as fixtures,
-            patch.object(windows_sdk, "check_installed_package") as check_package,
+            patch.object(windows_sdk, "verify_snapshot") as snapshot,
+            self.assertRaisesRegex(ValueError, "require an owned interactive Windows desktop"),
         ):
-            with self.assertRaisesRegex(OSError, "stop at primary build"):
-                windows_sdk.accept(Path(temporary), {}, "x64", "tools", "dotnet", selected, False)
-
-        tooling = pin.call_args.args[0]
-        child = tooling.with_name("window")
-        parent = child.with_name("actions")
-        fetches = run.call_args_list
-        self.assertEqual([fetch.kwargs["cwd"] for fetch in fetches], [parent, child])
-        self.assertEqual(
-            [fetch.args[0] for fetch in fetches], [windows_sdk.locked_fetch_args()] * 2
-        )
-        dependency.assert_called_once_with(parent, fetches[0].kwargs["env"])
-        revision.assert_called_once_with(child)
-        pin.assert_called_once_with(
-            tooling,
-            repository_url="https://github.com/naviapps/sdk-tooling.git",
-            revision="a" * 40,
-        )
-        self.assertEqual(window_selected.call_args_list, [call("native_plan"), call("nuget")])
-        window_plan.ffi_product.assert_called_once_with(child)
-        self.assertEqual(
-            [item.args[:2] for item in build.call_args_list],
-            [(window, window_selected), (actions, selected)],
-        )
-        self.assertEqual(read.call_args_list, [call(parent, "checks"), call(child, "checks")])
-        self.assertEqual(declaration.call_args_list, [call(actions_checks), call(window_checks)])
-        project.assert_called_once_with(parent, "Fixture.Actions")
-        check_c.assert_called_once_with(window, window_selected, binary, window_checks)
-        window_packer.pack_declared.assert_called_once_with(
-            child, (windows_sdk.RID,), environment=fetches[1].kwargs["env"], native=window
-        )
-        fixtures.assert_called_once_with(child, window_nuget)
-        self.assertEqual(check_package.call_args.args[0], window_selected)
-        self.assertEqual(check_package.call_args.args[4], "Fixture.Window")
-        self.assertEqual(check_package.call_args.args[5], child / package_path)
-        self.assertEqual(check_package.call_args.args[-1], Path("declared/Program.cs"))
-
-    def test_window_management_package_result_must_match_locked_version(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            native = SimpleNamespace(root=root, version="0.1.0")
-            result = root / "result"
-            command = ["pinned-tooling", "distribution", "pack-nuget"]
-            env = {"DOTNET_BIN": "owned-dotnet"}
-            expected = "NaviApps.WindowManagement.0.1.0.nupkg"
-            with patch.object(nuget.subprocess, "run") as run:
-                run.side_effect = lambda *args, **kwargs: result.write_text(
-                    "NaviApps.WindowManagement.0.2.0.nupkg", encoding="utf-8"
-                )
-                with self.assertRaisesRegex(ValueError, "locked package filename"):
-                    nuget.pack_window_management(native, command, ["osx-arm64"], result, env)
-                run.assert_called_once_with(
-                    [*command, "--runtime", "osx-arm64", "--result", str(result)],
-                    cwd=root,
-                    env=env,
-                    check=True,
-                )
-                result.unlink()
-                run.side_effect = lambda *args, **kwargs: result.write_text(
-                    expected, encoding="utf-8"
-                )
-                self.assertEqual(
-                    nuget.pack_window_management(native, command, ["osx-arm64"], result, env),
-                    root / ".native-build/packages" / expected,
-                )
-
-    def test_disposable_windows_build_uses_platform_temp_without_incremental_compilation(self):
-        environment = {"CARGO_INCREMENTAL": "1", "CARGO_NET_OFFLINE": "true"}
-        selected = {
-            "artifacts": Mock(),
-            "windows": Mock(),
-            "ffi": SimpleNamespace(FfiProduct=object),
-            "cargo": Mock(),
-        }.__getitem__
-        with (
-            tempfile.TemporaryDirectory() as temporary,
-            patch.object(windows_sdk, "git", return_value=b"source"),
-            patch.object(windows_sdk, "verify_snapshot", return_value="source"),
-            patch.object(windows_sdk, "snapshot"),
-            patch.object(windows_sdk, "support_inputs", return_value={}),
-            patch.object(
-                windows_sdk.subprocess, "run", side_effect=OSError("stop at fetch")
-            ) as run,
-        ):
-            with self.assertRaisesRegex(OSError, "stop at fetch"):
-                windows_sdk.accept(
-                    Path(temporary),
-                    environment,
-                    "arm64",
-                    "tools",
-                    "dotnet",
-                    selected,
-                    False,
-                )
-        self.assertEqual(run.call_args.kwargs["env"]["CARGO_INCREMENTAL"], "0")
-        self.assertEqual(run.call_args.kwargs["env"]["CARGO_NET_OFFLINE"], "true")
-        self.assertEqual(environment["CARGO_INCREMENTAL"], "1")
-        workspace = run.call_args.kwargs["cwd"].parent
-        self.assertEqual(workspace.parent.resolve(), Path(tempfile.gettempdir()).resolve())
-        self.assertFalse(workspace.exists())
-
-    def test_desktop_build_stages_the_locked_x64_rust_target(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary).resolve()
-            native = SimpleNamespace(root=root, library="desktop_actions")
-            dotnet = Mock()
-            artifacts = Mock()
-            windows = Mock()
-            selected = {"dotnet": dotnet, "artifacts": artifacts, "windows": windows}.__getitem__
-            with patch.object(windows_sdk.subprocess, "run") as run:
-                windows_sdk.run_managed_fixture(
-                    native,
-                    selected,
-                    "dotnet",
-                    {},
-                    root / "accepted",
-                    (root / "feed",),
-                    root / windows_sdk.DESKTOP,
-                    root / "result",
-                )
-            properties = dotnet.build_managed.call_args.kwargs["properties"]
-            self.assertEqual(properties["RuntimeIdentifier"], "win-x64")
-            self.assertEqual(properties["UseAppHost"], "false")
-            output = Path(properties["OutDir"])
-            self.assertEqual(output.parent, root)
-            self.assertFalse(output.exists())
-            target = root / "target/x86_64-pc-windows-msvc/debug/test_owned_input_target.exe"
-            windows.require_pe_machine.assert_called_once_with(target, "x64")
-            self.assertEqual(
-                artifacts.stage_native.call_args_list,
-                [
-                    call(root / "accepted/desktop_actions.dll", output / "desktop_actions.dll"),
-                    call(target, output / target.name),
-                ],
+            windows_sdk.accept(
+                self.root, {"GITHUB_ACTIONS": "true"}, "x64", self.root, desktop=True
             )
-            cargo = [
-                "cargo",
-                "build",
-                "--locked",
-                "--offline",
-                "--target",
-                "x86_64-pc-windows-msvc",
-            ]
-            cargo.extend(["--target-dir", root / "target", "--manifest-path"])
-            cargo.append(root / "fixtures/acceptance/windows/target-app/Cargo.toml")
-            self.assertEqual(run.call_args_list[0].args[0], cargo)
-            self.assertEqual(
-                run.call_args.args[0],
-                [
-                    "dotnet",
-                    str(output / "DesktopActions.WindowsAcceptance.dll"),
-                    str(root / "result"),
-                ],
-            )
-
-    def test_managed_fixture_cleans_build_outputs_when_execution_fails(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary).resolve()
-            native = SimpleNamespace(root=root, library="desktop_actions")
-            project = root / "relocated/Custom.Tests.csproj"
-            dotnet = Mock()
-            artifacts = Mock()
-            selected = {"dotnet": dotnet, "artifacts": artifacts}.__getitem__
-
-            def fail(command, **_options):
-                assembly = Path(command[1])
-                assembly.touch()
-                raise OSError("execution failed")
-
-            with (
-                patch.object(windows_sdk.subprocess, "run", side_effect=fail) as run,
-                self.assertRaisesRegex(OSError, "execution failed"),
-            ):
-                windows_sdk.run_managed_fixture(
-                    native, selected, "dotnet", {}, root / "accepted", (), project
-                )
-            output = Path(dotnet.build_managed.call_args.kwargs["properties"]["OutDir"])
-            self.assertEqual(output.parent, root)
-            self.assertFalse(output.exists())
-            self.assertEqual(dotnet.build_managed.call_args.args[1], project)
-            artifacts.stage_native.assert_called_once_with(
-                root / "accepted/desktop_actions.dll", output / "desktop_actions.dll"
-            )
-            run.assert_called_once_with(
-                ["dotnet", str(output / "Custom.Tests.dll")], cwd=root, env={}, check=True
-            )
-
-    def test_windows_build_verifies_the_selected_target_toolchain(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            native = SimpleNamespace(root=root)
-            windows = Mock(MSVC_TARGETS={"arm64": "aarch64-pc-windows-msvc"})
-            windows.build_library.return_value = root
-            windows.verify_artifact.return_value = (
-                root,
-                {
-                    "toolchain": {
-                        "backend": "msvc",
-                        "host": "aarch64-pc-windows-msvc",
-                        "target": "x86_64-pc-windows-msvc",
-                    }
-                },
-            )
-            headers = Mock()
-            selected = {"c_headers": headers, "windows": windows}.__getitem__
-            windows_sdk.build_sdk(native, selected, "tools", {}, "arm64")
-            headers.prepare_generated.assert_called_once_with(root, env={})
-            windows.build_library.assert_called_once_with(
-                native, {}, "tools", "x64", native_host="arm64"
-            )
-
-
-class AcceptancePublicationTests(unittest.TestCase):
-    def setUp(self):
-        temporary = tempfile.TemporaryDirectory()
-        self.addCleanup(temporary.cleanup)
-        self.root = Path(temporary.name)
-        self.destination = self.root / "published"
-        self.artifacts = load("artifacts")
-
-    def stage(self, name, package_bytes):
-        stage = self.root / name / "package-pair"
-        stage.mkdir(parents=True)
-        (stage / "pair.nupkg").write_bytes(package_bytes)
-        receipt = {
-            "schema": 1,
-            "runtime": "win-x64",
-            "outputs": self.artifacts.hashes(self.artifacts.files(stage), stage),
-        }
-        self.artifacts.write_json(stage / nuget.WINDOWS_RECEIPT, receipt)
-        return stage, receipt
-
-    def test_publisher_verifies_the_moved_receipt(self):
-        stage, receipt = self.stage("first", b"first candidate")
-        windows_sdk.publish_acceptance(stage, self.destination, self.artifacts, receipt)
-        self.assertFalse(stage.exists())
-        windows_sdk.verify_acceptance(self.destination, self.artifacts, receipt)
-        self.assertEqual((self.destination / "pair.nupkg").read_bytes(), b"first candidate")
-
-    def test_receipt_rejects_a_changed_published_pair(self):
-        stage, receipt = self.stage("first", b"accepted")
-        windows_sdk.publish_acceptance(stage, self.destination, self.artifacts, receipt)
-        (self.destination / "pair.nupkg").write_bytes(b"changed")
-        with self.assertRaisesRegex(ValueError, "output differs from its receipt"):
-            windows_sdk.verify_acceptance(self.destination, self.artifacts, receipt)
-
-    def test_invalid_moved_pair_restores_the_previous_verified_pair(self):
-        first, old_receipt = self.stage("first", b"first candidate")
-        windows_sdk.publish_acceptance(first, self.destination, self.artifacts, old_receipt)
-        stage, new_receipt = self.stage("next", b"second candidate")
-        verify = windows_sdk.verify_acceptance
-
-        def tamper_after_move(directory, artifacts, expected=None):
-            if directory == self.destination and expected == new_receipt:
-                self.assertFalse(stage.exists())
-                (directory / "pair.nupkg").write_bytes(b"changed after publication")
-            return verify(directory, artifacts, expected)
-
-        with patch.object(windows_sdk, "verify_acceptance", side_effect=tamper_after_move):
-            with self.assertRaisesRegex(ValueError, "output differs from its receipt"):
-                windows_sdk.publish_acceptance(stage, self.destination, self.artifacts, new_receipt)
-
-        windows_sdk.verify_acceptance(self.destination, self.artifacts, old_receipt)
-        self.assertEqual((self.destination / "pair.nupkg").read_bytes(), b"first candidate")
+        snapshot.assert_not_called()
 
 
 if __name__ == "__main__":
