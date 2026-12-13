@@ -339,8 +339,6 @@ Keep `Resources/ThirdPartyNotices.txt` with the framework and the staged
 
 Run `mise exec -- make lint` to check source and workflows or
 `mise exec -- make format` to format source files.
-Check Markdown with
-`mise exec -- dprint check '**/*.md'`.
 
 ## License
 
