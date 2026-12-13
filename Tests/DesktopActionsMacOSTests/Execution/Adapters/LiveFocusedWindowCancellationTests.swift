@@ -131,7 +131,7 @@ final class LiveFocusedWindowCancellationTests: XCTestCase {
   ) -> ActionExecutor {
     ActionExecutor(
       configuration: .init(
-        permissions: .init(ensureAccessibility: { true }),
+        permissions: .init(ensureControl: { _ in true }),
         log: { _, _ in logs.record() }),
       dependencies: makeActionExecutorDependencies(
         keyEventPoster: keys, makeFocusedWindowController: makeController))

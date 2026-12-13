@@ -93,9 +93,9 @@ struct DesktopActionsConsumer {
     // Construct configuration only; no live executor or permission API is invoked.
     let configuration = ActionExecutorConfiguration(
       permissions: .init(
-        ensureAccessibility: { false }, ensureAutomation: { false },
+        ensureControl: { _ in false }, ensureAutomation: { false },
         onAutomationDenied: { _ in }, onScreenRecordingRequired: {}))
-    let accessibilityReady = await configuration.permissions.ensureAccessibility()
+    let accessibilityReady = await configuration.permissions.ensureControl(.accessibility)
     let automationReady = await configuration.permissions.ensureAutomation()
     try require(!accessibilityReady && !automationReady, "The injected permission hooks changed")
     try require(ActionKind.openURL.standardSystemImage == "link", "The standard symbol changed")

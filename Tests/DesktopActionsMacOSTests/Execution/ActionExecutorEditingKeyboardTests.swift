@@ -300,7 +300,7 @@ final class ActionExecutorEditingKeyboardTests: XCTestCase {
     poster: TestKeyEventPoster, snapshots: EditingLayoutSnapshots, accessibility: Bool = true
   ) -> ActionExecutor {
     ActionExecutor(
-      configuration: .init(permissions: .init(ensureAccessibility: { accessibility })),
+      configuration: .init(permissions: .init(ensureControl: { _ in accessibility })),
       dependencies: makeActionExecutorDependencies(
         keyEventPoster: poster, editingKeyResolver: snapshots.resolver))
   }

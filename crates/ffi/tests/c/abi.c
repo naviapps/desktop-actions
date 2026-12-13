@@ -177,6 +177,7 @@ static void action_run_ownership(void) {
     assert(strstr(legacy_instruction, "\"keyCode\":8"));
     assert(!strstr(legacy_instruction, "requiredPermissions"));
     assert(!strstr(legacy_instruction, "macosEditingLetter"));
+    assert(!strstr(legacy_instruction, "macosSyntheticKeyEventsOnly"));
     free(legacy_instruction);
     char *copy = take_json_text(owner, NULL);
     assert(strstr(copy, "\"status\":\"success\""));
@@ -194,11 +195,29 @@ static void action_run_ownership(void) {
         assert(strstr(current_instruction, permissions[target]));
         if (target == 0) {
             assert(strstr(current_instruction, "\"macosEditingLetter\":99"));
+            assert(strstr(current_instruction, "\"macosSyntheticKeyEventsOnly\":true"));
         } else {
             assert(!strstr(current_instruction, "macosEditingLetter"));
+            assert(strstr(current_instruction, "\"macosSyntheticKeyEventsOnly\":false"));
         }
         free(current_instruction);
     }
+
+    const char *mixed = "{\"kind\":\"action.system.show-desktop\"}";
+    run = desktop_actions_run_create((const uint8_t *)mixed, strlen(mixed), 0, 0);
+    assert(run);
+    const char *denied = "{\"status\":\"failure\",\"error\":{\"code\":\"permission-denied\","
+                         "\"diagnosticMessage\":\"Denied\",\"permission\":\"accessibility\"}}";
+    char *primary = take_json_text(desktop_actions_run_next_with_permissions(run), NULL);
+    assert(strstr(primary, "\"kind\":\"apple-script\""));
+    assert(strstr(primary, "\"macosSyntheticKeyEventsOnly\":false"));
+    free(primary);
+    assert(desktop_actions_run_record(run, 1, (const uint8_t *)denied, strlen(denied), 0, 0) == 0);
+    char *fallback = take_json_text(desktop_actions_run_next_with_permissions(run), NULL);
+    assert(strstr(fallback, "\"kind\":\"key-event\""));
+    assert(strstr(fallback, "\"macosSyntheticKeyEventsOnly\":false"));
+    free(fallback);
+    desktop_actions_run_destroy(run);
 
     const char *steps = "[]";
     DesktopActionsActionRun *empty =

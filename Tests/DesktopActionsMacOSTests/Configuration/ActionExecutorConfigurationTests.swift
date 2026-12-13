@@ -6,10 +6,12 @@ import XCTest
 final class ActionExecutorConfigurationTests: XCTestCase {
   func testDefaultConfigurationClosuresUseSystemSafeDefaults() async {
     let configuration = ActionExecutorConfiguration()
-    let accessibility = await configuration.permissions.ensureAccessibility()
+    let accessibility = await configuration.permissions.ensureControl(.accessibility)
+    let syntheticKeys = await configuration.permissions.ensureControl(.syntheticKeyEvents)
     let automation = await configuration.permissions.ensureAutomation()
 
     XCTAssertEqual(accessibility, AXIsProcessTrusted())
+    XCTAssertEqual(syntheticKeys, accessibility)
     XCTAssertTrue(automation)
     await configuration.permissions.onAutomationDenied(nil)
     await configuration.permissions.onScreenRecordingRequired()
@@ -64,15 +66,15 @@ final class ActionExecutorConfigurationTests: XCTestCase {
   }
 
   func testCustomPermissionHooksAreUsed() async {
-    var accessibilityHookCalled = false
+    var controlContext: ActionExecutorConfiguration.Permissions.ControlContext?
     var automationHookCalled = false
     var automationDeniedErrorNumber: Int?
     var screenRecordingHookCalled = false
 
     let configuration = ActionExecutorConfiguration(
       permissions: .init(
-        ensureAccessibility: {
-          accessibilityHookCalled = true
+        ensureControl: { context in
+          controlContext = context
           return false
         },
         ensureAutomation: {
@@ -88,14 +90,14 @@ final class ActionExecutorConfigurationTests: XCTestCase {
       )
     )
 
-    let accessibilityReady = await configuration.permissions.ensureAccessibility()
+    let controlReady = await configuration.permissions.ensureControl(.syntheticKeyEvents)
     let automationReady = await configuration.permissions.ensureAutomation()
     await configuration.permissions.onAutomationDenied(-1743)
     await configuration.permissions.onScreenRecordingRequired()
 
-    XCTAssertFalse(accessibilityReady)
+    XCTAssertFalse(controlReady)
     XCTAssertFalse(automationReady)
-    XCTAssertTrue(accessibilityHookCalled)
+    XCTAssertEqual(controlContext, .syntheticKeyEvents)
     XCTAssertTrue(automationHookCalled)
     XCTAssertEqual(automationDeniedErrorNumber, -1743)
     XCTAssertTrue(screenRecordingHookCalled)

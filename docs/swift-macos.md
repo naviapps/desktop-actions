@@ -21,7 +21,7 @@ let outcome = try await executor.execute(.copy)
 Host apps should provide an `ActionExecutorConfiguration` when they need app-specific permission
 hooks, recovery UI, or logging. The package does not own user onboarding, shortcut registration,
 persistence, analytics, or telemetry.
-The default Accessibility hook reads the current macOS trust state without prompting.
+The default control hook reads the current macOS Accessibility trust state without prompting.
 Use `ActionExecutorConfiguration.LogLevel` to decide which executor diagnostics are forwarded.
 
 Execution throws `CancellationError` when the calling task is cancelled. Existing
@@ -33,7 +33,7 @@ executor adds no implicit timeout. Cancellation cannot undo completed OS effects
 
 Hosts running an action from an approval that can become stale can pass a `beforeStep`
 check to `ActionExecutor.execute(_:beforeStep:)`. The executor checks approval before
-calling an Accessibility or Automation readiness hook or starting System Events. It checks
+calling a control or Automation readiness hook or starting System Events. It checks
 again before dispatching the step, including for a step with no permissions or a failed
 prerequisite. If Screen Recording access is denied, the executor checks approval before
 calling the host's recovery hook and again after it returns. The check may run multiple
@@ -158,9 +158,13 @@ permission requirements to users.
 DesktopActionsMacOS keeps permission UX injectable instead of depending on a specific onboarding
 library. Hosts using `SystemPermissionsMacOS` can implement
 `ActionExecutorConfiguration.Permissions` hooks with its status checks, explicit requests and
-System Settings navigation. Automation checks must select the target application. Hosts decide
-when a prompt is appropriate and handle unknown, unsupported and failed results explicitly;
-DesktopActions keeps its permission hints action-specific.
+System Settings navigation. Its `ensureControl` hook receives `.syntheticKeyEvents` only
+when every instruction in the prepared action, including fallback instructions, posts a key.
+Hosts can check event-posting access in this context. Plans with a mix of key and other
+operations use `.accessibility` for each of their control checks. Permission hints and
+failure reports identify control permission as Accessibility.
+Automation checks must select the target application. Hosts decide when a prompt is
+appropriate and handle unknown, unsupported and failed results explicitly.
 
 ## Shortcuts Catalog
 

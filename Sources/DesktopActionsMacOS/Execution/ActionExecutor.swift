@@ -25,7 +25,7 @@ public actor ActionExecutor {
 
   /// Executes an action with a host authorization check around permission preparation and dispatch.
   ///
-  /// The check runs before Accessibility and Automation hooks and any System Events launch,
+  /// The check runs before control and Automation hooks and any System Events launch,
   /// and again before each step's dispatch, even if its prerequisites failed. If Screen Recording
   /// access is denied, the check runs before the host's recovery hook and again when it returns.
   /// The check may run multiple times per step. Returning false throws `CancellationError` and
@@ -155,7 +155,8 @@ public actor ActionExecutor {
       switch permission {
       case .accessibility:
         try await checkBeforeStep(beforeStep)
-        isReady = await configuration.permissions.ensureAccessibility()
+        isReady = await configuration.permissions.ensureControl(
+          instruction.macosSyntheticKeyEventsOnly ? .syntheticKeyEvents : .accessibility)
       case .automation:
         try await checkBeforeStep(beforeStep)
         // The host's Automation check can require a running Apple Events target.

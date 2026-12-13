@@ -13,7 +13,7 @@ final class ActionExecutorWindowOverviewTests: XCTestCase {
     let executor = ActionExecutor(
       configuration: .init(
         permissions: .init(
-          ensureAccessibility: {
+          ensureControl: { _ in
             XCTFail("Native launch must not require Accessibility")
             return false
           },
@@ -42,7 +42,10 @@ final class ActionExecutorWindowOverviewTests: XCTestCase {
     let executor = ActionExecutor(
       configuration: .init(
         permissions: .init(
-          ensureAccessibility: { true },
+          ensureControl: { context in
+            XCTAssertEqual(context, .accessibility)
+            return true
+          },
           ensureAutomation: {
             XCTFail("Mission Control must not use Automation")
             return false

@@ -114,9 +114,10 @@ The C ABI is 8. Keep the header and binary from the same SDK revision. A C clien
 needs neither Rust nor the SDK sources. Use `desktop_actions_inspect` with the
 mode in the header for action plans, catalog previews and permission metadata.
 `desktop_actions_action_is_executable` checks availability without building a
-plan or returning JSON. For dedicated macOS editing actions,
-`desktop_actions_run_next_with_permissions` supplies the lowercase ASCII logical
-letter alongside the step. Copy each `desktop_actions_json_view` result before calling
+plan or returning JSON. `desktop_actions_run_next_with_permissions` reports whether
+the complete prepared macOS plan posts only synthetic keys. It also supplies the
+lowercase ASCII logical letter for dedicated editing actions. Copy each
+`desktop_actions_json_view` result before calling
 `desktop_actions_json_destroy` on its owner if the bytes are needed afterward.
 
 The [historical .NET guide](https://github.com/naviapps/desktop-actions/blob/0fe68e0a6b4b0968d9cf5e28ff860a3c8a94d4dc/bindings/dotnet/README.md)

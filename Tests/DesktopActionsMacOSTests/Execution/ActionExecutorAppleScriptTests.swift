@@ -13,7 +13,7 @@ final class ActionExecutorAppleScriptTests: XCTestCase {
       let executor = ActionExecutor(
         configuration: .init(
           permissions: .init(
-            ensureAccessibility: { permission != .accessibility },
+            ensureControl: { _ in permission != .accessibility },
             ensureAutomation: { permission != .automation },
             onAutomationDenied: recovery.record)),
         dependencies: makeActionExecutorDependencies(
@@ -56,7 +56,7 @@ final class ActionExecutorAppleScriptTests: XCTestCase {
       let executor = ActionExecutor(
         configuration: .init(
           permissions: .init(
-            ensureAccessibility: { true },
+            ensureControl: { _ in true },
             ensureAutomation: { true },
             onAutomationDenied: recovery.record)),
         dependencies: makeActionExecutorDependencies(
@@ -124,7 +124,7 @@ final class ActionExecutorAppleScriptTests: XCTestCase {
     let executor = ActionExecutor(
       configuration: ActionExecutorConfiguration(
         permissions: .init(
-          ensureAccessibility: { false },
+          ensureControl: { _ in false },
           ensureAutomation: { true },
           onAutomationDenied: recorder.record)
       ),
@@ -188,7 +188,7 @@ final class ActionExecutorAppleScriptTests: XCTestCase {
     let executor = ActionExecutor(
       configuration: ActionExecutorConfiguration(
         permissions: .init(
-          ensureAccessibility: { false },
+          ensureControl: { _ in false },
           ensureAutomation: {
             automationChecks.record()
             return true
@@ -254,7 +254,7 @@ final class ActionExecutorAppleScriptTests: XCTestCase {
     let executor = ActionExecutor(
       configuration: ActionExecutorConfiguration(
         permissions: .init(
-          ensureAccessibility: { true },
+          ensureControl: { _ in true },
           ensureAutomation: {
             automationChecks.record()
             return true

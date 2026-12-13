@@ -21,8 +21,17 @@ public struct ActionExecutorConfiguration: Sendable {
   /// DesktopActionsMacOS executes actions; the host app decides how permission prompts and
   /// recovery guidance are presented.
   public struct Permissions: Sendable {
-    /// Returns whether Accessibility-backed execution may run.
-    public let ensureAccessibility: @MainActor @Sendable () async -> Bool
+    /// The operations the prepared action plan can perform under its control permission.
+    public enum ControlContext: Sendable, Equatable {
+      /// The complete plan, including fallbacks, posts only synthetic keys.
+      case syntheticKeyEvents
+      /// The plan includes an operation beyond synthetic key posting.
+      case accessibility
+    }
+
+    /// Returns whether the control operation may run. The default checks Accessibility
+    /// for both contexts. Hosts may check event-posting access for synthetic keys.
+    public let ensureControl: @MainActor @Sendable (ControlContext) async -> Bool
     /// Returns whether AppleScript-backed execution may run.
     /// When the plan requires System Events, the adapter starts it without activation
     /// before this hook so the host can check the running Automation target.
@@ -41,12 +50,12 @@ public struct ActionExecutorConfiguration: Sendable {
     /// Creates permission hooks.
     ///
     /// - Parameters:
-    ///   - ensureAccessibility: Hook that returns Accessibility readiness.
+    ///   - ensureControl: Hook that returns readiness for the prepared plan's control operations.
     ///   - ensureAutomation: Hook that returns Automation readiness.
     ///   - onAutomationDenied: Recovery hook called after Automation denial.
     ///   - onScreenRecordingRequired: Recovery hook called after Screen Recording denial.
     public init(
-      ensureAccessibility: @escaping @MainActor @Sendable () async -> Bool = {
+      ensureControl: @escaping @MainActor @Sendable (ControlContext) async -> Bool = { _ in
         AXIsProcessTrusted()
       },
       ensureAutomation: @escaping @MainActor @Sendable () async -> Bool = { true },
@@ -56,7 +65,7 @@ public struct ActionExecutorConfiguration: Sendable {
         ) async -> Void = { _ in },
       onScreenRecordingRequired: @escaping @MainActor @Sendable () async -> Void = {}
     ) {
-      self.ensureAccessibility = ensureAccessibility
+      self.ensureControl = ensureControl
       self.ensureAutomation = ensureAutomation
       self.onAutomationDenied = onAutomationDenied
       self.onScreenRecordingRequired = onScreenRecordingRequired

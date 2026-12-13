@@ -56,9 +56,10 @@ pub unsafe extern "C" fn desktop_actions_run_next(
 }
 /// # Safety
 /// Run must be live. Claims a step like desktop_actions_run_next, adding ordered
-/// requiredPermissions and an optional macosEditingLetter (lowercase ASCII) to
-/// its object. The letter is present only for a dedicated macOS editing action.
-/// Completion and errors have the same shape.
+/// requiredPermissions and macosSyntheticKeyEventsOnly to its object. The latter
+/// classifies the complete prepared macOS plan, including fallbacks. A dedicated
+/// macOS editing action also supplies a lowercase ASCII macosEditingLetter.
+/// Completion and errors have the same shape as desktop_actions_run_next.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn desktop_actions_run_next_with_permissions(
     run: *const DesktopActionsActionRun,
@@ -87,6 +88,8 @@ unsafe fn next_step(
         required_permissions: Option<Permissions>,
         #[serde(skip_serializing_if = "Option::is_none")]
         macos_editing_letter: Option<u8>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        macos_synthetic_key_events_only: Option<bool>,
     }
     let mut state = run.0.lock().unwrap_or_else(|e| e.into_inner());
     let Ok(step) = state.next_step() else {
@@ -102,6 +105,8 @@ unsafe fn next_step(
             )
         }),
         macos_editing_letter: state.macos_editing_letter().filter(|_| include_permissions),
+        macos_synthetic_key_events_only: include_permissions
+            .then(|| state.macos_synthetic_key_events_only()),
         step,
     });
     drop(state);

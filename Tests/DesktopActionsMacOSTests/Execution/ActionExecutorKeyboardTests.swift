@@ -7,7 +7,11 @@ final class ActionExecutorKeyboardTests: XCTestCase {
   func testMediaAndBrightnessUseSystemKeysWithoutTypingOrdinaryKeys() async throws {
     let poster = TestKeyEventPoster()
     let executor = ActionExecutor(
-      configuration: .init(permissions: .init(ensureAccessibility: { true })),
+      configuration: .init(
+        permissions: .init(ensureControl: { context in
+          XCTAssertEqual(context, .syntheticKeyEvents)
+          return true
+        })),
       dependencies: makeActionExecutorDependencies(keyEventPoster: poster))
     for action: ActionRequest in [
       .volumeUp, .volumeDown, .toggleAudioMute, .mediaPlayPause, .mediaNext,
@@ -25,7 +29,10 @@ final class ActionExecutorKeyboardTests: XCTestCase {
     let dependencies = makeActionExecutorDependencies(keyEventPoster: keyEventPoster)
     let executor = ActionExecutor(
       configuration: ActionExecutorConfiguration(
-        permissions: .init(ensureAccessibility: { true })
+        permissions: .init(ensureControl: { context in
+          XCTAssertEqual(context, .syntheticKeyEvents)
+          return true
+        })
       ),
       dependencies: dependencies
     )
@@ -42,7 +49,7 @@ final class ActionExecutorKeyboardTests: XCTestCase {
     let dependencies = makeActionExecutorDependencies(keyEventPoster: keyEventPoster)
     let executor = ActionExecutor(
       configuration: ActionExecutorConfiguration(
-        permissions: .init(ensureAccessibility: { true })
+        permissions: .init(ensureControl: { _ in true })
       ),
       dependencies: dependencies
     )
@@ -72,7 +79,10 @@ final class ActionExecutorKeyboardTests: XCTestCase {
     let dependencies = makeActionExecutorDependencies(keyEventPoster: keyEventPoster)
     let executor = ActionExecutor(
       configuration: ActionExecutorConfiguration(
-        permissions: .init(ensureAccessibility: { false }),
+        permissions: .init(ensureControl: { context in
+          XCTAssertEqual(context, .syntheticKeyEvents)
+          return false
+        }),
         log: { level, message in logs.record(level, message) }
       ),
       dependencies: dependencies
@@ -93,7 +103,7 @@ final class ActionExecutorKeyboardTests: XCTestCase {
     let dependencies = makeActionExecutorDependencies(keyEventPoster: keyEventPoster)
     let executor = ActionExecutor(
       configuration: ActionExecutorConfiguration(
-        permissions: .init(ensureAccessibility: {
+        permissions: .init(ensureControl: { _ in
           accessibilityRecorder.record()
           return true
         }),
@@ -122,7 +132,7 @@ final class ActionExecutorKeyboardTests: XCTestCase {
     )
     let executor = ActionExecutor(
       configuration: ActionExecutorConfiguration(
-        permissions: .init(ensureAccessibility: { true }),
+        permissions: .init(ensureControl: { _ in true }),
         log: { level, message in logs.record(level, message) }
       ),
       dependencies: dependencies

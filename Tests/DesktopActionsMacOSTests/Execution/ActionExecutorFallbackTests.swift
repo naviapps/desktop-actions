@@ -10,7 +10,7 @@ final class ActionExecutorFallbackTests: XCTestCase {
     let keys = TestKeyEventPoster()
     let executor = ActionExecutor(
       configuration: .init(
-        permissions: .init(ensureAccessibility: {
+        permissions: .init(ensureControl: { _ in
           checks.record()
           return true
         })),
@@ -66,7 +66,7 @@ final class ActionExecutorFallbackTests: XCTestCase {
     let executor = ActionExecutor(
       configuration: .init(
         permissions: .init(
-          ensureAccessibility: { true },
+          ensureControl: { _ in true },
           ensureAutomation: { true },
           onAutomationDenied: recorder.record)
       ),
@@ -97,7 +97,10 @@ final class ActionExecutorFallbackTests: XCTestCase {
     let executor = ActionExecutor(
       configuration: .init(
         permissions: .init(
-          ensureAccessibility: { true },
+          ensureControl: { context in
+            XCTAssertEqual(context, .accessibility)
+            return true
+          },
           ensureAutomation: {
             automationChecks.record()
             return true
@@ -216,7 +219,7 @@ final class ActionExecutorFallbackTests: XCTestCase {
     let executor = ActionExecutor(
       configuration: .init(
         permissions: .init(
-          ensureAccessibility: { true },
+          ensureControl: { _ in true },
           ensureAutomation: { true },
           onAutomationDenied: recorder.record)
       ),

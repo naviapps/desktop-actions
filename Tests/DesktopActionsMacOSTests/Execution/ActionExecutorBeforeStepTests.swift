@@ -13,7 +13,7 @@ final class ActionExecutorBeforeStepTests: XCTestCase {
     let executor = ActionExecutor(
       configuration: .init(
         permissions: .init(
-          ensureAccessibility: {
+          ensureControl: { _ in
             accessibility.record()
             return true
           },
@@ -52,7 +52,7 @@ final class ActionExecutorBeforeStepTests: XCTestCase {
     let executor = ActionExecutor(
       configuration: .init(
         permissions: .init(
-          ensureAccessibility: {
+          ensureControl: { _ in
             accessibility.record()
             return true
           },
@@ -93,7 +93,7 @@ final class ActionExecutorBeforeStepTests: XCTestCase {
       let executor = ActionExecutor(
         configuration: .init(
           permissions: .init(
-            ensureAccessibility: {
+            ensureControl: { _ in
               accessibility.record()
               return true
             },
@@ -128,7 +128,7 @@ final class ActionExecutorBeforeStepTests: XCTestCase {
     let guardCalls = InvocationRecorder()
     let executor = ActionExecutor(
       configuration: .init(
-        permissions: .init(ensureAccessibility: {
+        permissions: .init(ensureControl: { _ in
           XCTFail("Opening a URL must not request Accessibility")
           return false
         })),
@@ -163,7 +163,7 @@ final class ActionExecutorBeforeStepTests: XCTestCase {
     let executor = ActionExecutor(
       configuration: .init(
         permissions: .init(
-          ensureAccessibility: {
+          ensureControl: { _ in
             accessibility.record()
             return true
           },

@@ -8,7 +8,7 @@ final class ActionExecutorCancellationTests: XCTestCase {
     let poster = TestKeyEventPoster()
     let executor = ActionExecutor(
       configuration: .init(
-        permissions: .init(ensureAccessibility: {
+        permissions: .init(ensureControl: { _ in
           XCTFail("A cancelled execution must not ask for access")
           return true
         })), dependencies: makeActionExecutorDependencies(keyEventPoster: poster))
@@ -31,7 +31,7 @@ final class ActionExecutorCancellationTests: XCTestCase {
     let executor = ActionExecutor(
       configuration: .init(
         permissions: .init(
-          ensureAccessibility: { true },
+          ensureControl: { _ in true },
           ensureAutomation: {
             withUnsafeCurrentTask { $0?.cancel() }
             return true

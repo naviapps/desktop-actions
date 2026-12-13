@@ -1,4 +1,4 @@
-use crate::{ActionRequest, Permission, PermissionHint, Plan, Platform, Step};
+use crate::{ActionRequest, Method, Permission, PermissionHint, Plan, Platform, Step};
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error as _};
 use std::collections::BTreeSet;
 
@@ -327,6 +327,7 @@ struct PendingStep {
 pub struct ActionExecution {
     platform: Platform,
     macos_editing_letter: Option<u8>,
+    macos_synthetic_key_events_only: bool,
     progress: ExecutionProgress,
 }
 impl ActionExecution {
@@ -346,9 +347,20 @@ impl ActionExecution {
     }
 
     fn start(steps: Vec<Step>, platform: Platform, macos_editing_letter: Option<u8>) -> Self {
+        let macos_synthetic_key_events_only = platform == Platform::Macos
+            && !steps.is_empty()
+            && steps.iter().all(|step| {
+                matches!(
+                    step.method,
+                    Method::KeyEvent { .. }
+                        | Method::SystemKey { .. }
+                        | Method::KeyboardShortcut { .. }
+                )
+            });
         Self {
             platform,
             macos_editing_letter,
+            macos_synthetic_key_events_only,
             progress: ExecutionProgress::Running {
                 steps: steps.into_iter(),
                 attempts: vec![],
@@ -364,6 +376,11 @@ impl ActionExecution {
     /// A supplied plan keeps its physical keystrokes.
     pub fn macos_editing_letter(&self) -> Option<u8> {
         self.macos_editing_letter
+    }
+    /// Whether every instruction in the prepared macOS plan posts a synthetic key.
+    /// This includes fallback instructions even when they will not be attempted.
+    pub fn macos_synthetic_key_events_only(&self) -> bool {
+        self.macos_synthetic_key_events_only
     }
     pub fn next_step(&mut self) -> Result<Option<(u64, Step)>, ExecutionError> {
         let ExecutionProgress::Running {

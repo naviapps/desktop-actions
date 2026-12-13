@@ -9,7 +9,7 @@ final class ActionExecutorWindowingTests: XCTestCase {
     for trusted in [false, true] {
       let recorder = TestFocusedWindowController()
       let executor = ActionExecutor(
-        configuration: .init(permissions: .init(ensureAccessibility: { trusted })),
+        configuration: .init(permissions: .init(ensureControl: { _ in trusted })),
         dependencies: makeActionExecutorDependencies(makeFocusedWindowController: { recorder }))
       let report = try await executor.execute(.closeForegroundWindow)
       XCTAssertEqual(
@@ -29,7 +29,7 @@ final class ActionExecutorWindowingTests: XCTestCase {
       let recorder = TestFocusedWindowController(result: result)
       let keys = TestKeyEventPoster()
       let executor = ActionExecutor(
-        configuration: .init(permissions: .init(ensureAccessibility: { true })),
+        configuration: .init(permissions: .init(ensureControl: { _ in true })),
         dependencies: makeActionExecutorDependencies(
           keyEventPoster: keys, makeFocusedWindowController: { recorder }))
       let report = try await executor.execute(.closeForegroundWindow)
@@ -44,7 +44,7 @@ final class ActionExecutorWindowingTests: XCTestCase {
     for trusted in [false, true] {
       let recorder = TestFocusedWindowController()
       let executor = ActionExecutor(
-        configuration: .init(permissions: .init(ensureAccessibility: { trusted })),
+        configuration: .init(permissions: .init(ensureControl: { _ in trusted })),
         dependencies: makeActionExecutorDependencies(makeFocusedWindowController: { recorder }))
       let report = try await executor.execute(.minimizeFocusedWindow)
       XCTAssertEqual(
@@ -56,7 +56,7 @@ final class ActionExecutorWindowingTests: XCTestCase {
   func testMinimizeSkipsUnavailableFocusedWindow() async throws {
     let recorder = TestFocusedWindowController(result: .skipped(.noFocusedWindow))
     let executor = ActionExecutor(
-      configuration: .init(permissions: .init(ensureAccessibility: { true })),
+      configuration: .init(permissions: .init(ensureControl: { _ in true })),
       dependencies: makeActionExecutorDependencies(makeFocusedWindowController: { recorder }))
     let report = try await executor.execute(.minimizeFocusedWindow)
     XCTAssertEqual(report.finalResult, .skipped(.noFocusedWindow))
@@ -68,7 +68,7 @@ final class ActionExecutorWindowingTests: XCTestCase {
       let keys = TestKeyEventPoster()
       let factoryInvocations = InvocationRecorder()
       let executor = ActionExecutor(
-        configuration: .init(permissions: .init(ensureAccessibility: { trusted })),
+        configuration: .init(permissions: .init(ensureControl: { _ in trusted })),
         dependencies: makeActionExecutorDependencies(
           keyEventPoster: keys,
           makeFocusedWindowController: {
@@ -97,7 +97,7 @@ final class ActionExecutorWindowingTests: XCTestCase {
       let recorder = TestFocusedWindowController(result: result)
       let keys = TestKeyEventPoster()
       let executor = ActionExecutor(
-        configuration: .init(permissions: .init(ensureAccessibility: { true })),
+        configuration: .init(permissions: .init(ensureControl: { _ in true })),
         dependencies: makeActionExecutorDependencies(
           keyEventPoster: keys, makeFocusedWindowController: { recorder }))
 
@@ -116,7 +116,7 @@ final class ActionExecutorWindowingTests: XCTestCase {
     let factoryInvocations = InvocationRecorder()
     let executor = ActionExecutor(
       configuration: .init(
-        permissions: .init(ensureAccessibility: { false }),
+        permissions: .init(ensureControl: { _ in false }),
         log: { level, message in logs.record(level, message) }
       ),
       dependencies: makeActionExecutorDependencies(makeFocusedWindowController: {
@@ -138,7 +138,7 @@ final class ActionExecutorWindowingTests: XCTestCase {
   func testWindowPlacementSucceedsWhenControllerAcceptsRequest() async throws {
     let recorder = TestFocusedWindowController()
     let executor = ActionExecutor(
-      configuration: .init(permissions: .init(ensureAccessibility: { true })),
+      configuration: .init(permissions: .init(ensureControl: { _ in true })),
       dependencies: makeActionExecutorDependencies(makeFocusedWindowController: { recorder })
     )
     let request = WindowPlacementRequest(
@@ -160,7 +160,7 @@ final class ActionExecutorWindowingTests: XCTestCase {
   func testWindowMoveSucceedsWhenControllerAcceptsRequest() async throws {
     let recorder = TestFocusedWindowController()
     let executor = ActionExecutor(
-      configuration: .init(permissions: .init(ensureAccessibility: { true })),
+      configuration: .init(permissions: .init(ensureControl: { _ in true })),
       dependencies: makeActionExecutorDependencies(makeFocusedWindowController: { recorder })
     )
     let request = WindowMoveRequest(direction: .previous, preservesRelativePosition: false)
@@ -179,7 +179,7 @@ final class ActionExecutorWindowingTests: XCTestCase {
     let recorder = TestFocusedWindowController(result: .failure(.permissionDenied(.accessibility)))
     let executor = ActionExecutor(
       configuration: .init(
-        permissions: .init(ensureAccessibility: { true }),
+        permissions: .init(ensureControl: { _ in true }),
         log: { level, message in logs.record(level, message) }
       ),
       dependencies: makeActionExecutorDependencies(makeFocusedWindowController: { recorder })
@@ -197,7 +197,7 @@ final class ActionExecutorWindowingTests: XCTestCase {
   func testWindowMoveSkipsWhenNoFocusedWindowExists() async throws {
     let recorder = TestFocusedWindowController(result: .skipped(.noFocusedWindow))
     let executor = ActionExecutor(
-      configuration: .init(permissions: .init(ensureAccessibility: { true })),
+      configuration: .init(permissions: .init(ensureControl: { _ in true })),
       dependencies: makeActionExecutorDependencies(makeFocusedWindowController: { recorder })
     )
 
@@ -218,7 +218,7 @@ final class ActionExecutorWindowingTests: XCTestCase {
     let recorder = TestFocusedWindowController(result: result)
     let executor = ActionExecutor(
       configuration: .init(
-        permissions: .init(ensureAccessibility: { true }),
+        permissions: .init(ensureControl: { _ in true }),
         log: { level, message in logs.record(level, message) }
       ),
       dependencies: makeActionExecutorDependencies(makeFocusedWindowController: { recorder })
@@ -239,7 +239,7 @@ final class ActionExecutorWindowingTests: XCTestCase {
     let placement = WindowPlacementRequest(placement: .fill, display: .displayIdentifier(.max))
     let executor = ActionExecutor(
       configuration: .init(
-        permissions: .init(ensureAccessibility: { true }),
+        permissions: .init(ensureControl: { _ in true }),
         log: { level, message in logs.record(level, message) }
       ),
       dependencies: makeActionExecutorDependencies(
