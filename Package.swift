@@ -1,8 +1,20 @@
 // swift-tools-version: 6.3
 import PackageDescription
 
+let frameworkRelease = "https://github.com/naviapps/desktop-actions/releases/download/v0.1.0"
+let useLocalFrameworks = Context.environment["SDK_TOOLING_LOCAL_FRAMEWORKS"] == "1"
+let nativeFramework: Target =
+  if useLocalFrameworks {
+    .binaryTarget(name: "CDesktopActions", path: "Artifacts/CDesktopActions.xcframework")
+  } else {
+    .binaryTarget(
+      name: "CDesktopActions",
+      url: "\(frameworkRelease)/CDesktopActions.xcframework.zip",
+      checksum: "4607d785113d65f6b9e87cc82ad1e2a1f04e9b33b1d92c598459f67c917754a4")
+  }
+
 func dependency(_ name: String, environment: String) -> Package.Dependency {
-  if Context.environment["SDK_TOOLING_LOCAL_FRAMEWORKS"] == "1" {
+  if useLocalFrameworks {
     return .package(
       name: name,
       path: Context.environment[environment].flatMap { $0.isEmpty ? nil : $0 } ?? ".deps/\(name)"
@@ -34,7 +46,7 @@ let package = Package(
     dependency("window-management", environment: "WINDOW_MANAGEMENT_PACKAGE_PATH"),
   ],
   targets: [
-    .binaryTarget(name: "CDesktopActions", path: "Artifacts/CDesktopActions.xcframework"),
+    nativeFramework,
     .target(
       name: "DesktopActions",
       dependencies: [
