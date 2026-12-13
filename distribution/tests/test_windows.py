@@ -194,7 +194,7 @@ class DesktopFixtureTests(unittest.TestCase):
                 candidate.mkdir()
                 commands = {name: [] for name in executables}
 
-                def cargo(command, **_):
+                def cargo(*command):
                     arguments = list(map(str, command))
                     tool, operation = arguments[:2]
                     self.assertEqual(tool, "cargo")
@@ -218,63 +218,111 @@ class DesktopFixtureTests(unittest.TestCase):
                         platform = machine if project == "target-app" else 0x8664
                         output.write_bytes(dos + b"PE\0\0" + struct.pack("<H", platform))
 
-                with patch.object(windows_sdk.subprocess, "run", side_effect=cargo):
-                    if machine == 0xAA64:
-                        with self.assertRaisesRegex(ValueError, "target-native x64 PE image"):
-                            windows_sdk.build_desktop_fixtures(self.root, {}, candidate)
-                    else:
-                        host, target = windows_sdk.build_desktop_fixtures(self.root, {}, candidate)
-                        self.assertEqual((host.name, target.name), tuple(executables.values()))
-                        self.assertEqual(host.parent, target.parent)
-                        self.assertTrue(host.parent.is_relative_to(candidate))
-                        self.assertTrue(host.is_file() and target.is_file())
+                if machine == 0xAA64:
+                    with self.assertRaisesRegex(ValueError, "target-native x64 PE image"):
+                        windows_sdk.build_desktop_fixtures(self.root, candidate, cargo)
+                else:
+                    host, target = windows_sdk.build_desktop_fixtures(self.root, candidate, cargo)
+                    self.assertEqual((host.name, target.name), tuple(executables.values()))
+                    self.assertEqual(host.parent, target.parent)
+                    self.assertTrue(host.parent.is_relative_to(candidate))
+                    self.assertTrue(host.is_file() and target.is_file())
                 self.assertEqual(commands, {name: ["fetch", "build"] for name in executables})
 
     def test_runs_desktop_with_a_new_absolute_output_path_and_checks_report(self):
         executable = self.root / "desktop_acceptance.exe"
         output_parent = self.root / "artifacts"
         output_parent.mkdir()
-        environment = {"VM_RUNNER_ARTIFACTS_DIR": str(output_parent)}
-
         for status in ("passed", "failed"):
             with self.subTest(report_status=status):
+                evidence = output_parent / status
+                evidence.mkdir()
 
-                def run(command, *, cwd, env, check, **_):
-                    self.assertEqual(len(command), 2)
-                    self.assertEqual(Path(command[0]), executable)
-                    output = Path(command[1])
+                def run(program, output, *, cwd):
+                    self.assertEqual(program, executable)
                     self.assertTrue(output.is_absolute() and output.is_relative_to(output_parent))
                     self.assertFalse(output.exists())
                     self.assertEqual(cwd, executable.parent)
-                    self.assertEqual(env, environment)
-                    self.assertTrue(check)
                     output.mkdir()
                     (output / "result.json").write_text(
                         json.dumps({"status": status}), encoding="utf-8"
                     )
 
-                with patch.object(windows_sdk.subprocess, "run", side_effect=run) as execute:
-                    if status == "passed":
-                        receipt = windows_sdk.run_desktop(
-                            executable, output_parent, env=environment
-                        )
-                        self.assertEqual(
-                            receipt, Path(execute.call_args.args[0][1]) / "result.json"
-                        )
-                    else:
-                        with self.assertRaisesRegex(ValueError, "desktop acceptance did not pass"):
-                            windows_sdk.run_desktop(executable, output_parent, env=environment)
-                execute.assert_called_once()
+                if status == "passed":
+                    receipt = windows_sdk.run_desktop(executable, evidence, run)
+                    self.assertEqual(json.loads(receipt.read_bytes()), {"status": "passed"})
+                else:
+                    with self.assertRaisesRegex(ValueError, "desktop acceptance did not pass"):
+                        windows_sdk.run_desktop(executable, evidence, run)
 
     def test_hosted_acceptance_rejects_explicit_desktop_execution(self):
         with (
             patch.object(windows_sdk, "verify_snapshot") as snapshot,
             self.assertRaisesRegex(ValueError, "require an owned interactive Windows desktop"),
         ):
-            windows_sdk.accept(
-                self.root, {"GITHUB_ACTIONS": "true"}, "x64", self.root, desktop=True
-            )
+            windows_sdk.accept(self.root, {"GITHUB_ACTIONS": "true"}, desktop=True)
         snapshot.assert_not_called()
+
+    def test_shared_acceptance_exports_each_run_and_rechecks_original_inputs(self):
+        commit = "1" * 40
+        dependency = "2" * 40
+        output = self.root / "evidence"
+        environment = {
+            "CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUNNER": "inherited",
+            "VM_RUNNER_ARTIFACTS_DIR": str(output),
+        }
+        fixtures = ("desktop_acceptance.exe", "test_owned_input_target.exe")
+        published = []
+
+        def checkout(_source, revision, clone):
+            self.assertEqual(revision, commit)
+            clone.mkdir()
+            (clone / "sdk-tooling.toml").write_text(
+                '[checks.bindings]\nabi_fixture = "fixture.c"\n', encoding="utf-8"
+            )
+
+        def build_fixtures(_root, candidate, _run):
+            for fixture in fixtures:
+                (candidate / fixture).write_bytes(fixture.encode())
+            return tuple(candidate / fixture for fixture in fixtures)
+
+        def shared_accept(clone, **settings):
+            self.assertEqual(settings["c_fixture"], "fixture.c")
+            self.assertEqual(settings["c_flags"], ("/MT",))
+            self.assertEqual(settings["environment"], environment)
+            selected = settings["configure_environment"](dict(environment, PATH="msvc"))
+            attempt = Path(selected.pop("VM_RUNNER_ARTIFACTS_DIR"))
+            self.assertEqual(attempt.parent, output)
+            self.assertFalse(any(attempt.iterdir()))
+            self.assertEqual(selected, {"CARGO_INCREMENTAL": "0", "PATH": "msvc"})
+            settings["validate_dependencies"](selected)
+            extra = settings["sdk_fixture"](clone, None)
+            self.assertEqual(extra["windowManagementSource"], dependency)
+            self.assertEqual(set(extra["desktopExecutables"]), set(fixtures))
+            self.assertEqual(settings["receipt_name"], "desktop-actions-windows.json")
+            published.append(attempt)
+            return "arm64"
+
+        with (
+            patch.object(windows_sdk, "snapshot", side_effect=checkout),
+            patch.object(windows_sdk, "verify_snapshot", return_value=commit),
+            patch.object(
+                windows_sdk,
+                "support_inputs",
+                side_effect=[{}, {}, {}, {}, {}, {"fixture": "changed"}],
+            ),
+            patch.object(windows_sdk, "verify_fixture_pins"),
+            patch.object(windows_sdk, "dependency_source", return_value=(self.root, dependency)),
+            patch.object(windows_sdk, "git", return_value=dependency.encode()),
+            patch.object(windows_sdk, "build_desktop_fixtures", side_effect=build_fixtures),
+            patch.object(windows_sdk, "accept_x64", side_effect=shared_accept),
+        ):
+            windows_sdk.accept(self.root, environment)
+            windows_sdk.accept(self.root, environment)
+            with self.assertRaisesRegex(ValueError, "sources or tools changed"):
+                windows_sdk.accept(self.root, environment)
+        self.assertEqual(len(published), 2)
+        self.assertNotEqual(*published)
 
 
 if __name__ == "__main__":

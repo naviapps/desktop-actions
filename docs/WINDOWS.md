@@ -123,8 +123,8 @@ and Visual Studio C++ tools for the x64 target. On an ARM64 host, follow the
 [Windows on Arm setup](https://github.com/naviapps/sdk-tooling#windows-on-arm).
 The [SDK Tooling task](../mise.toml) uses the revision in
 [`sdk-tooling.toml`](../sdk-tooling.toml) and requires mise 2026.10.15 or later.
-The command without `--desktop` runs Rust tests, validates the C ABI and builds
-the desktop controller and target. Add `--desktop` only when the desktop
+The command without `--desktop` runs Rust tests and Clippy, validates the C ABI
+and builds the desktop controller and target. Add `--desktop` only when the desktop
 belongs to the acceptance fixture. The Rust controller exercises the public SDK
 against a separate x64 Win32 target with a native edit control.
 For desktop validation through a VM, run the fixture as one guest command and
@@ -139,4 +139,7 @@ mise run sdk-tooling -- windows -m distribution.verify_windows --desktop
 
 Keep the generated C header, DLL and import library from the same build. The
 acceptance record binds the exact source, tool inputs and native output hashes.
-Set `VM_RUNNER_ARTIFACTS_DIR` to a private artifact directory for an owned VM run.
+Set `VM_RUNNER_ARTIFACTS_DIR` to a private artifact directory to retain local
+results. Each run uses a new `desktop-actions-windows-*` directory. It contains
+SDK Tooling's `sdk-windows/win-x64/` and `desktop-actions-windows.json`, plus
+`desktop/result.json` for an owned desktop run.

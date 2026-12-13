@@ -3,22 +3,20 @@
 
 import argparse
 import json
+import os
 import re
-import shutil
 import subprocess
 import sys
 import tomllib
 from pathlib import Path
 from tempfile import mkdtemp
 
-from sdk_tooling import artifacts, c_compiler, windows
+from sdk_tooling import artifacts, windows
 from sdk_tooling import vm_environment as vm
 from sdk_tooling.adapters import git, support_inputs
-from sdk_tooling.c_headers import prepare_generated
 from sdk_tooling.distribution import ordinary_file
 from sdk_tooling.manifest import read_section
-from sdk_tooling.native_plan import ffi_product
-from sdk_tooling.windows_delivery import RID, TARGET, locked_fetch_args, stage_verified_library
+from sdk_tooling.windows_delivery import TARGET, accept_x64, locked_fetch_args
 from sdk_tooling.workspaces import temporary_workspace
 
 from distribution.sources import (
@@ -33,6 +31,7 @@ from distribution.sources import (
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = Path("fixtures/acceptance/windows")
+ACCEPTANCE_RECEIPT = "desktop-actions-windows.json"
 
 
 def dependency_source(root, environment):
@@ -100,7 +99,7 @@ def verify_fixture_pins(root):
                 )
 
 
-def build_desktop_fixtures(root, env, candidate):
+def build_desktop_fixtures(root, candidate, run):
     target = candidate / "cargo"
     executables = []
     for fixture, name in (
@@ -108,31 +107,21 @@ def build_desktop_fixtures(root, env, candidate):
         ("target-app", "test_owned_input_target"),
     ):
         manifest = root / FIXTURES / fixture / "Cargo.toml"
-        subprocess.run(
-            (*locked_fetch_args(notice_targets=()), "--manifest-path", manifest),
-            cwd=root,
-            env=env,
-            check=True,
-        )
-        subprocess.run(
-            (
-                "cargo",
-                "build",
-                "--locked",
-                "--offline",
-                "--release",
-                "--target",
-                TARGET,
-                "--manifest-path",
-                manifest,
-                "--target-dir",
-                target,
-                "--bin",
-                name,
-            ),
-            cwd=root,
-            env=env,
-            check=True,
+        run(*locked_fetch_args(notice_targets=()), "--manifest-path", manifest)
+        run(
+            "cargo",
+            "build",
+            "--locked",
+            "--offline",
+            "--release",
+            "--target",
+            TARGET,
+            "--manifest-path",
+            manifest,
+            "--target-dir",
+            target,
+            "--bin",
+            name,
         )
         filename = name + ".exe"
         executable = target / TARGET / "release" / filename
@@ -141,131 +130,81 @@ def build_desktop_fixtures(root, env, candidate):
     return tuple(executables)
 
 
-def run_desktop(executable, output_parent, *, env):
-    attempt = Path(mkdtemp(dir=output_parent, prefix="desktop-actions-desktop-"))
-    output = attempt / "desktop"
+def run_desktop(executable, evidence, run):
+    output = evidence / "desktop"
     print(f"Owned desktop evidence: {output}", flush=True)
-    subprocess.run((executable, output), cwd=executable.parent, env=env, check=True)
-    report = ordinary_file(attempt, "desktop/result.json")
+    run(executable, output, cwd=executable.parent)
+    report = ordinary_file(evidence, "desktop/result.json")
     if json.loads(report.read_bytes()).get("status") != "passed":
         raise ValueError("Owned Windows desktop acceptance did not pass")
     return report
 
 
-def check_c_fixture(native, built, receipt, tools, candidate, env):
-    library, import_library = stage_verified_library(native, built, candidate, receipt)
-    fixture = candidate / "abi.exe"
-    checks = read_section(native.root, "checks")
-    c_compiler.compile_c(
-        ordinary_file(native.root, checks["bindings"]["abi_fixture"]),
-        output=fixture,
-        compiler=[tools / "cl.exe"],
-        include_dirs=[native.ffi / "include"],
-        libraries=[import_library],
-        flags=("/MT",),
-        style="msvc",
-        standard="c17",
-        cwd=candidate,
-        env=env,
-    )
-    windows.require_pe_machine(fixture, "x64")
-    subprocess.run((fixture,), cwd=candidate, env=env, check=True)
-    expected = {file.name: receipt["outputs"][file.name] for file in (library, import_library)}
-    if artifacts.hashes((library, import_library), candidate) != expected:
-        raise ValueError("Staged Windows files changed during C acceptance")
-
-
-def retain_native(built, receipt, destination, acceptance):
-    receipt_name = "native-build.json"
-    expected = receipt["outputs"] | {receipt_name: artifacts.file_sha256(built / receipt_name)}
-    record = acceptance | {"nativeInventory": expected}
-
-    def verify(directory, selected=None):
-        delivered = json.loads(ordinary_file(directory, "acceptance.json").read_bytes())
-        binary = directory / RID
-        if (
-            (selected is not None and delivered != selected)
-            or not binary.is_dir()
-            or binary.is_symlink()
-            or binary.is_junction()
-            or artifacts.hashes(artifacts.files(binary), binary) != delivered["nativeInventory"]
-        ):
-            raise ValueError("Retained Windows files differ from the accepted build")
-
-    with (
-        artifacts.build_lock(destination.parent),
-        temporary_workspace(destination.parent, prefix="desktop-actions-native-") as work,
-    ):
-        stage = work / "accepted"
-        result = stage / RID
-        shutil.copytree(built, result, symlinks=True)
-        artifacts.write_json(stage / "acceptance.json", record)
-        verify(stage, record)
-        if destination.is_symlink() or destination.is_junction():
-            raise ValueError("Windows native evidence requires its own directory")
-        if destination.exists():
-            verify(destination)
-        artifacts.publish(stage, destination, lambda: verify(destination, record))
-
-
-def accept(root, environment, host, tools, *, desktop=False):
+def accept(root, environment, *, desktop=False):
     if desktop and environment.get("GITHUB_ACTIONS") == "true":
         raise ValueError("Desktop effects require an owned interactive Windows desktop")
     commit = verify_snapshot(root)
+    captured = vm.source_identity(environment, require_fingerprint=False)
+    if captured is not None and captured[0] != commit:
+        raise ValueError("Captured source differs from the Desktop Actions checkout")
     tool_inputs = support_inputs(root)
-    env = dict(environment, RUSTUP_AUTO_INSTALL="0", CARGO_INCREMENTAL="0")
-    env.pop("CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUNNER", None)
+    output_parent = vm.artifacts_dir(environment) or root / ".native-build"
+    if output_parent.is_symlink() or output_parent.is_junction():
+        raise ValueError("Windows acceptance output requires its own directory")
+    output_parent = output_parent.resolve()
 
     # Short disposable paths keep SDK dependencies and the independent fixture build isolated.
     with temporary_workspace(None, prefix="desktop-x64-") as work:
+        work = work.resolve()
         parent = work / "actions"
         snapshot(root, commit, parent)
         verify_fixture_pins(parent)
-        subprocess.run(locked_fetch_args(), cwd=parent, env=env, check=True)
-        dependency, dependency_revision = dependency_source(parent, env)
-        if git(dependency, "rev-parse", "HEAD^{commit}").decode().strip() != dependency_revision:
-            raise ValueError("Resolved WindowManagement checkout differs from the Cargo lock")
-        native = ffi_product(parent)
-        prepare_generated(parent, env=env)
-        built = windows.build_library(native, env, tools, "x64", native_host=host)
-        workspace = ("--workspace", "--locked", "--offline", "--target", TARGET)
-        subprocess.run(("cargo", "test", *workspace), cwd=parent, env=env, check=True)
-        verified, receipt = windows.verify_artifact(native, "x64", environment=env)
-        toolchain = {"backend": "msvc", "host": windows.MSVC_TARGETS[host], "target": TARGET}
-        if verified != built or receipt.get("toolchain") != toolchain:
-            raise ValueError("Windows x64 artifact differs from the selected host build")
+        evidence = {}
+        output_parent.mkdir(parents=True, exist_ok=True)
+        output = Path(mkdtemp(dir=output_parent, prefix="desktop-actions-windows-")).resolve()
 
-        candidate = work / "consumer"
-        candidate.mkdir()
-        check_c_fixture(native, built, receipt, tools, candidate, env)
-        executables = build_desktop_fixtures(parent, env, candidate)
-        executable_hashes = artifacts.hashes(executables, candidate)
-        output_parent = vm.artifacts_dir(env) or root / ".native-build"
-        if output_parent.is_symlink() or output_parent.is_junction():
-            raise ValueError("Windows acceptance output requires its own directory")
-        output_parent = output_parent.resolve()
-        if desktop:
-            output_parent.mkdir(parents=True, exist_ok=True)
-            report = run_desktop(executables[0], output_parent, env=env)
-        if artifacts.hashes(executables, candidate) != executable_hashes:
-            raise ValueError("Rust desktop fixture binaries changed during acceptance")
-        verify_snapshot(parent, commit)
-        if verify_snapshot(root) != commit or support_inputs(root) != tool_inputs:
-            raise ValueError("Desktop Actions sources or tools changed during Windows acceptance")
-        if windows.verify_artifact(native, "x64", environment=env) != (built, receipt):
-            raise ValueError("The Windows native build changed during acceptance")
+        def configure(selected):
+            selected["CARGO_INCREMENTAL"] = "0"
+            selected.pop("CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUNNER", None)
+            vm.set_value(selected, vm.Variable.ARTIFACTS_DIR, output)
+            return selected
 
-        acceptance = {
-            "source": commit,
-            "windowManagementSource": dependency_revision,
-            "host": host,
-            "target": TARGET,
-            "desktopExecutables": executable_hashes,
-        }
-        if desktop:
-            acceptance["desktopReportSha256"] = artifacts.file_sha256(report)
-        retain_native(built, receipt, output_parent / "desktop-actions-native-win-x64", acceptance)
+        def validate_dependencies(env):
+            dependency, revision = dependency_source(parent, env)
+            if git(dependency, "rev-parse", "HEAD^{commit}").decode().strip() != revision:
+                raise ValueError("Resolved WindowManagement checkout differs from the Cargo lock")
+            evidence["windowManagementSource"] = revision
+
+        def desktop_fixture(_candidate, run):
+            candidate = work / "consumer"
+            candidate.mkdir()
+            executables = build_desktop_fixtures(parent, candidate, run)
+            evidence["desktopExecutables"] = artifacts.hashes(executables, candidate)
+            if desktop:
+                report = run_desktop(executables[0], output, run)
+                evidence["desktopReportSha256"] = artifacts.file_sha256(report)
+            if artifacts.hashes(executables, candidate) != evidence["desktopExecutables"]:
+                raise ValueError("Rust desktop fixture binaries changed during acceptance")
+            verify_snapshot(parent, commit)
+            if verify_snapshot(root) != commit or support_inputs(root) != tool_inputs:
+                raise ValueError(
+                    "Desktop Actions sources or tools changed during Windows acceptance"
+                )
+            return evidence
+
+        host = accept_x64(
+            parent,
+            c_fixture=read_section(parent, "checks")["bindings"]["abi_fixture"],
+            configure_environment=configure,
+            validate_dependencies=validate_dependencies,
+            receipt_name=ACCEPTANCE_RECEIPT,
+            sdk_fixture=desktop_fixture,
+            require_fingerprint=False,
+            c_flags=("/MT",),
+            environment=environment,
+        )
         print(f"Windows x64 Desktop Actions Rust and staged C acceptance passed on {host}.")
+        print(f"Accepted Windows artifacts: {output}")
 
 
 def main(argv=None):
@@ -276,9 +215,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if sys.platform != "win32":
         raise SystemExit("A Windows worker is required for x64 runtime acceptance")
-    host = windows.host_architecture()
-    env, tools = windows.native_msvc_environment(host, target_architecture="x64")
-    accept(ROOT, env, host, tools, desktop=args.desktop)
+    accept(ROOT, os.environ, desktop=args.desktop)
 
 
 if __name__ == "__main__":
