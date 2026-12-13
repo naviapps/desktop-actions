@@ -31,6 +31,14 @@ struct DesktopActionsConsumer {
     try require(
       Set([action, decoded, bare, padded]).count == 1,
       "Independently decoded canonical requests did not compare by value")
+    let validationBatch = [action, .openURL(" ")].map(\.validationInput)
+    let validationJSON = try JSONEncoder().encode(validationBatch)
+    let validationRequests =
+      try JSONSerialization.jsonObject(
+        with: validationJSON) as? [[String: String]]
+    try require(
+      validationRequests?.map { $0["input"] } == ["https://example.com", " "],
+      "Batch validation input did not preserve raw string values")
     try require(ActionPreflight.isExecutable(action), "The URL request has no executable plan")
     let permissions = ActionPreflight.permissions(for: action)
     try require(permissions.primary.isEmpty, "URL preflight invented a privacy requirement")

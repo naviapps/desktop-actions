@@ -66,7 +66,7 @@ extension ActionRequest {
     hasher.combine(rawInput)
   }
 
-  private var rawInput: ActionInput? {
+  var rawInput: ActionInput? {
     switch self {
     case .keyboardShortcut(let value),
       .openURL(let value),

@@ -71,7 +71,15 @@ extension ActionRequest {
     }
   }
 
-  struct Projection: Codable {
+  /// The request's input for a host's Rust validation batch.
+  ///
+  /// Encodes the bare action shape without normalizing string inputs. Validate it
+  /// before use. Use `ActionCodec` to persist validated actions.
+  public var validationInput: some Encodable & Sendable {
+    Projection(kind: kind, input: rawInput)
+  }
+
+  struct Projection: Codable, Sendable {
     let kind: ActionKind
     let input: ActionInput?
     enum CodingKeys: String, CodingKey { case kind, input }

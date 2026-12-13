@@ -31,7 +31,8 @@ enum RustActionPlanning {
   }
   static func isExecutable(_ action: ActionRequest, on platform: ActionPlatform) -> Bool {
     do {
-      return RustActionJSON.isExecutable(try encode(action), on: platform)
+      return RustActionJSON.isExecutable(
+        try JSONEncoder().encode(action.validationInput), on: platform)
     } catch {
       preconditionFailure("Native action planning facade mismatch: \(error)")
     }

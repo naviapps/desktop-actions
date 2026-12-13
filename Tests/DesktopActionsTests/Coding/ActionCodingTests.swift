@@ -55,6 +55,42 @@ final class ActionCodingTests: XCTestCase {
     XCTAssertThrowsError(try JSONEncoder().encode(ActionRequest.openURL("  ")))
   }
 
+  func testValidationInputRetainsUnnormalizedStringsInABatch() throws {
+    let valid = ActionRequest.openURL("  https://example.com  ")
+    let blank = ActionRequest.openURL("  ")
+    let data = try JSONEncoder().encode([valid.validationInput, blank.validationInput])
+    let values = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [[String: String]])
+    XCTAssertEqual(
+      values,
+      [
+        ["kind": "action.workspace.open-url", "input": "  https://example.com  "],
+        ["kind": "action.workspace.open-url", "input": "  "],
+      ])
+
+    let normalized = try ActionCodec.decodeRequest(JSONEncoder().encode(valid.validationInput))
+    XCTAssertEqual(normalized, .openURL("https://example.com"))
+    XCTAssertTrue(ActionPreflight.isExecutable(valid))
+    XCTAssertFalse(ActionPreflight.isExecutable(blank))
+    XCTAssertThrowsError(
+      try ActionCodec.decodeRequest(JSONEncoder().encode(blank.validationInput)))
+  }
+
+  func testValidationInputUsesTheExistingShapeForInputFreeAndTypedActions() throws {
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = .sortedKeys
+    let actions: [ActionRequest] = [
+      .copy,
+      .windowPlacement(.init(placement: .fill)),
+      .windowMove(.init(direction: .next, preservesRelativePosition: false)),
+    ]
+    for action in actions {
+      let input = try encoder.encode(action.validationInput)
+      XCTAssertEqual(input, try encoder.encode(action))
+      XCTAssertEqual(try ActionCodec.decodeRequest(input), action)
+      XCTAssertTrue(ActionPreflight.isExecutable(action))
+    }
+  }
+
   func testDecodesTrimmedStringInput() throws {
     let data = Data(#"{"kind":"action.workspace.open-url","input":"  https://example.com  "}"#.utf8)
 

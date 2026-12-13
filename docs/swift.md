@@ -139,6 +139,11 @@ requirements, and native key codes belong to their plan's platform. The
 single-argument `ActionPreflight.isExecutable` uses the macOS adapter. Pass a platform
 to validate its plan without querying permissions or discovering targets.
 
+Hosts that validate several requests in their own Rust boundary can encode
+`requests.map(\.validationInput)` and validate the bare requests there. The
+projection retains unnormalized string inputs so the validator can report invalid
+requests. Use `ActionCodec` for saved actions.
+
 ```swift
 import DesktopActions
 
