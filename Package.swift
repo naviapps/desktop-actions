@@ -2,10 +2,13 @@
 import PackageDescription
 
 func dependency(_ name: String, environment: String) -> Package.Dependency {
-  .package(
-    name: name,
-    path: Context.environment[environment].flatMap { $0.isEmpty ? nil : $0 } ?? ".deps/\(name)"
-  )
+  if Context.environment["SDK_TOOLING_LOCAL_FRAMEWORKS"] == "1" {
+    return .package(
+      name: name,
+      path: Context.environment[environment].flatMap { $0.isEmpty ? nil : $0 } ?? ".deps/\(name)"
+    )
+  }
+  return .package(url: "https://github.com/naviapps/\(name)", exact: "0.1.0")
 }
 
 let package = Package(
