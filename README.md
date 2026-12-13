@@ -266,12 +266,12 @@ The independent clients use injected desktop effects.
 - `mise exec -- make test-installed-c` runs placement and Accessibility assertions
   against the copied framework, public header and retained notices.
 
-For a focused Rust Git check, supply a complete local WindowManagement mirror
-or bundle containing the locked commit.
+For a focused Rust Git check, fetch the locked workspace dependencies first.
+SDK Tooling verifies the resolved WindowManagement checkout in a separate mirror.
 
 ```sh
-mise run sdk-tooling -- rust-c-consumers --language rust \
-  --git-dependency-source https://github.com/naviapps/window-management.git=/path/to/window-management.bundle
+mise exec -- cargo fetch --locked
+mise run sdk-tooling -- rust-c-consumers --language rust --git-dependencies-from-lock
 ```
 
 Run the Rust and C checks from a clean committed checkout. Shallow producer

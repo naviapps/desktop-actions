@@ -1,5 +1,5 @@
 [tooling]
-revision = "1989ae394050f4aca14b583c45f828272c197eca"
+revision = "06a2220f26413f57a1487cfc9f25780420ecef84"
 
 [[native.artifacts]]
 id = "sdk"
@@ -44,19 +44,7 @@ commands = [
   ["cargo", "fetch", "--locked"],
   ["sdk-tooling", "xcframework", "--ensure"],
   ["make", "check-distribution"],
-  [
-    "git",
-    "clone",
-    "--bare",
-    "https://github.com/naviapps/window-management.git",
-    "{temp}/window-management.git",
-  ],
-  [
-    "sdk-tooling",
-    "rust-c-consumers",
-    "--git-dependency-source",
-    "https://github.com/naviapps/window-management.git={temp}/window-management.git",
-  ],
+  ["sdk-tooling", "rust-c-consumers", "--git-dependencies-from-lock"],
 ]
 
 [distribution.windows]
