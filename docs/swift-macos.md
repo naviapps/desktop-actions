@@ -82,14 +82,16 @@ let delivery = await runner.run(.copy) { action in
 }
 ```
 
-The Rust run reducer chooses each step and records its result. AppKit supplies OS
-effects and invokes host permission callbacks after copying native data. A timed-out
-worker retains its capacity reservation until its native operation returns.
+The Rust run reducer chooses each step and records its result. Native adapters
+perform OS effects. Swift invokes host permission callbacks after copying native
+data. A timed-out worker retains its capacity reservation until its native
+operation returns.
 
-Keyboard and system key events are posted as uninterrupted down/up pairs among
-this SDK's concurrent macOS actions. Cancellation while waiting for another
+The Rust adapter posts keyboard and system key events as uninterrupted down/up
+pairs among this SDK's concurrent macOS actions. Cancellation while waiting for another
 pair prevents posting; an already-posted down event is always followed by its up
-event. This ordering applies to the SDK's posts, not input from other sources.
+event. The keyboard release carries the HID modifier flags captured before the
+press. This ordering applies to the SDK's posts, not input from other sources.
 
 Dedicated `copy`, `cut`, `paste`, `undo`, `redo`, `selectAll`, and `findInApp` actions
 resolve Command-C, Command-X, Command-V, Command-Z, Command-Shift-Z, Command-A,

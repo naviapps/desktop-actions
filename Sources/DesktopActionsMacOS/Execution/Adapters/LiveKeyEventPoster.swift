@@ -1,33 +1,21 @@
 import ApplicationServices
+import DesktopActions
 
 struct LiveKeyEventPoster: KeyEventPosting {
-  private let keyStrokePoster: KeyStrokeEventPoster
-  private static let modifierFlags: CGEventFlags = [
-    .maskAlphaShift, .maskShift, .maskControl, .maskAlternate, .maskCommand, .maskHelp,
-    .maskSecondaryFn,
-  ]
-
-  init() {
-    keyStrokePoster = KeyStrokeEventPoster(
-      currentModifierFlags: {
-        CGEventSource.flagsState(.hidSystemState).intersection(Self.modifierFlags)
-      },
-      postKeyEvent: { $0.post(tap: .cghidEventTap) })
-  }
-
   func postKeyStroke(virtualKey: CGKeyCode, flags: CGEventFlags) -> Bool {
-    keyStrokePoster.postKeyStroke(virtualKey: virtualKey, flags: flags)
+    MacOSKeyEvents.postKeyStroke(virtualKey, flags: flags.rawValue) { _ in !Task.isCancelled }
   }
 
   @MainActor
   func postKeyStroke(
     virtualKey: CGKeyCode, flags: CGEventFlags, beforePosting: @MainActor () -> Bool
   ) -> Bool {
-    keyStrokePoster.postKeyStroke(
-      virtualKey: virtualKey, flags: flags, beforePosting: beforePosting)
+    MacOSKeyEvents.postKeyStroke(virtualKey, flags: flags.rawValue) { recheckLayout in
+      !Task.isCancelled && (!recheckLayout || MainActor.assumeIsolated { beforePosting() })
+    }
   }
 
   func postSystemKey(_ code: UInt16) -> Bool {
-    SystemKeyEventPoster { $0.post(tap: .cghidEventTap) }.post(code)
+    MacOSKeyEvents.postSystemKey(code) { _ in !Task.isCancelled }
   }
 }

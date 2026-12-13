@@ -10,7 +10,7 @@ coverage belongs to its recorded source, platform and test conditions.
 
 - `crates/core`: the authoritative catalog, action codec, input normalization,
   physical shortcut parser, execution plans, permission metadata, result codecs/reduction and bounded execution state.
-- `crates/ffi`: owned C JSON results and thread-safe execution handles.
+- `crates/ffi`: owned C JSON results, execution handles and native macOS key posting.
 - `Sources`: Swift values, optional SwiftUI inputs and the native macOS adapter.
 - `crates/windows`: the native Windows adapter.
 - `Artifacts`: SwiftPM native frameworks and their build receipt.

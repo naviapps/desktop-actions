@@ -23,10 +23,21 @@ serde_json.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = { version = "=0.6.5", default-features = false, features = ["std"] }
+objc2-app-kit = { version = "=0.3.2", default-features = false, features = [
+  "NSEvent",
+  "NSGraphicsContext",
+  "objc2-core-graphics",
+] }
 objc2-application-services = { version = "=0.3.2", default-features = false, features = [
   "std",
   "HIServices",
   "AXError",
+] }
+objc2-core-graphics = { version = "=0.3.2", default-features = false, features = [
+  "CGEvent",
+  "CGEventSource",
+  "CGEventTypes",
+  "CGRemoteOperation",
 ] }
 window-management-macos.workspace = true
 
