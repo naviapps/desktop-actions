@@ -2,18 +2,13 @@ import Foundation
 import XCTest
 
 extension XCTestCase {
-  func makeTemporaryDirectory(pathExtension: String? = nil) throws -> URL {
-    let base = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    let directory = pathExtension.map { base.appendingPathExtension($0) } ?? base
+  func makeTemporaryDirectory() throws -> URL {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
     addTeardownBlock {
       try? FileManager.default.removeItem(at: directory)
     }
     return directory
-  }
-
-  func makeTemporaryApplicationBundleDirectory() throws -> URL {
-    try makeTemporaryDirectory(pathExtension: "app")
   }
 
   func makeTemporaryFile() throws -> URL {

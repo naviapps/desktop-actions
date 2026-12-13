@@ -5,7 +5,7 @@ import XCTest
 
 final class ActionExecutorWindowOverviewTests: XCTestCase {
   func testNativeLaunchSkipsPermissionHooksAndSystemEvents() async throws {
-    let workspace = TestWorkspace(registeredLaunchResult: .requestAccepted)
+    let workspace = TestWorkspace(launchResult: .requestAccepted)
     let systemEvents = TestSystemEventsLauncher()
     let keys = TestKeyEventPoster()
     let executor = ActionExecutor(
@@ -24,12 +24,12 @@ final class ActionExecutorWindowOverviewTests: XCTestCase {
         keyEventPoster: keys, workspace: workspace, systemEventsLauncher: systemEvents))
 
     let outcome = try await executor.execute(.showWindowOverview)
-    let launched = await workspace.applicationLaunchSnapshot
+    let launched = await workspace.launchTargets
     let systemEventsCalls = await systemEvents.invocationCount
 
     XCTAssertEqual(outcome.finalResult, .success)
     XCTAssertEqual(outcome.attempts.count, 1)
-    XCTAssertEqual(launched.resolvedBundleIdentifiers, ["com.apple.exposelauncher"])
+    XCTAssertEqual(launched, ["com.apple.exposelauncher"])
     XCTAssertTrue(keys.postedEvents.isEmpty)
     XCTAssertEqual(systemEventsCalls, 0)
   }

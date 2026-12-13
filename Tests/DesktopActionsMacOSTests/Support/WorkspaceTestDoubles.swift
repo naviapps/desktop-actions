@@ -4,26 +4,16 @@ import Foundation
 
 actor TestWorkspace: WorkspaceControlling {
   let openURLResult: Bool
-  let registeredLaunchResult: ApplicationRequestResult<ApplicationLaunchError>
-  let applicationURLForName: URL?
-  let openApplicationResult: Bool
+  let launchResult: ApplicationRequestResult<ApplicationTargetLaunchError>
   private(set) var lastOpenedURL: URL?
-  private(set) var resolvedBundleIdentifiers: [String] = []
-  private(set) var resolvedApplicationNames: [String] = []
-  private(set) var openedApplicationURL: URL?
-  private var openedApplicationAllowsSubstitution: Bool?
+  private(set) var launchTargets: [String] = []
 
   init(
     openURLResult: Bool = true,
-    registeredLaunchResult: ApplicationRequestResult<ApplicationLaunchError> = .failed(
-      .installedApplicationNotFound),
-    applicationURLForName: URL? = nil,
-    openApplicationResult: Bool = true
+    launchResult: ApplicationRequestResult<ApplicationTargetLaunchError> = .failed(.unresolved)
   ) {
     self.openURLResult = openURLResult
-    self.registeredLaunchResult = registeredLaunchResult
-    self.applicationURLForName = applicationURLForName
-    self.openApplicationResult = openApplicationResult
+    self.launchResult = launchResult
   }
 
   func open(_ url: URL) async -> Bool {
@@ -31,39 +21,10 @@ actor TestWorkspace: WorkspaceControlling {
     return openURLResult
   }
 
-  func openRegisteredApplication(bundleIdentifier: String)
-    async -> ApplicationRequestResult<ApplicationLaunchError>
+  func launchApplication(_ target: String)
+    async -> ApplicationRequestResult<ApplicationTargetLaunchError>
   {
-    resolvedBundleIdentifiers.append(bundleIdentifier)
-    return registeredLaunchResult
-  }
-
-  func urlForApplication(named name: String) async -> URL? {
-    resolvedApplicationNames.append(name)
-    return applicationURLForName
-  }
-
-  func openApplication(
-    at url: URL, allowsRunningApplicationSubstitution: Bool
-  ) async -> Bool {
-    openedApplicationURL = url
-    openedApplicationAllowsSubstitution = allowsRunningApplicationSubstitution
-    return openApplicationResult
-  }
-
-  var applicationLaunchSnapshot:
-    (
-      openedApplicationURL: URL?,
-      openedApplicationAllowsSubstitution: Bool?,
-      resolvedBundleIdentifiers: [String],
-      resolvedApplicationNames: [String]
-    )
-  {
-    (
-      openedApplicationURL,
-      openedApplicationAllowsSubstitution,
-      resolvedBundleIdentifiers,
-      resolvedApplicationNames
-    )
+    launchTargets.append(target)
+    return launchResult
   }
 }

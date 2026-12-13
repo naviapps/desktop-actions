@@ -127,8 +127,9 @@ the native request was accepted; the transition may finish asynchronously.
 
 Rust owns workspace input normalization. AppKit preserves the resulting folder,
 application and Shortcut names, including non-whitespace Unicode format characters.
-The AppKit adapter expands paths and checks files. Desktop Applications owns
-installed-application lookup and registered bundle opening.
+The AppKit adapter expands and checks folder paths. Desktop Applications owns
+application target resolution, bundle validation and opening. Desktop Actions
+maps those outcomes to action results.
 
 DesktopActionsMacOS owns the default live macOS executor for DesktopActions actions,
 including AppKit, Core Graphics, AppleScript, Shortcuts URL, screen capture, and
@@ -143,12 +144,12 @@ disclosures, and deciding which actions are exposed.
 An explicit `.app` path targets the installation at that location. The workspace can
 reuse that copy when it is already running, but cannot substitute a running copy at
 another location. The adapter does not request a new instance. Name and bundle
-identifier launches keep the default workspace substitution policy.
-Desktop Actions chooses between a bundle identifier and a name. Desktop
-Applications validates fresh bundle identity and tries the next registered copy
-when a registration is stale. A rejected opening request or an exhausted set of
-stale registrations ends the action. An identifier with no registered candidate
-allows Desktop Actions to try a name.
+identifier launches allow workspace substitution. Desktop Applications tries
+the bundle identifier first for dotted values and the name first otherwise.
+A missing candidate allows the second lookup. Desktop Applications validates
+fresh bundle identity and tries the next registered copy when a registration
+is stale. A rejected opening request or an exhausted set of stale registrations
+ends the action.
 
 ## Permissions
 
