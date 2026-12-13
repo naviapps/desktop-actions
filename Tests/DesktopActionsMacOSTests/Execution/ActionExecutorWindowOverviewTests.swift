@@ -5,9 +5,7 @@ import XCTest
 
 final class ActionExecutorWindowOverviewTests: XCTestCase {
   func testNativeLaunchSkipsPermissionHooksAndSystemEvents() async throws {
-    let workspace = TestWorkspace(
-      applicationURLForBundleIdentifier: URL(
-        fileURLWithPath: "/System/Applications/Mission Control.app"))
+    let workspace = TestWorkspace(registeredLaunchResult: .requestAccepted)
     let systemEvents = TestSystemEventsLauncher()
     let keys = TestKeyEventPoster()
     let executor = ActionExecutor(
@@ -32,7 +30,6 @@ final class ActionExecutorWindowOverviewTests: XCTestCase {
     XCTAssertEqual(outcome.finalResult, .success)
     XCTAssertEqual(outcome.attempts.count, 1)
     XCTAssertEqual(launched.resolvedBundleIdentifiers, ["com.apple.exposelauncher"])
-    XCTAssertEqual(launched.openedApplicationURL?.lastPathComponent, "Mission Control.app")
     XCTAssertTrue(keys.postedEvents.isEmpty)
     XCTAssertEqual(systemEventsCalls, 0)
   }

@@ -108,44 +108,13 @@ extension ActionExecutor {
     async throws(CancellationError) -> ActionResult?
   {
     try checkCancellation()
-    let preferred = await dependencies.workspace.urlForApplication(
-      bundleIdentifier: bundleIdentifier
-    )
+    let result = try await dependencies.workspace.openRegisteredApplication(
+      bundleIdentifier: bundleIdentifier)
     try checkCancellation()
-    var tried: Set<URL> = []
-    if let preferred {
-      tried.insert(preferred.standardized)
-      if let result = try await openRegisteredApplication(at: preferred, matching: bundleIdentifier)
-      {
-        return result
-      }
-    }
-
-    let registrations = await dependencies.workspace.urlsForApplications(
-      bundleIdentifier: bundleIdentifier
-    )
-    try checkCancellation()
-    for candidate in registrations where tried.insert(candidate.standardized).inserted {
-      if let result = try await openRegisteredApplication(at: candidate, matching: bundleIdentifier)
-      {
-        return result
-      }
-    }
-    return tried.isEmpty ? nil : openFailedResult(Self.registeredLaunchFailure)
-  }
-
-  private static let registeredLaunchFailure = "Failed to launch application by bundle identifier"
-
-  private func openRegisteredApplication(at url: URL, matching bundleIdentifier: String)
-    async throws(CancellationError) -> ActionResult?
-  {
-    switch try await attemptOpeningApplication(
-      at: url, expectedBundleIdentifier: bundleIdentifier,
-      allowsRunningApplicationSubstitution: true)
-    {
-    case .opened: return .success
-    case .staleRegistration: return nil
-    case .failed: return openFailedResult(Self.registeredLaunchFailure)
+    switch result {
+    case .requestAccepted: return .success
+    case .failed(.installedApplicationNotFound), .failed(.invalidBundleIdentifier): return nil
+    case .failed: return openFailedResult("Failed to launch application by bundle identifier")
     }
   }
 
@@ -164,35 +133,11 @@ extension ActionExecutor {
   private func openApplication(
     at url: URL, allowsRunningApplicationSubstitution: Bool, failureMessage: String
   ) async throws(CancellationError) -> ActionResult {
-    switch try await attemptOpeningApplication(
-      at: url, expectedBundleIdentifier: nil,
-      allowsRunningApplicationSubstitution: allowsRunningApplicationSubstitution)
-    {
-    case .opened: return .success
-    case .staleRegistration, .failed: return openFailedResult(failureMessage)
-    }
-  }
-
-  private func attemptOpeningApplication(
-    at url: URL, expectedBundleIdentifier: String?, allowsRunningApplicationSubstitution: Bool
-  ) async throws(CancellationError) -> ApplicationOpeningAttempt {
     try checkCancellation()
-    do {
-      try await dependencies.workspace.openApplication(
-        at: url, activates: true, expectedBundleIdentifier: expectedBundleIdentifier,
-        allowsRunningApplicationSubstitution: allowsRunningApplicationSubstitution)
-    } catch {
-      try checkCancellation()
-      if error is CancellationError { throw CancellationError() }
-      if expectedBundleIdentifier != nil, let launchError = error as? ApplicationLaunchError,
-        launchError == .applicationBundleNotFound || launchError == .invalidApplicationBundleURL
-      {
-        return .staleRegistration
-      }
-      return .failed
-    }
+    let opened = try await dependencies.workspace.openApplication(
+      at: url, allowsRunningApplicationSubstitution: allowsRunningApplicationSubstitution)
     try checkCancellation()
-    return .opened
+    return opened ? .success : openFailedResult(failureMessage)
   }
 }
 
@@ -200,10 +145,4 @@ private enum ApplicationPathResult {
   case valid(URL)
   case missing
   case invalid(String)
-}
-
-private enum ApplicationOpeningAttempt {
-  case opened
-  case staleRegistration
-  case failed
 }

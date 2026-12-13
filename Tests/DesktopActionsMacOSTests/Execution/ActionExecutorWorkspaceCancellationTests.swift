@@ -5,18 +5,16 @@ import Foundation
 import XCTest
 
 final class ActionExecutorWorkspaceCancellationTests: XCTestCase {
-  func testCancellationAtEachApplicationLookupStopsDiscoveryAndLaunch() async {
-    for (input, lookup, expected) in [
-      ("Example", Lookup.name, [Lookup.name]),
-      ("Example", .bundle, [.name, .bundle]),
-      ("Example", .bundles, [.name, .bundle, .bundles]),
-      ("com.example.app", .bundle, [.bundle]),
-      ("com.example.app", .bundles, [.bundle, .bundles]),
-      ("com.example.app", .name, [.bundle, .bundles, .name]),
+  func testCancellationAtEitherWorkspaceOperationStopsLaunchAndFallback() async {
+    for (input, operation, expected) in [
+      ("Example", WorkspaceOperation.name, [WorkspaceOperation.name]),
+      ("Example", .registered, [.name, .registered]),
+      ("com.example.app", .registered, [.registered]),
+      ("com.example.app", .name, [.registered, .name]),
     ] {
       for found in [false, true] {
-        let started = expectation(description: "lookup \(input) \(lookup) \(found)")
-        let workspace = SuspendedWorkspace(lookup: lookup, found: found, started: started)
+        let started = expectation(description: "workspace \(input) \(operation) \(found)")
+        let workspace = SuspendedWorkspace(operation: operation, found: found, started: started)
         let executor = ActionExecutor(
           dependencies: makeActionExecutorDependencies(workspace: workspace))
         let task = Task { try await executor.execute(.launchApplication(input)) }
@@ -25,19 +23,19 @@ final class ActionExecutorWorkspaceCancellationTests: XCTestCase {
         await workspace.release()
         do {
           _ = try await task.value
-          XCTFail("Cancelled discovery must throw")
+          XCTFail("Cancelled application opening must throw")
         } catch {
           XCTAssertTrue(error is CancellationError)
         }
         let trace = await workspace.trace
-        XCTAssertEqual(trace, expected.map(\.rawValue), "\(input), \(lookup), found=\(found)")
+        XCTAssertEqual(trace, expected.map(\.rawValue), "\(input), \(operation), found=\(found)")
       }
     }
   }
 
-  func testCancelledWindowOverviewDiscoveryDoesNotLaunchOrRunKeyboardFallback() async {
-    let started = expectation(description: "Mission Control lookup")
-    let workspace = SuspendedWorkspace(lookup: .bundle, found: false, started: started)
+  func testCancelledWindowOverviewOpeningDoesNotRunKeyboardFallback() async {
+    let started = expectation(description: "Mission Control opening")
+    let workspace = SuspendedWorkspace(operation: .registered, found: false, started: started)
     let keys = TestKeyEventPoster()
     let executor = ActionExecutor(
       dependencies: makeActionExecutorDependencies(keyEventPoster: keys, workspace: workspace))
@@ -52,7 +50,7 @@ final class ActionExecutorWorkspaceCancellationTests: XCTestCase {
       XCTAssertTrue(error is CancellationError)
     }
     let trace = await workspace.trace
-    XCTAssertEqual(trace, [Lookup.bundle.rawValue])
+    XCTAssertEqual(trace, [WorkspaceOperation.registered.rawValue])
     XCTAssertTrue(keys.postedEvents.isEmpty)
   }
 
@@ -60,7 +58,7 @@ final class ActionExecutorWorkspaceCancellationTests: XCTestCase {
     let runner = try ActionRunner(maximumConcurrentExecutions: 1, timeout: .milliseconds(200))
     let started = expectation(description: "lookup before deadline")
     let acknowledged = expectation(description: "cancelled executor returned")
-    let workspace = SuspendedWorkspace(lookup: .name, found: true, started: started)
+    let workspace = SuspendedWorkspace(operation: .name, found: true, started: started)
     let executor = ActionExecutor(
       dependencies: makeActionExecutorDependencies(workspace: workspace))
     let task = Task {
@@ -80,7 +78,7 @@ final class ActionExecutorWorkspaceCancellationTests: XCTestCase {
     await workspace.release()
     await fulfillment(of: [acknowledged], timeout: 2)
     let trace = await workspace.trace
-    XCTAssertEqual(trace, [Lookup.name.rawValue])
+    XCTAssertEqual(trace, [WorkspaceOperation.name.rawValue])
   }
 
   func testCancellationWhileOpeningDoesNotLogAnOrdinaryLaunchFailure() async {
@@ -98,22 +96,22 @@ final class ActionExecutorWorkspaceCancellationTests: XCTestCase {
     XCTAssertEqual(logs.invocationCount, 0)
   }
 
-  func testCancellationDuringStaleRegistrationDoesNotLookForOtherCopies() async {
-    let alternateLookups = InvocationRecorder()
+  func testCancellationWhileRegisteredOpeningReportsAFailureDoesNotLogOrTryANamedApp() async {
+    let nameLookups = InvocationRecorder()
     let logs = InvocationRecorder()
     let executor = ActionExecutor(
       configuration: .init(log: { _, _ in logs.record() }),
       dependencies: makeActionExecutorDependencies(
-        workspace: CancellingLaunchWorkspace(alternateLookups: alternateLookups)))
+        workspace: CancellingLaunchWorkspace(nameLookups: nameLookups)))
     let task = Task { try await executor.execute(.launchApplication("com.example.app")) }
 
     do {
       _ = try await task.value
-      XCTFail("Cancelled launch must not try another copy")
+      XCTFail("Cancelled registered launch must throw")
     } catch {
       XCTAssertTrue(error is CancellationError)
     }
-    XCTAssertEqual(alternateLookups.invocationCount, 0)
+    XCTAssertEqual(nameLookups.invocationCount, 0)
     XCTAssertEqual(logs.invocationCount, 0)
   }
 
@@ -139,21 +137,21 @@ final class ActionExecutorWorkspaceCancellationTests: XCTestCase {
   }
 }
 
-private enum Lookup: String, Sendable {
-  case name, bundle, bundles
+private enum WorkspaceOperation: String, Sendable {
+  case name, registered
 }
 
-/// Discovery deliberately ignores cancellation until explicitly released.
+/// The configured operation waits for an explicit release before returning.
 private actor SuspendedWorkspace: WorkspaceControlling {
-  let lookup: Lookup
+  let operation: WorkspaceOperation
   let found: Bool
   let started: XCTestExpectation
   private var continuation: CheckedContinuation<Void, Never>?
   private var released = false
   private(set) var trace: [String] = []
 
-  init(lookup: Lookup, found: Bool, started: XCTestExpectation) {
-    self.lookup = lookup
+  init(operation: WorkspaceOperation, found: Bool, started: XCTestExpectation) {
+    self.operation = operation
     self.found = found
     self.started = started
   }
@@ -164,57 +162,60 @@ private actor SuspendedWorkspace: WorkspaceControlling {
     continuation = nil
   }
 
-  private func resolve(_ lookup: Lookup) async -> URL? {
-    trace.append(lookup.rawValue)
-    guard lookup == self.lookup else { return nil }
+  private func wait(for operation: WorkspaceOperation) async -> Bool {
+    trace.append(operation.rawValue)
+    guard operation == self.operation else { return false }
     started.fulfill()
     if !released {
       await withCheckedContinuation { continuation = $0 }
     }
-    return found ? URL(fileURLWithPath: "/fixture/Example.app") : nil
+    return found
   }
 
-  func urlForApplication(named _: String) async -> URL? { await resolve(.name) }
-  func urlForApplication(bundleIdentifier _: String) async -> URL? { await resolve(.bundle) }
-  func urlsForApplications(bundleIdentifier _: String) async -> [URL] {
-    if let url = await resolve(.bundles) { return [url] }
-    return []
+  func urlForApplication(named _: String) async -> URL? {
+    await wait(for: .name) ? URL(fileURLWithPath: "/fixture/Example.app") : nil
   }
+
+  func openRegisteredApplication(bundleIdentifier _: String)
+    async -> ApplicationRequestResult<ApplicationLaunchError>
+  {
+    await wait(for: .registered) ? .requestAccepted : .failed(.installedApplicationNotFound)
+  }
+
   func open(_: URL) async -> Bool {
     trace.append("open")
     return true
   }
   func openApplication(
-    at _: URL, activates _: Bool, expectedBundleIdentifier _: String?,
-    allowsRunningApplicationSubstitution _: Bool
-  ) async throws {
+    at _: URL, allowsRunningApplicationSubstitution _: Bool
+  ) async -> Bool {
     trace.append("launch")
+    return true
   }
 }
 
 private struct CancellingLaunchWorkspace: WorkspaceControlling {
-  var alternateLookups: InvocationRecorder?
+  var nameLookups: InvocationRecorder?
 
   func urlForApplication(named _: String) async -> URL? {
-    URL(fileURLWithPath: "/fixture/Example.app")
+    nameLookups?.record()
+    return URL(fileURLWithPath: "/fixture/Example.app")
   }
-  func urlForApplication(bundleIdentifier _: String) async -> URL? {
-    alternateLookups == nil ? nil : URL(fileURLWithPath: "/fixture/Example.app")
-  }
-  func urlsForApplications(bundleIdentifier _: String) async -> [URL] {
-    alternateLookups?.record()
-    return []
+
+  func openRegisteredApplication(bundleIdentifier _: String)
+    async -> ApplicationRequestResult<ApplicationLaunchError>
+  {
+    withUnsafeCurrentTask { $0?.cancel() }
+    return .failed(.applicationBundleNotFound)
   }
   func open(_: URL) async -> Bool {
     withUnsafeCurrentTask { $0?.cancel() }
     return false
   }
   func openApplication(
-    at _: URL, activates _: Bool, expectedBundleIdentifier: String?,
-    allowsRunningApplicationSubstitution _: Bool
-  ) async throws {
+    at _: URL, allowsRunningApplicationSubstitution _: Bool
+  ) async -> Bool {
     withUnsafeCurrentTask { $0?.cancel() }
-    if expectedBundleIdentifier != nil { throw ApplicationLaunchError.applicationBundleNotFound }
-    throw TestApplicationOpenError()
+    return false
   }
 }

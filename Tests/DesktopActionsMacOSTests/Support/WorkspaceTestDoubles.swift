@@ -2,37 +2,28 @@ import DesktopActionsMacOS
 import DesktopApplications
 import Foundation
 
-struct TestApplicationOpenError: Error {}
-
 actor TestWorkspace: WorkspaceControlling {
   let openURLResult: Bool
-  let applicationURLForBundleIdentifier: URL?
-  let applicationURLsForBundleIdentifier: [URL]
+  let registeredLaunchResult: ApplicationRequestResult<ApplicationLaunchError>
   let applicationURLForName: URL?
-  let openApplicationError: TestApplicationOpenError?
-  let registeredOpenErrors: [URL: ApplicationLaunchError]
+  let openApplicationResult: Bool
   private(set) var lastOpenedURL: URL?
   private(set) var resolvedBundleIdentifiers: [String] = []
   private(set) var resolvedApplicationNames: [String] = []
   private(set) var openedApplicationURL: URL?
-  private(set) var openedApplicationActivates: Bool?
   private var openedApplicationAllowsSubstitution: Bool?
-  private(set) var attemptedApplicationOpenings: [(url: URL, expectedIdentifier: String?)] = []
 
   init(
     openURLResult: Bool = true,
-    applicationURLForBundleIdentifier: URL? = nil,
-    applicationURLsForBundleIdentifier: [URL] = [],
+    registeredLaunchResult: ApplicationRequestResult<ApplicationLaunchError> = .failed(
+      .installedApplicationNotFound),
     applicationURLForName: URL? = nil,
-    openApplicationError: TestApplicationOpenError? = nil,
-    registeredOpenErrors: [URL: ApplicationLaunchError] = [:]
+    openApplicationResult: Bool = true
   ) {
     self.openURLResult = openURLResult
-    self.applicationURLForBundleIdentifier = applicationURLForBundleIdentifier
-    self.applicationURLsForBundleIdentifier = applicationURLsForBundleIdentifier
+    self.registeredLaunchResult = registeredLaunchResult
     self.applicationURLForName = applicationURLForName
-    self.openApplicationError = openApplicationError
-    self.registeredOpenErrors = registeredOpenErrors
+    self.openApplicationResult = openApplicationResult
   }
 
   func open(_ url: URL) async -> Bool {
@@ -40,14 +31,11 @@ actor TestWorkspace: WorkspaceControlling {
     return openURLResult
   }
 
-  func urlForApplication(bundleIdentifier: String) async -> URL? {
+  func openRegisteredApplication(bundleIdentifier: String)
+    async -> ApplicationRequestResult<ApplicationLaunchError>
+  {
     resolvedBundleIdentifiers.append(bundleIdentifier)
-    return applicationURLForBundleIdentifier
-  }
-
-  func urlsForApplications(bundleIdentifier: String) async -> [URL] {
-    resolvedBundleIdentifiers.append(bundleIdentifier)
-    return applicationURLsForBundleIdentifier
+    return registeredLaunchResult
   }
 
   func urlForApplication(named name: String) async -> URL? {
@@ -56,25 +44,16 @@ actor TestWorkspace: WorkspaceControlling {
   }
 
   func openApplication(
-    at url: URL, activates: Bool, expectedBundleIdentifier: String?,
-    allowsRunningApplicationSubstitution: Bool
-  ) async throws {
-    attemptedApplicationOpenings.append((url, expectedBundleIdentifier))
+    at url: URL, allowsRunningApplicationSubstitution: Bool
+  ) async -> Bool {
     openedApplicationURL = url
-    openedApplicationActivates = activates
     openedApplicationAllowsSubstitution = allowsRunningApplicationSubstitution
-    if expectedBundleIdentifier != nil, let error = registeredOpenErrors[url] {
-      throw error
-    }
-    if let openApplicationError {
-      throw openApplicationError
-    }
+    return openApplicationResult
   }
 
   var applicationLaunchSnapshot:
     (
       openedApplicationURL: URL?,
-      openedApplicationActivates: Bool?,
       openedApplicationAllowsSubstitution: Bool?,
       resolvedBundleIdentifiers: [String],
       resolvedApplicationNames: [String]
@@ -82,7 +61,6 @@ actor TestWorkspace: WorkspaceControlling {
   {
     (
       openedApplicationURL,
-      openedApplicationActivates,
       openedApplicationAllowsSubstitution,
       resolvedBundleIdentifiers,
       resolvedApplicationNames

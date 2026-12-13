@@ -36,17 +36,13 @@ final class ActionExecutorLaunchApplicationTests: XCTestCase {
     XCTAssertTrue(snapshot.resolvedApplicationNames.isEmpty)
   }
 
-  func testLaunchApplicationReturnsOpenFailedWhenBundleLaunchThrows() async throws {
-    let tempURL = try makeTemporaryDirectory()
+  func testLaunchApplicationReturnsOpenFailedWhenRegisteredLaunchIsRejected() async throws {
     let logs = LogRecorder()
 
     let executor = ActionExecutor(
       configuration: .init(log: { level, message in logs.record(level, message) }),
       dependencies: makeActionExecutorDependencies(
-        workspace: TestWorkspace(
-          applicationURLForBundleIdentifier: tempURL,
-          openApplicationError: TestApplicationOpenError()
-        )
+        workspace: TestWorkspace(registeredLaunchResult: .failed(.requestRejected))
       )
     )
 
@@ -61,18 +57,14 @@ final class ActionExecutorLaunchApplicationTests: XCTestCase {
     )
   }
 
-  func testLaunchApplicationReturnsOpenFailedWhenPathLaunchThrows() async throws {
+  func testLaunchApplicationReturnsOpenFailedWhenPathLaunchIsRejected() async throws {
     let tempURL = try makeTemporaryApplicationBundleDirectory()
     let logs = LogRecorder()
 
     let executor = ActionExecutor(
       configuration: .init(log: { level, message in logs.record(level, message) }),
       dependencies: makeActionExecutorDependencies(
-        workspace: TestWorkspace(
-          applicationURLForBundleIdentifier: nil,
-          applicationURLsForBundleIdentifier: [],
-          openApplicationError: TestApplicationOpenError()
-        )
+        workspace: TestWorkspace(openApplicationResult: false)
       )
     )
 
@@ -87,8 +79,7 @@ final class ActionExecutorLaunchApplicationTests: XCTestCase {
 
   func testLaunchApplicationUsesExistingPathBeforeBundleIdentifierLookup() async throws {
     let tempURL = try makeTemporaryApplicationBundleDirectory()
-    let workspace = TestWorkspace(
-      applicationURLForBundleIdentifier: URL(fileURLWithPath: "/Applications/Other.app"))
+    let workspace = TestWorkspace(registeredLaunchResult: .requestAccepted)
     let executor = ActionExecutor(
       configuration: .init(),
       dependencies: makeActionExecutorDependencies(workspace: workspace)
@@ -99,7 +90,6 @@ final class ActionExecutorLaunchApplicationTests: XCTestCase {
 
     XCTAssertEqual(outcome.finalResult, .success)
     XCTAssertEqual(snapshot.openedApplicationURL?.standardized.path, tempURL.standardized.path)
-    XCTAssertEqual(snapshot.openedApplicationActivates, true)
     XCTAssertEqual(snapshot.openedApplicationAllowsSubstitution, false)
     XCTAssertEqual(snapshot.resolvedBundleIdentifiers, [])
     XCTAssertEqual(snapshot.resolvedApplicationNames, [])
@@ -108,13 +98,13 @@ final class ActionExecutorLaunchApplicationTests: XCTestCase {
   func testLiveExplicitPathLaunchDoesNotSubstituteAnotherRunningCopy() async throws {
     let bundle = try makeTemporaryApplicationBundleDirectory()
     let opened = InvocationRecorder()
-    let workspace = LiveWorkspace(requestOpening: { url, identifier, configuration in
+    let workspace = LiveWorkspace(requestOpening: { url, configuration in
       XCTAssertEqual(url.standardizedFileURL, bundle.standardizedFileURL)
-      XCTAssertNil(identifier)
       XCTAssertTrue(configuration.activates)
       XCTAssertFalse(configuration.allowsRunningApplicationSubstitution)
       XCTAssertFalse(configuration.createsNewApplicationInstance)
       opened.record()
+      return true
     })
     let executor = ActionExecutor(
       dependencies: makeActionExecutorDependencies(workspace: workspace))
@@ -133,8 +123,7 @@ final class ActionExecutorLaunchApplicationTests: XCTestCase {
     defer {
       try? FileManager.default.removeItem(at: appURL)
     }
-    let workspace = TestWorkspace(
-      applicationURLForBundleIdentifier: URL(fileURLWithPath: "/Applications/Other.app"))
+    let workspace = TestWorkspace(registeredLaunchResult: .requestAccepted)
     let executor = ActionExecutor(
       configuration: .init(),
       dependencies: makeActionExecutorDependencies(workspace: workspace)
@@ -145,7 +134,6 @@ final class ActionExecutorLaunchApplicationTests: XCTestCase {
 
     XCTAssertEqual(outcome.finalResult, .success)
     XCTAssertEqual(snapshot.openedApplicationURL?.standardized.path, appURL.standardized.path)
-    XCTAssertEqual(snapshot.openedApplicationActivates, true)
     XCTAssertEqual(snapshot.openedApplicationAllowsSubstitution, false)
     XCTAssertEqual(snapshot.resolvedBundleIdentifiers, [])
     XCTAssertEqual(snapshot.resolvedApplicationNames, [])
@@ -153,8 +141,7 @@ final class ActionExecutorLaunchApplicationTests: XCTestCase {
 
   func testLaunchApplicationRejectsExistingNonApplicationPath() async throws {
     let tempURL = try makeTemporaryDirectory()
-    let workspace = TestWorkspace(
-      applicationURLForBundleIdentifier: URL(fileURLWithPath: "/Applications/Other.app"))
+    let workspace = TestWorkspace(registeredLaunchResult: .requestAccepted)
     let executor = ActionExecutor(
       configuration: .init(),
       dependencies: makeActionExecutorDependencies(workspace: workspace)
@@ -169,7 +156,6 @@ final class ActionExecutorLaunchApplicationTests: XCTestCase {
     XCTAssertEqual(error.code, .invalidInput)
     XCTAssertTrue(error.diagnosticMessage.contains(".app bundle"))
     XCTAssertNil(snapshot.openedApplicationURL)
-    XCTAssertNil(snapshot.openedApplicationActivates)
     XCTAssertEqual(snapshot.resolvedBundleIdentifiers, [])
     XCTAssertEqual(snapshot.resolvedApplicationNames, [])
   }
@@ -179,7 +165,7 @@ final class ActionExecutorLaunchApplicationTests: XCTestCase {
       .appendingPathComponent(UUID().uuidString)
       .appendingPathExtension("app")
     let workspace = TestWorkspace(
-      applicationURLForBundleIdentifier: URL(fileURLWithPath: "/Applications/Other.app"),
+      registeredLaunchResult: .requestAccepted,
       applicationURLForName: URL(fileURLWithPath: "/Applications/Other.app")
     )
     let executor = ActionExecutor(
@@ -196,7 +182,6 @@ final class ActionExecutorLaunchApplicationTests: XCTestCase {
     XCTAssertEqual(error.code, .notFound)
     XCTAssertTrue(error.diagnosticMessage.contains("Application path does not exist"))
     XCTAssertNil(snapshot.openedApplicationURL)
-    XCTAssertNil(snapshot.openedApplicationActivates)
     XCTAssertEqual(snapshot.resolvedBundleIdentifiers, [])
     XCTAssertEqual(snapshot.resolvedApplicationNames, [])
   }
@@ -204,8 +189,6 @@ final class ActionExecutorLaunchApplicationTests: XCTestCase {
   func testLaunchApplicationResolvesApplicationNameBeforeBundleIdentifierLookup() async throws {
     let tempURL = try makeTemporaryDirectory()
     let workspace = TestWorkspace(
-      applicationURLForBundleIdentifier: nil,
-      applicationURLsForBundleIdentifier: [],
       applicationURLForName: tempURL
     )
     let executor = ActionExecutor(
@@ -218,18 +201,13 @@ final class ActionExecutorLaunchApplicationTests: XCTestCase {
 
     XCTAssertEqual(outcome.finalResult, .success)
     XCTAssertEqual(snapshot.openedApplicationURL?.standardized.path, tempURL.standardized.path)
-    XCTAssertEqual(snapshot.openedApplicationActivates, true)
     XCTAssertEqual(snapshot.openedApplicationAllowsSubstitution, true)
     XCTAssertEqual(snapshot.resolvedBundleIdentifiers, [])
     XCTAssertEqual(snapshot.resolvedApplicationNames, ["Safari"])
   }
 
   func testLaunchApplicationFallsBackToBundleIdentifierWhenNameLookupMisses() async throws {
-    let tempURL = try makeTemporaryDirectory()
-    let workspace = TestWorkspace(
-      applicationURLForBundleIdentifier: tempURL,
-      applicationURLForName: nil
-    )
+    let workspace = TestWorkspace(registeredLaunchResult: .requestAccepted)
     let executor = ActionExecutor(
       configuration: .init(),
       dependencies: makeActionExecutorDependencies(workspace: workspace)
@@ -239,16 +217,14 @@ final class ActionExecutorLaunchApplicationTests: XCTestCase {
     let snapshot = await workspace.applicationLaunchSnapshot
 
     XCTAssertEqual(outcome.finalResult, .success)
-    XCTAssertEqual(snapshot.openedApplicationURL?.standardized.path, tempURL.standardized.path)
-    XCTAssertEqual(snapshot.openedApplicationActivates, true)
+    XCTAssertNil(snapshot.openedApplicationURL)
     XCTAssertEqual(snapshot.resolvedApplicationNames, ["Safari"])
     XCTAssertEqual(snapshot.resolvedBundleIdentifiers, ["Safari"])
   }
 
   func testLaunchApplicationResolvesBundleIdentifierBeforeApplicationName() async throws {
-    let tempURL = try makeTemporaryDirectory()
     let workspace = TestWorkspace(
-      applicationURLForBundleIdentifier: tempURL,
+      registeredLaunchResult: .requestAccepted,
       applicationURLForName: URL(fileURLWithPath: "/Applications/Other.app")
     )
     let executor = ActionExecutor(
@@ -260,90 +236,15 @@ final class ActionExecutorLaunchApplicationTests: XCTestCase {
     let snapshot = await workspace.applicationLaunchSnapshot
 
     XCTAssertEqual(outcome.finalResult, .success)
-    XCTAssertEqual(snapshot.openedApplicationURL?.standardized.path, tempURL.standardized.path)
-    XCTAssertEqual(snapshot.openedApplicationActivates, true)
-    XCTAssertEqual(snapshot.openedApplicationAllowsSubstitution, true)
+    XCTAssertNil(snapshot.openedApplicationURL)
     XCTAssertEqual(snapshot.resolvedBundleIdentifiers, ["com.example.app"])
     XCTAssertEqual(snapshot.resolvedApplicationNames, [])
-  }
-
-  func testLaunchApplicationUsesFirstBundleIdentifierCandidateWhenPrimaryLookupMisses()
-    async throws
-  {
-    let tempURL = try makeTemporaryDirectory()
-    let workspace = TestWorkspace(
-      applicationURLForBundleIdentifier: nil,
-      applicationURLsForBundleIdentifier: [tempURL],
-      applicationURLForName: URL(fileURLWithPath: "/Applications/Other.app")
-    )
-    let executor = ActionExecutor(
-      configuration: .init(),
-      dependencies: makeActionExecutorDependencies(workspace: workspace)
-    )
-
-    let outcome = try await executor.execute(.launchApplication("com.example.app"))
-    let snapshot = await workspace.applicationLaunchSnapshot
-
-    XCTAssertEqual(outcome.finalResult, .success)
-    XCTAssertEqual(snapshot.openedApplicationURL?.standardized.path, tempURL.standardized.path)
-    XCTAssertEqual(snapshot.openedApplicationActivates, true)
-    XCTAssertEqual(snapshot.resolvedBundleIdentifiers, ["com.example.app", "com.example.app"])
-    XCTAssertEqual(snapshot.resolvedApplicationNames, [])
-  }
-
-  func testLaunchApplicationSkipsStaleAndDuplicateRegisteredCopies() async throws {
-    let identifier = "com.example.app"
-    let missing = URL(fileURLWithPath: "/fixture/Missing.app")
-    let invalid = URL(fileURLWithPath: "/fixture/Invalid.app")
-    let available = URL(fileURLWithPath: "/fixture/Available.app")
-    let unneeded = URL(fileURLWithPath: "/fixture/Unneeded.app")
-    let workspace = TestWorkspace(
-      applicationURLForBundleIdentifier: missing,
-      applicationURLsForBundleIdentifier: [missing, invalid, invalid, available, unneeded],
-      registeredOpenErrors: [
-        missing: .applicationBundleNotFound, invalid: .invalidApplicationBundleURL,
-      ]
-    )
-    let executor = ActionExecutor(
-      dependencies: makeActionExecutorDependencies(workspace: workspace))
-
-    let outcome = try await executor.execute(.launchApplication(identifier))
-
-    let attempts = await workspace.attemptedApplicationOpenings
-    XCTAssertEqual(outcome.finalResult, .success)
-    XCTAssertEqual(attempts.map(\.url), [missing, invalid, available])
-    XCTAssertEqual(attempts.map(\.expectedIdentifier), [identifier, identifier, identifier])
-  }
-
-  func testLaunchApplicationDoesNotTryOtherCopiesAfterAnOpeningRequestIsRejected() async throws {
-    let rejected = URL(fileURLWithPath: "/fixture/Rejected.app")
-    let workspace = TestWorkspace(
-      applicationURLForBundleIdentifier: rejected,
-      applicationURLsForBundleIdentifier: [URL(fileURLWithPath: "/fixture/Another.app")],
-      registeredOpenErrors: [rejected: .requestRejected]
-    )
-    let executor = ActionExecutor(
-      dependencies: makeActionExecutorDependencies(workspace: workspace))
-
-    let outcome = try await executor.execute(.launchApplication("com.example.app"))
-
-    guard case .failure(let error) = outcome.finalResult else {
-      return XCTFail("Expected failure")
-    }
-    let snapshot = await workspace.applicationLaunchSnapshot
-    let attempts = await workspace.attemptedApplicationOpenings
-    XCTAssertEqual(error.code, .openFailed)
-    XCTAssertEqual(snapshot.resolvedBundleIdentifiers, ["com.example.app"])
-    XCTAssertEqual(attempts.map(\.url), [rejected])
   }
 
   func testLaunchApplicationDoesNotTryNameWhenAllRegisteredCopiesAreStale() async throws {
-    let missing = URL(fileURLWithPath: "/fixture/Missing.app")
     let workspace = TestWorkspace(
-      applicationURLsForBundleIdentifier: [missing],
-      applicationURLForName: URL(fileURLWithPath: "/fixture/Unrelated.app"),
-      registeredOpenErrors: [missing: .applicationBundleNotFound]
-    )
+      registeredLaunchResult: .failed(.applicationBundleNotFound),
+      applicationURLForName: URL(fileURLWithPath: "/fixture/Unrelated.app"))
     let executor = ActionExecutor(
       dependencies: makeActionExecutorDependencies(workspace: workspace))
 
@@ -357,32 +258,11 @@ final class ActionExecutorLaunchApplicationTests: XCTestCase {
     XCTAssertTrue(snapshot.resolvedApplicationNames.isEmpty)
   }
 
-  func testLiveRegisteredLaunchForwardsTheCandidateAndExpectedIdentity() async throws {
-    let bundle = URL(fileURLWithPath: "/fixture/Registered.app")
-    let expected = "com.example.App"
-    let opened = InvocationRecorder()
-    let workspace = LiveWorkspace(requestOpening: { url, identifier, configuration in
-      XCTAssertEqual(url, bundle)
-      XCTAssertEqual(identifier, expected)
-      XCTAssertTrue(configuration.activates)
-      XCTAssertTrue(configuration.allowsRunningApplicationSubstitution)
-      XCTAssertFalse(configuration.createsNewApplicationInstance)
-      opened.record()
-    })
-
-    try await workspace.openApplication(
-      at: bundle, activates: true, expectedBundleIdentifier: expected,
-      allowsRunningApplicationSubstitution: true)
-    XCTAssertEqual(opened.invocationCount, 1)
-  }
-
   func testLaunchApplicationFallsBackToApplicationNameWhenBundleIdentifierLookupMisses()
     async throws
   {
     let tempURL = try makeTemporaryDirectory()
     let workspace = TestWorkspace(
-      applicationURLForBundleIdentifier: nil,
-      applicationURLsForBundleIdentifier: [],
       applicationURLForName: tempURL
     )
     let executor = ActionExecutor(
@@ -395,20 +275,14 @@ final class ActionExecutorLaunchApplicationTests: XCTestCase {
 
     XCTAssertEqual(outcome.finalResult, .success)
     XCTAssertEqual(snapshot.openedApplicationURL?.standardized.path, tempURL.standardized.path)
-    XCTAssertEqual(snapshot.openedApplicationActivates, true)
-    XCTAssertEqual(snapshot.resolvedBundleIdentifiers, ["Preview.app", "Preview.app"])
+    XCTAssertEqual(snapshot.resolvedBundleIdentifiers, ["Preview.app"])
     XCTAssertEqual(snapshot.resolvedApplicationNames, ["Preview.app"])
   }
 
   func testLaunchApplicationReturnsNotFoundWhenNoCandidateFound() async throws {
     let executor = ActionExecutor(
       configuration: .init(),
-      dependencies: makeActionExecutorDependencies(
-        workspace: TestWorkspace(
-          applicationURLForBundleIdentifier: nil,
-          applicationURLsForBundleIdentifier: []
-        )
-      )
+      dependencies: makeActionExecutorDependencies()
     )
 
     let outcome = try await executor.execute(.launchApplication("com.example.missing"))
@@ -419,7 +293,7 @@ final class ActionExecutorLaunchApplicationTests: XCTestCase {
     XCTAssertTrue(error.diagnosticMessage.contains("Unable to resolve application"))
   }
 
-  func testLaunchApplicationReturnsOpenFailedWhenNameLaunchThrows() async throws {
+  func testLaunchApplicationReturnsOpenFailedWhenNameLaunchIsRejected() async throws {
     let tempURL = try makeTemporaryDirectory()
     let logs = LogRecorder()
 
@@ -428,7 +302,7 @@ final class ActionExecutorLaunchApplicationTests: XCTestCase {
       dependencies: makeActionExecutorDependencies(
         workspace: TestWorkspace(
           applicationURLForName: tempURL,
-          openApplicationError: TestApplicationOpenError()
+          openApplicationResult: false
         )
       )
     )
