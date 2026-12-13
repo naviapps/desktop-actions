@@ -41,7 +41,7 @@ gesture matching and product UI.
 
 Check out the desired DesktopActions revision in a sibling directory. Install the
 [development tools](#development-and-validation) and run
-`mise exec -- make prepare-native` in the SDK checkout. This builds the universal
+`mise run prepare-native` in the SDK checkout. This builds the universal
 DesktopActions framework and prepares DesktopApplications and WindowManagement
 at the revisions in `Cargo.lock`. Earlier revisions with bundled frameworks are
 available at their original Git pins.
@@ -98,7 +98,7 @@ values. Use the exact revision in the selected DesktopActions commit's
 
 ### C
 
-For C on macOS 26 or later, run `mise exec -- make native` and install
+For C on macOS 26 or later, run `mise run sdk-tooling -- xcframework --ensure` and install
 `CDesktopActions.framework` from `Artifacts/CDesktopActions.xcframework/macos-arm64_x86_64`.
 Preserve the framework symlinks and retained notices. Use the Clang from the macOS
 developer tools and include `<CDesktopActions/desktop_actions.h>`. Set
@@ -229,10 +229,17 @@ macOS and Windows and is unsafe to retry because focus can change after a close.
 ## Development and validation
 
 For Rust changes, use the [pinned Rust toolchain](rust-toolchain.toml), run
-`cargo fetch --locked` once, and run `make check-source` for formatting, Clippy
-and workspace tests. This check needs only the Rust development environment.
+`cargo fetch --locked` once, then run the Cargo checks directly. The
+`mise run --skip-tools check-source` task runs the same commands using the
+installed Rust toolchain.
 
-Run `mise exec -- make test` for strict Swift tests with Xcode and Swift 6.3 or
+```sh
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --locked --offline -- -D warnings
+cargo test --workspace --locked --offline
+```
+
+Run `mise run test` for strict Swift tests with Xcode and Swift 6.3 or
 newer on macOS 26 or newer.
 
 The full check also needs the [pinned Rust toolchain](rust-toolchain.toml) and
@@ -244,15 +251,15 @@ mise trust mise.toml
 mise install
 mise exec -- rustup target add aarch64-apple-darwin x86_64-apple-darwin
 mise exec -- cargo fetch --locked
-mise exec -- make check
+mise run check
 ```
 
 `mise install` may download tools. Select Xcode with `DEVELOPER_DIR` when needed.
 For local host development, use `DESKTOP_APPLICATIONS_PACKAGE_PATH` and
 `WINDOW_MANAGEMENT_PACKAGE_PATH` to share the host's prepared SDK checkouts.
 
-`make check` runs the Rust source checks, binding validation, strict Swift tests
-and the standalone Swift consumer. Run `mise exec -- make check-bindings` for
+`mise run check` runs the Rust source checks, binding validation, strict Swift tests
+and the standalone Swift consumer. Run `mise run check-bindings` for
 shared lint and generated C header validation. The first invocation of the
 shared tool can fetch its pinned revision without private credentials. The
 [SDK workflow](.github/workflows/check.yml) runs the Swift tests and consumer on
@@ -270,10 +277,11 @@ packages use the MIT terms from the [upstream license text](https://github.com/m
 
 The independent clients use injected desktop effects.
 
-- `mise exec -- make test-consumer` imports every public Swift product and checks
+- `mise run test-consumer` imports every public Swift product and checks
   codecs, validation, platform planning and consumer-owned permission hooks.
-- `mise exec -- make test-installed-c` runs placement and Accessibility assertions
-  against the copied framework, public header and retained notices.
+- `mise run sdk-tooling -- rust-c-consumers --language c` runs placement and
+  Accessibility assertions against the copied framework, public header and
+  retained notices. Prepare it first with `mise run sdk-tooling -- xcframework --ensure`.
 
 For a focused Rust Git check, fetch the locked workspace dependencies first.
 SDK Tooling verifies the resolved WindowManagement checkout in a separate mirror.
@@ -307,15 +315,13 @@ Rust, C and Swift clients and archives the universal framework with its receipt.
 Run the macOS commands from the distribution plan locally on a clean commit:
 
 ```sh
-mise run sdk-tooling -- distribution check
+mise run check-distribution
 ```
 
-This includes the installed Rust and C consumers and prepares the public
-WindowManagement mirror in a temporary directory. Use
-`mise exec -- make check-distribution` to prepare the frameworks, build
-the Swift products in release mode and test the [distribution drivers](distribution/).
-For a detailed Swift dependency-graph check, run
-`mise exec -- make prepare-native` followed by
+This prepares the frameworks, builds the Swift products in release mode,
+tests the [distribution drivers](distribution/), and runs the installed Rust and
+C consumers with the public WindowManagement mirror in a temporary directory.
+For a detailed Swift dependency-graph check, run `mise run prepare-native` followed by
 `mise run sdk-tooling -- swift-consumer --distribution`.
 
 Independent package consumers live in [`fixtures/consumers/`](https://github.com/naviapps/desktop-actions/tree/main/fixtures/consumers).
@@ -325,16 +331,16 @@ for live desktop checks on an owned worker.
 ### Native artifacts and checks
 
 Install both Darwin Rust targets and fetch locked dependencies before building
-the framework with `mise exec -- make native`. The `[native]`
+the framework with `mise run sdk-tooling -- xcframework --ensure`. The `[native]`
 section of [`sdk-tooling.toml`](sdk-tooling.toml) declares the artifact.
 The build generates the C header and module map in `crates/ffi` and bundles them
-in the framework. `make native-verify` checks the framework against the
-generated declarations and its build receipt. Rust tests cover the input codec,
+in the framework. `mise run sdk-tooling -- xcframework --verify` checks it
+against the generated declarations and its build receipt. Rust tests cover the input codec,
 metadata invariants and platform plans. The C fixture checks typed projections,
 error mapping, ownership and adapter behavior.
 
 ```sh
-mise exec -- make test-c
+mise run sdk-tooling -- check-binding c
 ```
 
 Keep `Resources/ThirdPartyNotices.txt` with the framework and the staged
@@ -342,8 +348,8 @@ Keep `Resources/ThirdPartyNotices.txt` with the framework and the staged
 
 ### Documentation and static checks
 
-Run `mise exec -- make lint` to check source and workflows or
-`mise exec -- make format` to format source files.
+Run `mise run sdk-tooling -- quality check` to check source and workflows or
+`mise run sdk-tooling -- quality format` to format source files.
 
 ## License
 
