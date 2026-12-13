@@ -39,10 +39,16 @@ gesture matching and product UI.
 
 ### Swift
 
-Add the released package to select `DesktopActions`, `DesktopActionsMacOS` or
-`DesktopActionsSwiftUI`. SwiftPM downloads and verifies the XCFrameworks.
-This example selects all three products and uses `Sources/ActionClient/main.swift`
-as its entry point.
+Check out the desired DesktopActions revision in a sibling directory. Install the
+[development tools](#development-and-validation) and run
+`mise exec -- make prepare-native` in the SDK checkout. This builds the universal
+DesktopActions framework and prepares DesktopApplications and WindowManagement
+at the revisions in `Cargo.lock`. Earlier revisions with bundled frameworks are
+available at their original Git pins.
+
+Use a local SwiftPM dependency to select `DesktopActions`, `DesktopActionsMacOS`
+or `DesktopActionsSwiftUI`. This example selects all three products and uses
+`Sources/ActionClient/main.swift` as its entry point.
 
 ```swift
 // swift-tools-version: 6.3
@@ -52,7 +58,7 @@ let package = Package(
   name: "ActionClient",
   platforms: [.macOS(.v26)],
   dependencies: [
-    .package(url: "https://github.com/naviapps/desktop-actions", exact: "0.1.0"),
+    .package(path: "../desktop-actions"),
   ],
   targets: [
     .executableTarget(
@@ -66,9 +72,10 @@ let package = Package(
 )
 ```
 
-Clients that construct window request values can add
-[`window-management`](https://github.com/naviapps/window-management) at
-`0.1.0` and select `WindowManagement`.
+Clients that construct window request values can also depend on
+`../desktop-actions/.deps/window-management` and select `WindowManagement`.
+Hosts with a prepared checkout at the same revision can set
+`WINDOW_MANAGEMENT_PACKAGE_PATH` to share it across the SwiftPM graph.
 Retain the client's `Package.resolved` to record its remote dependencies.
 
 ### Rust
@@ -91,10 +98,8 @@ values. Use the exact revision in the selected DesktopActions commit's
 
 ### C
 
-For C on macOS 26 or later, download `CDesktopActions.xcframework.zip` from the
-[`v0.1.0` release](https://github.com/naviapps/desktop-actions/releases/tag/v0.1.0).
-Verify the ZIP checksum against the release's `xcframeworks.json`, then install
-`CDesktopActions.framework` from the extracted `macos-arm64_x86_64` slice.
+For C on macOS 26 or later, run `mise exec -- make native` and install
+`CDesktopActions.framework` from `Artifacts/CDesktopActions.xcframework/macos-arm64_x86_64`.
 Preserve the framework symlinks and retained notices. Use the Clang from the macOS
 developer tools and include `<CDesktopActions/desktop_actions.h>`. Set
 `framework_dir` to the absolute directory containing the installed framework:
@@ -243,10 +248,8 @@ mise exec -- make check
 ```
 
 `mise install` may download tools. Select Xcode with `DEVELOPER_DIR` when needed.
-The Make targets select prepared frameworks. For direct Swift commands that
-use those frameworks, set `SDK_TOOLING_LOCAL_FRAMEWORKS=1`.
-Hosts can set `DESKTOP_APPLICATIONS_PACKAGE_PATH` and `WINDOW_MANAGEMENT_PACKAGE_PATH`
-to share their SDK checkouts in either framework mode.
+For local host development, use `DESKTOP_APPLICATIONS_PACKAGE_PATH` and
+`WINDOW_MANAGEMENT_PACKAGE_PATH` to share the host's prepared SDK checkouts.
 
 `make check` runs the Rust source checks, binding validation, strict Swift tests
 and the standalone Swift consumer. Run `mise exec -- make check-bindings` for

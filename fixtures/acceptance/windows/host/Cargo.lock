@@ -60,7 +60,7 @@ dependencies = [
 [[package]]
 name = "desktop-applications"
 version = "0.1.0"
-source = "git+https://github.com/naviapps/desktop-applications.git?rev=5a1f06a89038b21fa5518d5ca4616021fb992548#5a1f06a89038b21fa5518d5ca4616021fb992548"
+source = "git+https://github.com/naviapps/desktop-applications.git?rev=abb08e10fb48a99d2dbf781ac9858a96617b8564#abb08e10fb48a99d2dbf781ac9858a96617b8564"
 dependencies = [
  "serde",
 ]
@@ -68,7 +68,7 @@ dependencies = [
 [[package]]
 name = "desktop-applications-windows"
 version = "0.1.0"
-source = "git+https://github.com/naviapps/desktop-applications.git?rev=5a1f06a89038b21fa5518d5ca4616021fb992548#5a1f06a89038b21fa5518d5ca4616021fb992548"
+source = "git+https://github.com/naviapps/desktop-applications.git?rev=abb08e10fb48a99d2dbf781ac9858a96617b8564#abb08e10fb48a99d2dbf781ac9858a96617b8564"
 dependencies = [
  "desktop-applications",
  "serde",
@@ -485,7 +485,7 @@ checksum = "3a3b425286980a367278453f3b6d28cdcb134b574e5a35824a6ff5eebad50bb6"
 [[package]]
 name = "window-management"
 version = "0.1.0"
-source = "git+https://github.com/naviapps/window-management.git?rev=63a6bd79f8309da19180aa9e22b373a00bc1d1c4#63a6bd79f8309da19180aa9e22b373a00bc1d1c4"
+source = "git+https://github.com/naviapps/window-management.git?rev=adf11756cd336bbcef8ceebb1dcbb90e524d1af4#adf11756cd336bbcef8ceebb1dcbb90e524d1af4"
 dependencies = [
  "num-bigint",
  "serde",
@@ -494,7 +494,7 @@ dependencies = [
 [[package]]
 name = "window-management-windows"
 version = "0.1.0"
-source = "git+https://github.com/naviapps/window-management.git?rev=63a6bd79f8309da19180aa9e22b373a00bc1d1c4#63a6bd79f8309da19180aa9e22b373a00bc1d1c4"
+source = "git+https://github.com/naviapps/window-management.git?rev=adf11756cd336bbcef8ceebb1dcbb90e524d1af4#adf11756cd336bbcef8ceebb1dcbb90e524d1af4"
 dependencies = [
  "window-management",
  "windows-sys",
