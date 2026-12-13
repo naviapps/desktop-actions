@@ -45,8 +45,6 @@ let package = Package(
         .product(name: "DesktopApplicationsMacOS", package: "desktop-applications"),
         "DesktopActions",
         .product(name: "Subprocess", package: "swift-subprocess"),
-        .product(name: "WindowManagement", package: "window-management"),
-        .product(name: "WindowManagementMacOS", package: "window-management"),
       ]
     ),
     .target(name: "DesktopActionsSwiftUI", dependencies: ["DesktopActions"]),
@@ -68,7 +66,6 @@ let package = Package(
         "DesktopActionsMacOS",
         .product(name: "DesktopApplications", package: "desktop-applications"),
         .product(name: "WindowManagement", package: "window-management"),
-        .product(name: "WindowManagementMacOS", package: "window-management"),
       ]
     ),
   ]

@@ -6,7 +6,7 @@ Execute DesktopActions actions using live macOS integrations.
 
 `DesktopActionsMacOS` provides the package's default live executor for host apps. It translates
 `DesktopActions` actions into AppKit, Core Graphics, AppleScript, Shortcuts URL, screen capture, and
-WindowManagementMacOS operations.
+the Rust Window Management adapter.
 
 The main entry point is `ActionExecutor`:
 
@@ -110,14 +110,14 @@ output or command arguments are added to logs or diagnostics.
 Screen-capture plans pass `-p` to use the system's configured destination and
 capture settings instead of requiring a caller-supplied file path.
 
-`closeForegroundWindow` calls `AXWindowController.requestClose` on the captured
-Accessibility window and presses only its native close button. Missing close support
+`closeForegroundWindow` presses the captured Accessibility window's native close
+button through the Rust Window Management adapter. Missing close support
 returns a failure without sending a keyboard shortcut or terminating the application.
 The application retains save prompts and may refuse the request. `quitFrontmostApplication`
 uses DesktopApplications for an application-wide graceful termination request instead.
 
 `toggleFocusedWindowFullScreen` reads and changes the captured window's native
-full-screen state through WindowManagementMacOS. An absent focused window is skipped;
+full-screen state through the Rust Window Management adapter. An absent focused window is skipped;
 an unsupported state change fails without posting a keyboard event. Success means
 the native request was accepted; the transition may finish asynchronously.
 
@@ -130,7 +130,7 @@ in the AppKit adapter.
 
 DesktopActionsMacOS owns the default live macOS executor for DesktopActions actions,
 including AppKit, Core Graphics, AppleScript, Shortcuts URL, screen capture, and
-WindowManagementMacOS integration paths.
+the Rust Window Management integration.
 
 Host apps remain responsible for permission onboarding, user-facing prompts,
 shortcut registration, recovery UI, persistence, analytics, telemetry, privacy

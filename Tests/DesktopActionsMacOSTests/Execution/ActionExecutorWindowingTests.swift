@@ -1,6 +1,5 @@
 import DesktopActions
 import WindowManagement
-import WindowManagementMacOS
 import XCTest
 
 @testable import DesktopActionsMacOS
@@ -22,22 +21,21 @@ final class ActionExecutorWindowingTests: XCTestCase {
   }
 
   func testCloseSkipsUnavailableWindowAndDoesNotFallbackWhenCloseIsUnsupported() async throws {
-    for error: FocusedWindowControlError in [
-      .targetWindowUnavailable, .unsupportedAccessibilityOperation("requestClose"),
-    ] {
-      let recorder = TestFocusedWindowController(closeError: error)
+    let results: [ActionResult] = [
+      .skipped(.noFocusedWindow),
+      .failure(.internalError("Focused-window action failed: close is unsupported")),
+    ]
+    for result in results {
+      let recorder = TestFocusedWindowController(result: result)
       let keys = TestKeyEventPoster()
       let executor = ActionExecutor(
         configuration: .init(permissions: .init(ensureAccessibility: { true })),
         dependencies: makeActionExecutorDependencies(
           keyEventPoster: keys, makeFocusedWindowController: { recorder }))
       let report = try await executor.execute(.closeForegroundWindow)
-      if error == .targetWindowUnavailable {
-        XCTAssertEqual(report.finalResult, .skipped(.noFocusedWindow))
-      } else {
-        guard case .failure = report.finalResult else { return XCTFail("Expected failure") }
-      }
+      XCTAssertEqual(report.finalResult, result)
       XCTAssertEqual(report.attempts.count, 1)
+      XCTAssertEqual(recorder.recordedCloseCalls, 1)
       XCTAssertTrue(keys.postedEvents.isEmpty)
     }
   }
@@ -56,7 +54,7 @@ final class ActionExecutorWindowingTests: XCTestCase {
   }
 
   func testMinimizeSkipsUnavailableFocusedWindow() async throws {
-    let recorder = TestFocusedWindowController(minimizeError: .targetWindowUnavailable)
+    let recorder = TestFocusedWindowController(result: .skipped(.noFocusedWindow))
     let executor = ActionExecutor(
       configuration: .init(permissions: .init(ensureAccessibility: { true })),
       dependencies: makeActionExecutorDependencies(makeFocusedWindowController: { recorder }))
@@ -91,18 +89,12 @@ final class ActionExecutorWindowingTests: XCTestCase {
   }
 
   func testToggleFullScreenPreservesNoWindowAndUnsupportedResultsWithoutFallback() async throws {
-    let cases: [(error: FocusedWindowControlError, result: ActionResult)] = [
-      (.targetWindowUnavailable, .skipped(.noFocusedWindow)),
-      (
-        .unsupportedAccessibilityOperation("setFullScreen"),
-        .failure(
-          .internalError(
-            "Focused-window action failed: unsupported Accessibility window operation: setFullScreen"
-          ))
-      ),
+    let results: [ActionResult] = [
+      .skipped(.noFocusedWindow),
+      .failure(.internalError("Focused-window action failed: full screen is unsupported")),
     ]
-    for (error, result) in cases {
-      let recorder = TestFocusedWindowController(toggleFullScreenError: error)
+    for result in results {
+      let recorder = TestFocusedWindowController(result: result)
       let keys = TestKeyEventPoster()
       let executor = ActionExecutor(
         configuration: .init(permissions: .init(ensureAccessibility: { true })),
@@ -117,36 +109,6 @@ final class ActionExecutorWindowingTests: XCTestCase {
       XCTAssertTrue(keys.postedEvents.isEmpty)
       XCTAssertTrue(keys.postedSystemKeys.isEmpty)
     }
-  }
-
-  func testWindowAccessibilityErrorsMapByPublicErrorCases() {
-    XCTAssertEqual(
-      FocusedWindowControlError(
-        WindowAccessibilityError.applicationUnavailable(.focused)
-      ),
-      .targetWindowUnavailable
-    )
-    XCTAssertEqual(
-      FocusedWindowControlError(
-        WindowAccessibilityError.windowUnavailable(.focused)
-      ),
-      .targetWindowUnavailable
-    )
-    XCTAssertEqual(
-      FocusedWindowControlError(
-        WindowAccessibilityError.unsupportedAccessibilityOperation(.raise)
-      ),
-      .unsupportedAccessibilityOperation("raise")
-    )
-    XCTAssertEqual(
-      FocusedWindowControlError(
-        WindowAccessibilityError.accessibilityOperationFailed(
-          operation: .setFrame,
-          failure: .cannotComplete
-        )
-      ),
-      .accessibilityOperationFailed("setFrame: cannotComplete")
-    )
   }
 
   func testWindowingExecutionReturnsPermissionDeniedWhenAccessibilityUnavailable() async throws {
@@ -212,14 +174,9 @@ final class ActionExecutorWindowingTests: XCTestCase {
     XCTAssertEqual(recorder.recordedMove, request)
   }
 
-  func
-    testWindowingExecutionReturnsPermissionDeniedWhenWindowManagementReportsAccessibilityUnavailable()
-    async throws
-  {
+  func testWindowingExecutionPreservesNativePermissionDenial() async throws {
     let logs = LogRecorder()
-    let recorder = TestFocusedWindowController(
-      placeError: FocusedWindowControlError.accessibilityNotTrusted
-    )
+    let recorder = TestFocusedWindowController(result: .failure(.permissionDenied(.accessibility)))
     let executor = ActionExecutor(
       configuration: .init(
         permissions: .init(ensureAccessibility: { true }),
@@ -238,9 +195,7 @@ final class ActionExecutorWindowingTests: XCTestCase {
   }
 
   func testWindowMoveSkipsWhenNoFocusedWindowExists() async throws {
-    let recorder = TestFocusedWindowController(
-      moveError: FocusedWindowControlError.targetWindowUnavailable
-    )
+    let recorder = TestFocusedWindowController(result: .skipped(.noFocusedWindow))
     let executor = ActionExecutor(
       configuration: .init(permissions: .init(ensureAccessibility: { true })),
       dependencies: makeActionExecutorDependencies(makeFocusedWindowController: { recorder })
@@ -256,28 +211,11 @@ final class ActionExecutorWindowingTests: XCTestCase {
     XCTAssertEqual(outcome.finalResult, .skipped(.noFocusedWindow))
   }
 
-  func testWindowPlacementSkipsWhenFocusedApplicationCannotBeResolved() async throws {
-    let recorder = TestFocusedWindowController(
-      placeError: FocusedWindowControlError.targetWindowUnavailable
-    )
-    let executor = ActionExecutor(
-      configuration: .init(permissions: .init(ensureAccessibility: { true })),
-      dependencies: makeActionExecutorDependencies(makeFocusedWindowController: { recorder })
-    )
-
-    let outcome = try await executor.execute(
-      plan: ActionPlan(steps: [
-        ActionStep(method: .windowing(.placeFocusedWindow(.init(placement: .fill))))
-      ]))
-
-    XCTAssertEqual(outcome.finalResult, .skipped(.noFocusedWindow))
-  }
-
-  func testWindowPlacementMapsInvalidAXValueToInternalError() async throws {
+  func testWindowingExecutionPreservesAndLogsNativeFailure() async throws {
     let logs = LogRecorder()
-    let recorder = TestFocusedWindowController(
-      placeError: FocusedWindowControlError.invalidAccessibilityValue("setFrame")
-    )
+    let diagnostic = "The focused window stopped responding"
+    let result = ActionResult.failure(.internalError(diagnostic))
+    let recorder = TestFocusedWindowController(result: result)
     let executor = ActionExecutor(
       configuration: .init(
         permissions: .init(ensureAccessibility: { true }),
@@ -291,96 +229,8 @@ final class ActionExecutorWindowingTests: XCTestCase {
         ActionStep(method: .windowing(.placeFocusedWindow(.init(placement: .fill))))
       ]))
 
-    guard case .failure(let error) = outcome.finalResult else {
-      return XCTFail("Expected failure")
-    }
-    XCTAssertEqual(error.code, .internalError)
-    XCTAssertTrue(error.diagnosticMessage.contains("Focused-window action failed"))
-    XCTAssertTrue(error.diagnosticMessage.contains("invalid Accessibility window value"))
-    XCTAssertTrue(error.diagnosticMessage.contains("setFrame"))
-    XCTAssertTrue(
-      logs.contains(
-        level: .error,
-        message: "Focused-window action failed: invalid Accessibility window value during setFrame"
-      )
-    )
-  }
-
-  func testWindowPlacementIncludesUnsupportedActionInDiagnosticMessage() async throws {
-    let recorder = TestFocusedWindowController(
-      placeError: FocusedWindowControlError.unsupportedAccessibilityOperation("raise")
-    )
-    let executor = ActionExecutor(
-      configuration: .init(permissions: .init(ensureAccessibility: { true })),
-      dependencies: makeActionExecutorDependencies(makeFocusedWindowController: { recorder })
-    )
-
-    let outcome = try await executor.execute(
-      plan: ActionPlan(steps: [
-        ActionStep(method: .windowing(.placeFocusedWindow(.init(placement: .fill))))
-      ]))
-
-    guard case .failure(let error) = outcome.finalResult else {
-      return XCTFail("Expected failure")
-    }
-    XCTAssertEqual(error.code, .internalError)
-    XCTAssertTrue(error.diagnosticMessage.contains("unsupported Accessibility window operation"))
-    XCTAssertTrue(error.diagnosticMessage.contains("raise"))
-  }
-
-  func testWindowPlacementIncludesUnderlyingAccessibilityErrorInDiagnosticMessage() async throws {
-    let recorder = TestFocusedWindowController(
-      placeError: FocusedWindowControlError.accessibilityOperationFailed("cannotComplete")
-    )
-    let executor = ActionExecutor(
-      configuration: .init(permissions: .init(ensureAccessibility: { true })),
-      dependencies: makeActionExecutorDependencies(makeFocusedWindowController: { recorder })
-    )
-
-    let outcome = try await executor.execute(
-      plan: ActionPlan(steps: [
-        ActionStep(method: .windowing(.placeFocusedWindow(.init(placement: .fill))))
-      ]))
-
-    guard case .failure(let error) = outcome.finalResult else {
-      return XCTFail("Expected failure")
-    }
-    XCTAssertEqual(error.code, .internalError)
-    XCTAssertTrue(error.diagnosticMessage.contains("Accessibility window operation failed"))
-    XCTAssertTrue(error.diagnosticMessage.contains("cannotComplete"))
-  }
-
-  func testWindowPlacementMapsUnexpectedErrorsToInternalError() async throws {
-    let logs = LogRecorder()
-    let recorder = TestFocusedWindowController(
-      placeError: .unexpected("unexpected windowing error")
-    )
-    let executor = ActionExecutor(
-      configuration: .init(
-        permissions: .init(ensureAccessibility: { true }),
-        log: { level, message in logs.record(level, message) }
-      ),
-      dependencies: makeActionExecutorDependencies(makeFocusedWindowController: { recorder })
-    )
-
-    let outcome = try await executor.execute(
-      plan: ActionPlan(steps: [
-        ActionStep(method: .windowing(.placeFocusedWindow(.init(placement: .fill))))
-      ]))
-
-    guard case .failure(let error) = outcome.finalResult else {
-      return XCTFail("Expected failure")
-    }
-    XCTAssertEqual(error.code, .internalError)
-    XCTAssertTrue(error.diagnosticMessage.contains("Focused-window action failed"))
-    XCTAssertTrue(error.diagnosticMessage.contains("unexpected error"))
-    XCTAssertTrue(error.diagnosticMessage.contains("unexpected windowing error"))
-    XCTAssertTrue(
-      logs.contains(
-        level: .error,
-        message: "Focused-window action failed: unexpected error: unexpected windowing error"
-      )
-    )
+    XCTAssertEqual(outcome.finalResult, result)
+    XCTAssertTrue(logs.contains(level: .error, message: diagnostic))
   }
 
   func testWindowPlacementMapsMissingScreenToNotFound() async throws {

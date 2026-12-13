@@ -10,46 +10,24 @@ final class TestFocusedWindowController: FocusedWindowControlling, @unchecked Se
   private var minimizeCalls = 0
   private var toggleFullScreenCalls = 0
   private var closeCalls = 0
-  private let closeError: FocusedWindowControlError?
-  private let minimizeError: FocusedWindowControlError?
-  private let toggleFullScreenError: FocusedWindowControlError?
-  private let placeError: FocusedWindowControlError?
-  private let moveError: FocusedWindowControlError?
+  private let result: ActionResult
 
-  init(
-    closeError: FocusedWindowControlError? = nil,
-    placeError: FocusedWindowControlError? = nil,
-    moveError: FocusedWindowControlError? = nil,
-    minimizeError: FocusedWindowControlError? = nil,
-    toggleFullScreenError: FocusedWindowControlError? = nil
-  ) {
-    self.closeError = closeError
-    self.placeError = placeError
-    self.moveError = moveError
-    self.minimizeError = minimizeError
-    self.toggleFullScreenError = toggleFullScreenError
+  init(result: ActionResult = .success) {
+    self.result = result
   }
 
   @MainActor
-  func perform(_ execution: WindowingExecution) throws(FocusedWindowControlError) -> ActionResult {
-    switch execution {
-    case .closeForegroundWindow:
-      if let closeError { throw closeError }
-      lock.withLock { closeCalls += 1 }
-    case .minimizeFocusedWindow:
-      if let minimizeError { throw minimizeError }
-      lock.withLock { minimizeCalls += 1 }
-    case .toggleFocusedWindowFullScreen:
-      lock.withLock { toggleFullScreenCalls += 1 }
-      if let toggleFullScreenError { throw toggleFullScreenError }
-    case .placeFocusedWindow(let request):
-      if let placeError { throw placeError }
-      lock.withLock { placement = request }
-    case .moveFocusedWindow(let request):
-      if let moveError { throw moveError }
-      lock.withLock { move = request }
+  func perform(_ execution: WindowingExecution) -> ActionResult {
+    lock.withLock {
+      switch execution {
+      case .closeForegroundWindow: closeCalls += 1
+      case .minimizeFocusedWindow: minimizeCalls += 1
+      case .toggleFocusedWindowFullScreen: toggleFullScreenCalls += 1
+      case .placeFocusedWindow(let request): placement = request
+      case .moveFocusedWindow(let request): move = request
+      }
     }
-    return .success
+    return result
   }
 
   var recordedCloseCalls: Int { lock.withLock { closeCalls } }
