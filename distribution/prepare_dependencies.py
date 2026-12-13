@@ -11,6 +11,7 @@ from sdk_tooling.workspaces import temporary_workspace
 from distribution.sources import (
     DESKTOP_APPLICATIONS,
     WINDOW_MANAGEMENT,
+    fetch_revision,
     locked_revision,
     snapshot,
     source_url,
@@ -40,7 +41,7 @@ def prepare_dependency(root, name):
         if top != dependency:
             raise ValueError(f"Expected a checkout owned by {name} preparation")
         if verify_snapshot(dependency) != revision:
-            git(dependency, "fetch", "--no-tags", url, revision)
+            fetch_revision(dependency, url, revision)
             git(dependency, "checkout", "--detach", "--no-overwrite-ignore", revision)
     else:
         with temporary_workspace(dependency.parent, prefix=name + "-") as workspace:

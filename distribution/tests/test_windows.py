@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import os
 import struct
 import subprocess
 import tempfile
@@ -30,15 +31,6 @@ class LockedDependencyTests(unittest.TestCase):
         self.git(self.source, "checkout", "-q", "--detach", self.revision)
         self.source_uri = f"git+{sources.source_url(sources.WINDOW_MANAGEMENT)}?rev={self.revision}#{self.revision}"
         self.write_lock(self.root, self.source_uri)
-        self.metadata = {
-            "packages": [
-                {
-                    "name": "window-management",
-                    "manifest_path": str(self.source / "crates/core/Cargo.toml"),
-                    "source": self.source_uri,
-                }
-            ],
-        }
 
     @staticmethod
     def write_lock(root, source):
@@ -107,14 +99,12 @@ class LockedDependencyTests(unittest.TestCase):
     def test_job_build_does_not_use_the_working_copy_or_newer_ref(self):
         environment = self.capture_source()
         self.contract.write_text("uncommitted local edit", encoding="utf-8")
-        with patch.object(
-            windows_sdk.subprocess, "check_output", wraps=subprocess.check_output
-        ) as commands:
-            mirror, revision = windows_sdk.dependency_source(self.root, environment)
-        self.assertFalse(any(command.args[0][0] == "cargo" for command in commands.call_args_list))
-        self.assertEqual((mirror, revision), (self.mirror, self.revision))
+        with patch.object(windows_sdk, "locked_git_checkouts") as cargo_checkouts:
+            revision = windows_sdk.verify_window_management_source(self.root, environment)
+        cargo_checkouts.assert_not_called()
+        self.assertEqual(revision, self.revision)
         checkout = self.root / "detached"
-        sources.snapshot(mirror, revision, checkout)
+        sources.snapshot(self.mirror, revision, checkout)
         self.assertEqual((checkout / "Cargo.toml").read_text(encoding="utf-8"), "first")
         self.assertEqual(self.contract.read_text(encoding="utf-8"), "uncommitted local edit")
         (checkout / "Cargo.toml").write_text("altered", encoding="utf-8")
@@ -123,16 +113,17 @@ class LockedDependencyTests(unittest.TestCase):
 
     def test_job_accepts_a_verified_one_commit_pack(self):
         environment = self.capture_source("pack")
-        mirror, revision = windows_sdk.dependency_source(self.root, environment)
-        self.assertEqual((mirror, revision), (self.mirror, self.revision))
-        self.assertEqual(self.git(mirror, "rev-list", "HEAD"), self.revision)
+        revision = windows_sdk.verify_window_management_source(self.root, environment)
+        self.assertEqual(revision, self.revision)
+        self.assertEqual(self.git(self.mirror, "rev-list", "HEAD"), self.revision)
         checkout = self.root / "detached pack"
-        sources.snapshot(mirror, revision, checkout)
+        sources.snapshot(self.mirror, revision, checkout)
         self.assertEqual((checkout / "Cargo.toml").read_text(encoding="utf-8"), "first")
+        self.assertEqual(self.git(checkout, "rev-list", "HEAD"), self.revision)
 
         self.payload.write_bytes(b"changed")
         with self.assertRaisesRegex(ValueError, "source or mirror differs"):
-            windows_sdk.dependency_source(self.root, environment)
+            windows_sdk.verify_window_management_source(self.root, environment)
 
     def test_pack_record_requires_one_canonical_member(self):
         environment = self.capture_source("pack")
@@ -148,13 +139,13 @@ class LockedDependencyTests(unittest.TestCase):
             with self.subTest(changes=changes):
                 manifest.write_text(json.dumps([entry | changes]), encoding="utf-8")
                 with self.assertRaisesRegex(ValueError, "source differs from the Cargo lock"):
-                    windows_sdk.dependency_source(self.root, environment)
+                    windows_sdk.verify_window_management_source(self.root, environment)
 
     def test_bundle_bytes_must_match_capture(self):
         environment = self.capture_source()
         self.payload.write_bytes(b"changed")
         with self.assertRaisesRegex(ValueError, "source or mirror differs"):
-            windows_sdk.dependency_source(self.root, environment)
+            windows_sdk.verify_window_management_source(self.root, environment)
 
     def test_package_snapshot_accepts_a_bundle_and_checks_the_required_revision(self):
         self.capture_source()
@@ -178,8 +169,8 @@ class LockedDependencyTests(unittest.TestCase):
         self.assertEqual(self.git(self.source, "rev-parse", self.revision), self.revision)
 
         checkout = self.root / "exact historical checkout"
-        sources.snapshot(self.source, self.revision, checkout)
-        self.assertEqual(self.git(checkout, "rev-parse", "HEAD"), self.revision)
+        sources.snapshot(os.path.relpath(self.source), self.revision, checkout)
+        self.assertEqual(self.git(checkout, "rev-list", "HEAD"), self.revision)
         self.assertEqual((checkout / "Cargo.toml").read_text(encoding="utf-8"), "first")
         self.assertEqual(self.git(self.source, "rev-parse", "HEAD"), replacement)
         self.assertEqual(self.contract.read_text(encoding="utf-8"), "replacement")
@@ -188,7 +179,7 @@ class LockedDependencyTests(unittest.TestCase):
         environment = self.capture_source()
         self.git(self.mirror, "update-ref", "HEAD", self.newer_revision)
         with self.assertRaisesRegex(ValueError, "source or mirror differs"):
-            windows_sdk.dependency_source(self.root, environment)
+            windows_sdk.verify_window_management_source(self.root, environment)
 
     def test_lock_cannot_be_replaced_by_workspace_or_mismatched_source(self):
         environment = self.capture_source()
@@ -198,32 +189,24 @@ class LockedDependencyTests(unittest.TestCase):
         ):
             self.write_lock(self.root, bad)
             with self.assertRaisesRegex(ValueError, "one immutable window-management"):
-                windows_sdk.dependency_source(self.root, environment)
+                windows_sdk.verify_window_management_source(self.root, environment)
 
-    def test_local_source_path_must_still_resolve_to_the_locked_commit(self):
+    def test_local_source_is_verified_against_the_cargo_lock(self):
         self.prepare_source()
-        with patch.object(
-            windows_sdk.subprocess, "check_output", return_value=json.dumps(self.metadata).encode()
-        ) as metadata:
-            source, revision = windows_sdk.dependency_source(self.root, {})
-        metadata.assert_called_once_with(
-            [
-                "cargo",
-                "metadata",
-                "--locked",
-                "--offline",
-                "--format-version",
-                "1",
-                "--filter-platform",
-                windows_sdk.TARGET,
-            ],
-            cwd=self.root,
-            env={},
+        with patch.object(windows_sdk, "locked_git_checkouts") as cargo_checkouts:
+            revision = windows_sdk.verify_window_management_source(self.root, {})
+        cargo_checkouts.assert_called_once_with(
+            self.root,
+            {
+                "window-management": {
+                    "git": sources.source_url("window-management"),
+                    "rev": self.revision,
+                }
+            },
+            target=windows_sdk.TARGET,
+            environment={},
         )
-        self.assertEqual(source, self.source)
         self.assertEqual(revision, self.revision)
-        with self.assertRaisesRegex(ValueError, "differs from its immutable revision"):
-            sources.snapshot(source, "1" * 40, self.root / "invalid")
 
 
 class DesktopFixtureTests(unittest.TestCase):
@@ -359,8 +342,7 @@ class DesktopFixtureTests(unittest.TestCase):
                 side_effect=[{}, {}, {}, {}, {}, {"fixture": "changed"}],
             ),
             patch.object(windows_sdk, "verify_fixture_pins"),
-            patch.object(windows_sdk, "dependency_source", return_value=(self.root, dependency)),
-            patch.object(windows_sdk, "git", return_value=dependency.encode()),
+            patch.object(windows_sdk, "verify_window_management_source", return_value=dependency),
             patch.object(windows_sdk, "build_desktop_fixtures", side_effect=build_fixtures),
             patch.object(windows_sdk, "accept_x64", side_effect=shared_accept),
         ):

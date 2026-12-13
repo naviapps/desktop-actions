@@ -4,7 +4,6 @@
 import argparse
 import json
 import os
-import subprocess
 import sys
 import tomllib
 from pathlib import Path
@@ -13,6 +12,7 @@ from tempfile import mkdtemp
 from sdk_tooling import artifacts, windows
 from sdk_tooling import vm_environment as vm
 from sdk_tooling.adapters import git, support_inputs
+from sdk_tooling.cargo import locked_git_checkouts
 from sdk_tooling.distribution import ordinary_file
 from sdk_tooling.manifest import read_section
 from sdk_tooling.windows_delivery import TARGET, accept_x64, locked_fetch_args
@@ -33,28 +33,18 @@ FIXTURES = Path("fixtures/acceptance/windows")
 ACCEPTANCE_RECEIPT = "desktop-actions-windows.json"
 
 
-def dependency_source(root, environment):
-    if (manifest := vm.source_manifest(environment)) is None:
-        metadata = json.loads(
-            subprocess.check_output(
-                [
-                    "cargo",
-                    "metadata",
-                    "--locked",
-                    "--offline",
-                    "--format-version",
-                    "1",
-                    "--filter-platform",
-                    TARGET,
-                ],
-                cwd=root,
-                env=environment,
-            )
-        )
-        package, revision = locked_package(metadata["packages"], WINDOW_MANAGEMENT)
-        return Path(package["manifest_path"]).resolve().parents[2], revision
-
+def verify_window_management_source(root, environment):
     revision = locked_revision(root, WINDOW_MANAGEMENT)
+    url = source_url(WINDOW_MANAGEMENT)
+    if (manifest := vm.source_manifest(environment)) is None:
+        locked_git_checkouts(
+            root,
+            {WINDOW_MANAGEMENT: {"git": url, "rev": revision}},
+            target=TARGET,
+            environment=environment,
+        )
+        return revision
+
     if manifest.is_symlink() or not manifest.is_file():
         raise ValueError("The captured source manifest must be a local file")
     repository = f"naviapps/{WINDOW_MANAGEMENT}"
@@ -75,7 +65,7 @@ def dependency_source(root, environment):
         entry.keys() != {"repository", "revision", "url", "sha256", kind}
         or entry[kind] != filename
         or entry["revision"] != revision
-        or entry["url"] != source_url(WINDOW_MANAGEMENT)
+        or entry["url"] != url
     ):
         raise ValueError("Captured WindowManagement source differs from the Cargo lock")
     payload = manifest.parent / filename
@@ -90,7 +80,7 @@ def dependency_source(root, environment):
         != ["true", revision]
     ):
         raise ValueError("Captured WindowManagement source or mirror differs from its receipt")
-    return mirror, revision
+    return revision
 
 
 def verify_fixture_pins(root):
@@ -180,10 +170,7 @@ def accept(root, environment, *, desktop=False):
             return selected
 
         def validate_dependencies(env):
-            dependency, revision = dependency_source(parent, env)
-            if git(dependency, "rev-parse", "HEAD^{commit}").decode().strip() != revision:
-                raise ValueError("Resolved WindowManagement checkout differs from the Cargo lock")
-            evidence["windowManagementSource"] = revision
+            evidence["windowManagementSource"] = verify_window_management_source(parent, env)
 
         def desktop_fixture(_candidate, run):
             candidate = work / "consumer"

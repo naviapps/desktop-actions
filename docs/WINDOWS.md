@@ -138,7 +138,8 @@ mise run sdk-tooling -- windows -m distribution.verify_windows --desktop
 ```
 
 Keep the generated C header, DLL and import library from the same build. The
-acceptance record binds the exact source, tool inputs and native output hashes.
+acceptance builds a shallow checkout of the selected commit and records the
+exact source, tool inputs and native output hashes.
 Set `VM_RUNNER_ARTIFACTS_DIR` to a private artifact directory to retain local
 results. Each run uses a new `desktop-actions-windows-*` directory. It contains
 SDK Tooling's `sdk-windows/win-x64/` and `desktop-actions-windows.json`, plus

@@ -5,6 +5,7 @@ import tomllib
 from pathlib import Path
 
 from sdk_tooling.adapters import git
+from sdk_tooling.git_context import checkout_status, repository_environment
 
 DESKTOP_APPLICATIONS = "desktop-applications"
 WINDOW_MANAGEMENT = "window-management"
@@ -28,53 +29,44 @@ def locked_revision(root, name):
 
 
 def snapshot(source, revision, destination):
-    """Detach exact Git objects in a private build directory."""
-    local_repository = Path(source).is_dir()
-    if local_repository:
-        require_revision(source, revision)
-    git(
-        None,
-        "clone",
-        "--no-local",
-        "--no-checkout",
-        "--config",
-        "core.autocrlf=false",
-        "--config",
-        "core.longpaths=true",
-        "--",
-        str(source),
-        str(destination),
-    )
+    """Fetch only the pinned checkout for a private build."""
+    if not re.fullmatch(r"[a-f0-9]{40}(?:[a-f0-9]{24})?", revision):
+        raise ValueError("The SDK source requires a full commit SHA")
+    destination.mkdir()
+    object_format = "sha1" if len(revision) == 40 else "sha256"
+    git(destination, "init", "--quiet", "--template=", "--object-format=" + object_format)
+    git(destination, "config", "core.autocrlf", "false")
+    git(destination, "config", "core.longpaths", "true")
     try:
-        require_revision(destination, revision)
-    except ValueError:
-        if not local_repository:
-            raise
-        # A local repository can retain a pinned object without advertising it in a ref.
-        git(destination, "fetch", "--no-tags", "origin", revision)
-        require_revision(destination, revision)
+        fetch_revision(destination, source, revision)
+    except RuntimeError as error:
+        raise ValueError("The SDK source differs from its immutable revision") from error
     git(destination, "checkout", "--detach", revision)
     verify_snapshot(destination, revision)
 
 
-def require_revision(source, revision):
-    try:
-        actual = git(source, "rev-parse", revision + "^{commit}").decode().strip()
-    except RuntimeError as error:
-        raise ValueError("The SDK source differs from its immutable revision") from error
-    if actual != revision:
-        raise ValueError("The SDK source differs from its immutable revision")
+def fetch_revision(destination, source, revision):
+    location = str(source)
+    if "://" not in location:
+        location = str(Path(location).absolute())
+    git(
+        destination,
+        "fetch",
+        "--depth=1",
+        "--no-tags",
+        "--no-recurse-submodules",
+        "--",
+        location,
+        revision,
+    )
 
 
 def verify_snapshot(root, revision=None):
-    status = git(root, "status", "--porcelain=v2", "-z", "--branch", "--no-ahead-behind", "-uall")
-    records = status.rstrip(b"\0").split(b"\0")
-    prefix = b"# branch.oid "
-    head = next((record[len(prefix) :] for record in records if record.startswith(prefix)), b"")
+    head, dirty = checkout_status(root, env=repository_environment(), isolated=True)
     if (
-        not re.fullmatch(rb"[a-f0-9]{40}(?:[a-f0-9]{24})?", head)
-        or (revision is not None and head != revision.encode())
-        or any(not record.startswith(b"# ") for record in records)
+        dirty
+        or not re.fullmatch(r"[a-f0-9]{40}(?:[a-f0-9]{24})?", head or "")
+        or (revision is not None and head != revision)
     ):
         raise ValueError("The SDK checkout differs from its accepted revision")
-    return head.decode("ascii")
+    return head
