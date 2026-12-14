@@ -322,6 +322,17 @@ struct PendingStep {
     is_fallback: bool,
 }
 
+/// A native preparation operation to complete before dispatching a macOS instruction.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum MacosPrerequisite {
+    Accessibility,
+    SyntheticKeyEvents,
+    StartSystemEvents,
+    Automation,
+    ScreenRecording,
+}
+
 /// Ordered plan/result reducer. Hosts own native effects and clocks, never fallback
 /// selection, permission aggregation or Automation-denial notification policy.
 pub struct ActionExecution {
@@ -369,10 +380,37 @@ impl ActionExecution {
     pub fn platform(&self) -> Platform {
         self.platform
     }
-    /// Whether every instruction in the prepared macOS plan posts a synthetic key.
-    /// This includes fallback instructions even when they will not be attempted.
-    pub fn macos_synthetic_key_events_only(&self) -> bool {
-        self.macos_synthetic_key_events_only
+    /// Ordered native preparation for a step from this run. Windows steps return no operations.
+    pub fn macos_prerequisites(&self, step: &Step) -> impl Iterator<Item = MacosPrerequisite> {
+        use MacosPrerequisite::{
+            Accessibility, Automation, ScreenRecording, StartSystemEvents, SyntheticKeyEvents,
+        };
+
+        let control = if self.macos_synthetic_key_events_only {
+            SyntheticKeyEvents
+        } else {
+            Accessibility
+        };
+        let start_system_events = matches!(
+            step.method,
+            Method::AppleScript {
+                launches_system_events: true,
+                ..
+            }
+        );
+        step.method
+            .permission_hints(self.platform)
+            .iter()
+            .flat_map(move |hint| {
+                let (start, check) = match hint.permission {
+                    Permission::Accessibility => (None, control),
+                    Permission::Automation => {
+                        (start_system_events.then_some(StartSystemEvents), Automation)
+                    }
+                    Permission::ScreenRecording => (None, ScreenRecording),
+                };
+                start.into_iter().chain([check])
+            })
     }
     pub fn next_step(&mut self) -> Result<Option<(u64, Step)>, ExecutionError> {
         let ExecutionProgress::Running {

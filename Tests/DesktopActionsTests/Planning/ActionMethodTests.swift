@@ -26,46 +26,47 @@ final class ActionMethodTests: XCTestCase {
       .screenCapture(arguments: ["-x", composed]))
   }
 
-  func testRequiredPermissionsAreDerivedFromExecutionSemantics() {
-    let expectations: [(method: ActionMethod, permissions: [ActionPermission])] = [
-      (.keyEvent(virtualKeyCode: 1), [.accessibility]),
-      (.macosEditingKey(letter: 0x61, shift: false), [.accessibility]),
-      (
-        .appleScript(
-          source: "tell app",
-          launchesSystemEvents: false,
-          usesAccessibility: false
+  func testPrerequisitesAreDerivedFromExecutionSemantics() {
+    let expectations:
+      [(method: ActionMethod, prerequisites: [ActionExecutionContext.Prerequisite])] = [
+        (.keyEvent(virtualKeyCode: 1), [.syntheticKeyEvents]),
+        (.macosEditingKey(letter: 0x61, shift: false), [.syntheticKeyEvents]),
+        (
+          .appleScript(
+            source: "tell app",
+            launchesSystemEvents: false,
+            usesAccessibility: false
+          ),
+          [.automation]
         ),
-        [.automation]
-      ),
-      (
-        .appleScript(
-          source: "tell app",
-          launchesSystemEvents: true,
-          usesAccessibility: true
+        (
+          .appleScript(
+            source: "tell app",
+            launchesSystemEvents: true,
+            usesAccessibility: true
+          ),
+          [.accessibility, .startSystemEvents, .automation]
         ),
-        [.accessibility, .automation]
-      ),
-      (.openURL("https://example.com"), []),
-      (.openFolder("/Applications"), []),
-      (.launchApplication("Safari"), []),
-      (.runShortcut("Morning Routine"), []),
-      (.hideFrontmostApplication, []),
-      (.terminateFrontmostApplication, []),
-      (.windowing(.closeForegroundWindow), [.accessibility]),
-      (.screenCapture(arguments: ["-x"]), [.screenRecording]),
-      (
-        .windowing(.moveFocusedWindow(.init(direction: .next))),
-        [.accessibility]
-      ),
-    ]
+        (.openURL("https://example.com"), []),
+        (.openFolder("/Applications"), []),
+        (.launchApplication("Safari"), []),
+        (.runShortcut("Morning Routine"), []),
+        (.hideFrontmostApplication, []),
+        (.terminateFrontmostApplication, []),
+        (.windowing(.closeForegroundWindow), [.accessibility]),
+        (.screenCapture(arguments: ["-x"]), [.screenRecording]),
+        (
+          .windowing(.moveFocusedWindow(.init(direction: .next))),
+          [.accessibility]
+        ),
+      ]
 
     for expectation in expectations {
       let context = ActionExecutionContext(plan: .init(steps: [.init(method: expectation.method)]))
       XCTAssertEqual(
-        context.next()?.requiredPermissions,
-        expectation.permissions,
-        "Unexpected permissions for \(expectation.method)"
+        context.next()?.prerequisites,
+        expectation.prerequisites,
+        "Unexpected preparation for \(expectation.method)"
       )
     }
   }

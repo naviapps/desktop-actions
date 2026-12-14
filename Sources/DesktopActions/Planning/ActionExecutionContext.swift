@@ -3,11 +3,18 @@ import Foundation
 
 /// The Rust mutex protects reducer state; Swift owns only this native lifetime.
 package final class ActionExecutionContext: @unchecked Sendable {
+  package enum Prerequisite: String, Decodable {
+    case accessibility
+    case syntheticKeyEvents = "synthetic-key-events"
+    case startSystemEvents = "start-system-events"
+    case automation
+    case screenRecording = "screen-recording"
+  }
+
   package struct Next: Decodable {
     package let id: UInt64
     package let step: ActionStep
-    package let requiredPermissions: [ActionPermission]
-    package let macosSyntheticKeyEventsOnly: Bool
+    package let prerequisites: [Prerequisite]
   }
   package struct Report: Decodable {
     // The reducer already validated each attempt and produced the final result.

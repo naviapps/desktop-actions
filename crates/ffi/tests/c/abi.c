@@ -178,15 +178,15 @@ static void action_run_ownership(void) {
     char *claimed_instruction = take_json_text(instruction, NULL);
     assert(strstr(claimed_instruction,
                   "\"kind\":\"macos-editing-key\",\"letter\":99,\"shift\":false"));
-    assert(strstr(claimed_instruction, "\"requiredPermissions\":[\"accessibility\"]"));
-    assert(strstr(claimed_instruction, "\"macosSyntheticKeyEventsOnly\":true"));
+    assert(strstr(claimed_instruction, "\"prerequisites\":[\"synthetic-key-events\"]"));
     free(claimed_instruction);
     char *copy = take_json_text(owner, NULL);
     assert(strstr(copy, "\"status\":\"success\""));
+    assert(strstr(copy, "\"requiredPermissions\":[\"accessibility\"]"));
     free(copy);
 
-    const char *permissions[] = {"\"requiredPermissions\":[\"accessibility\"]",
-                                 "\"requiredPermissions\":[]"};
+    const char *prerequisites[] = {"\"prerequisites\":[\"synthetic-key-events\"]",
+                                   "\"prerequisites\":[]"};
     for (uint32_t target = 0; target < 2; target++) {
         run = desktop_actions_run_create((const uint8_t *)request, strlen(request), target, 0);
         assert(run);
@@ -194,15 +194,13 @@ static void action_run_ownership(void) {
         expect_invalid_input(desktop_actions_run_next(run));
         desktop_actions_run_destroy(run);
         char *current_instruction = take_json_text(instruction, NULL);
-        assert(strstr(current_instruction, permissions[target]));
+        assert(strstr(current_instruction, prerequisites[target]));
         if (target == 0) {
             assert(strstr(current_instruction,
                           "\"kind\":\"macos-editing-key\",\"letter\":99,\"shift\":false"));
-            assert(strstr(current_instruction, "\"macosSyntheticKeyEventsOnly\":true"));
         } else {
             assert(strstr(current_instruction,
                           "\"kind\":\"key-event\",\"keyCode\":67,\"modifiers\":8"));
-            assert(strstr(current_instruction, "\"macosSyntheticKeyEventsOnly\":false"));
         }
         free(current_instruction);
     }
@@ -214,12 +212,13 @@ static void action_run_ownership(void) {
                          "\"diagnosticMessage\":\"Denied\",\"permission\":\"accessibility\"}}";
     char *primary = take_json_text(desktop_actions_run_next(run), NULL);
     assert(strstr(primary, "\"kind\":\"apple-script\""));
-    assert(strstr(primary, "\"macosSyntheticKeyEventsOnly\":false"));
+    assert(strstr(primary,
+                  "\"prerequisites\":[\"accessibility\",\"start-system-events\",\"automation\"]"));
     free(primary);
     assert(desktop_actions_run_record(run, 1, (const uint8_t *)denied, strlen(denied), 0, 0) == 0);
     char *fallback = take_json_text(desktop_actions_run_next(run), NULL);
     assert(strstr(fallback, "\"kind\":\"key-event\""));
-    assert(strstr(fallback, "\"macosSyntheticKeyEventsOnly\":false"));
+    assert(strstr(fallback, "\"prerequisites\":[\"accessibility\"]"));
     free(fallback);
     desktop_actions_run_destroy(run);
 

@@ -21,7 +21,7 @@ pub use plan::{
 };
 pub use result::{
     ActionError, ActionExecution, ActionExecutionReport, ActionResult, Attempt, ErrorCode,
-    ErrorSpec, ExecutionError, SkipReason,
+    ErrorSpec, ExecutionError, MacosPrerequisite, SkipReason,
 };
 pub use sequence::{ActionSequence, SequenceActionResult, SequenceFailureBehavior, SequenceStatus};
 pub use system_key::SystemKey;

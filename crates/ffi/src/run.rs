@@ -1,6 +1,8 @@
 use crate::DesktopActionsJson;
-use desktop_actions::{ActionExecution, ActionRequest, ActionResult, Method, PermissionHint, Step};
-use serde::{Serialize, Serializer};
+use desktop_actions::{
+    ActionExecution, ActionRequest, ActionResult, MacosPrerequisite, Method, Step,
+};
+use serde::Serialize;
 use std::sync::Mutex;
 
 /// Owned plan and result reducer. No native effects or callbacks occur under its lock.
@@ -87,11 +89,10 @@ pub unsafe extern "C" fn desktop_actions_run_create(
         focused_window: None,
     }))))
 }
-/// Claim a step with ordered requiredPermissions and macosSyntheticKeyEventsOnly.
-/// The Boolean classifies the complete macOS plan, including fallbacks.
+/// Claim a step with the ordered native prerequisites to complete before dispatch.
 /// # Safety
 /// Run must be live. The returned owner contains JSON null at completion or an
-/// object with its ID, instruction, and permissions. Claiming a new step before
+/// object with its ID, instruction, and prerequisites. Claiming a new step before
 /// recording the current result fails.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn desktop_actions_run_next(
@@ -100,19 +101,12 @@ pub unsafe extern "C" fn desktop_actions_run_next(
     let Some(run) = (unsafe { run.as_ref() }) else {
         return DesktopActionsJson::invalid();
     };
-    struct Permissions(&'static [PermissionHint]);
-    impl Serialize for Permissions {
-        fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-            serializer.collect_seq(self.0.iter().map(|hint| hint.permission))
-        }
-    }
     #[derive(Serialize)]
     #[serde(rename_all = "camelCase")]
     struct Next<'a> {
         id: u64,
         step: &'a Step,
-        required_permissions: Permissions,
-        macos_synthetic_key_events_only: bool,
+        prerequisites: Vec<MacosPrerequisite>,
     }
     let mut run = run.0.lock().unwrap_or_else(|e| e.into_inner());
     let Ok(step) = run.execution.next_step() else {
@@ -124,12 +118,7 @@ pub unsafe extern "C" fn desktop_actions_run_next(
     let next = Next {
         id,
         step: &step,
-        required_permissions: Permissions(
-            run.execution
-                .pending_permission_hints()
-                .expect("native step claimed"),
-        ),
-        macos_synthetic_key_events_only: run.execution.macos_synthetic_key_events_only(),
+        prerequisites: run.execution.macos_prerequisites(&step).collect(),
     };
     let data = serde_json::to_vec(&next).expect("native step");
     if run.execution.platform() == desktop_actions::Platform::Macos {

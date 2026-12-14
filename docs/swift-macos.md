@@ -82,9 +82,9 @@ let delivery = await runner.run(.copy) { action in
 }
 ```
 
-The Rust run reducer chooses each step and records its result. Native adapters
-perform OS effects. Swift invokes host permission callbacks after copying native
-data. A timed-out worker retains its capacity reservation until its native
+Rust chooses each step and its ordered prerequisites and records the result.
+Swift performs native preparation and invokes host permission callbacks after
+copying the instructions. A timed-out worker retains its capacity reservation until its native
 operation returns.
 
 The Rust adapter posts keyboard and system key events as uninterrupted down/up

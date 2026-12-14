@@ -11,8 +11,7 @@ final class ActionPreflightEditingTests: XCTestCase {
     for run in [ActionExecutionContext(action: .redo), ActionExecutionContext(plan: plan)] {
       let next = try XCTUnwrap(run.next())
       XCTAssertEqual(next.step.method, method)
-      XCTAssertEqual(next.requiredPermissions, [.accessibility])
-      XCTAssertTrue(next.macosSyntheticKeyEventsOnly)
+      XCTAssertEqual(next.prerequisites, [.syntheticKeyEvents])
     }
 
     let shortcutRun = ActionExecutionContext(action: .keyboardShortcut("cmd+shift+z"))

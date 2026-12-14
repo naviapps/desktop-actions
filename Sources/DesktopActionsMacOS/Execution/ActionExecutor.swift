@@ -72,7 +72,7 @@ public actor ActionExecutor {
     while let next = context.next() {
       try checkCancellation()
       let start = clock.now
-      let failure = try await prerequisiteFailure(for: next, beforeStep: beforeStep)
+      let failure = try await prerequisiteFailure(next.prerequisites, beforeStep: beforeStep)
       let result: ActionResult
       if case .macosEditingKey(let letter, let shift) = next.step.method, failure == nil {
         result = try await executeLayoutAwareEditing(
@@ -144,26 +144,33 @@ public actor ActionExecutor {
   }
 
   private func prerequisiteFailure(
-    for instruction: ActionExecutionContext.Next, beforeStep: (@Sendable () async -> Bool)?
+    _ prerequisites: [ActionExecutionContext.Prerequisite],
+    beforeStep: (@Sendable () async -> Bool)?
   ) async throws(CancellationError) -> ActionResult? {
-    for permission in instruction.requiredPermissions {
-      try checkCancellation()
+    for prerequisite in prerequisites {
+      if prerequisite == .screenRecording {
+        try checkCancellation()
+      } else {
+        try await checkBeforeStep(beforeStep)
+      }
       let isReady: Bool
-      switch permission {
-      case .accessibility:
-        try await checkBeforeStep(beforeStep)
+      let permission: ActionPermission
+      switch prerequisite {
+      case .accessibility, .syntheticKeyEvents:
+        permission = .accessibility
         isReady = await configuration.permissions.ensureControl(
-          instruction.macosSyntheticKeyEventsOnly ? .syntheticKeyEvents : .accessibility)
-      case .automation:
-        try await checkBeforeStep(beforeStep)
-        // The host's Automation check can require a running Apple Events target.
-        if case .appleScript(_, true, _) = instruction.step.method {
-          let running = await dependencies.systemEventsLauncher.ensureRunning()
+          prerequisite == .syntheticKeyEvents ? .syntheticKeyEvents : .accessibility)
+      case .startSystemEvents:
+        guard await dependencies.systemEventsLauncher.ensureRunning() else {
           try await checkBeforeStep(beforeStep)
-          guard running else { return internalErrorResult("System Events is not running") }
+          return internalErrorResult("System Events is not running")
         }
+        continue
+      case .automation:
+        permission = .automation
         isReady = await configuration.permissions.ensureAutomation()
       case .screenRecording:
+        permission = .screenRecording
         isReady = dependencies.screenCaptureAccessChecker.hasAccess()
       }
 

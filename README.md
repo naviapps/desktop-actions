@@ -114,12 +114,14 @@ xcrun clang -std=c17 -mmacosx-version-min=26.0 consumer.c \
   -Xlinker -rpath -Xlinker "$framework_dir" -o consumer
 ```
 
-The C ABI is 12. Keep the header and binary from the same SDK revision. A C client
+The C ABI is 13. Keep the header and binary from the same SDK revision. A C client
 needs neither Rust nor the SDK sources. Use `desktop_actions_inspect` with the
 mode in the header for action plans, catalog previews and permission metadata.
 `desktop_actions_action_is_executable` checks availability without building a
-plan or returning JSON. `desktop_actions_run_next` returns ordered permissions and reports
-whether the prepared macOS plan posts only synthetic keys. The macOS focused-window
+plan or returning JSON. `desktop_actions_run_next` returns the claimed step and its
+ordered native prerequisites. On macOS these can be `accessibility`,
+`synthetic-key-events`, `start-system-events`, `automation` and `screen-recording`.
+The macOS focused-window
 dispatch takes the run and the claimed step ID after the host's permission and
 authorization checks. Inspection and execution
 return the same keyboard instructions. A `macos-editing-key` method carries a

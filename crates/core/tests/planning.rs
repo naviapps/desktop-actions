@@ -1,7 +1,7 @@
 use desktop_actions::{
-    ActionExecution, ActionInput, ActionKind, ActionRequest, ActionResult, ErrorCode, Method,
-    ModifierFlags, Permission, PermissionHint, PermissionReason, Plan, Platform, RetryBehavior,
-    Step, catalog,
+    ActionExecution, ActionInput, ActionKind, ActionRequest, ActionResult, ErrorCode,
+    MacosPrerequisite, Method, ModifierFlags, Permission, PermissionHint, PermissionReason, Plan,
+    Platform, RetryBehavior, Step, catalog,
 };
 
 #[test]
@@ -192,8 +192,12 @@ fn explicit_shortcuts_compile_to_target_keys_in_direct_and_supplied_plans() {
             let (_, step) = run.next_step().unwrap().unwrap();
             assert_eq!(step.method, prepared);
             assert_eq!(
-                run.macos_synthetic_key_events_only(),
-                platform == Platform::Macos
+                run.macos_prerequisites(&step).collect::<Vec<_>>(),
+                if platform == Platform::Macos {
+                    vec![MacosPrerequisite::SyntheticKeyEvents]
+                } else {
+                    vec![]
+                }
             );
         }
     }
@@ -212,7 +216,7 @@ fn supplied_macos_editing_key_rejects_a_non_lowercase_letter_before_permissions(
     let (_, step) = run.next_step().unwrap().unwrap();
     assert!(matches!(step.method, Method::InvalidInput { .. }));
     assert_eq!(run.pending_permission_hints(), Some([].as_slice()));
-    assert!(!run.macos_synthetic_key_events_only());
+    assert_eq!(run.macos_prerequisites(&step).count(), 0);
 }
 
 #[test]
@@ -348,6 +352,8 @@ fn unsupported_windows_shortcut_rejects_the_whole_custom_plan() {
 
 #[test]
 fn system_scripts_precede_their_native_key_fallbacks_with_ordered_permissions() {
+    use MacosPrerequisite::{Accessibility, Automation, StartSystemEvents};
+
     for (kind, snippet, key_code, modifiers) in [
         (
             ActionKind::ShowDesktop,
@@ -385,6 +391,17 @@ fn system_scripts_precede_their_native_key_fallbacks_with_ordered_permissions() 
         let [primary, fallback] = plan.steps.as_slice() else {
             panic!("{kind:?} requires a script followed by a key event fallback");
         };
+        let run = ActionExecution::for_action(&action, Platform::Macos);
+        assert_eq!(
+            run.macos_prerequisites(primary).collect::<Vec<_>>(),
+            [Accessibility, StartSystemEvents, Automation],
+            "{kind:?}"
+        );
+        assert_eq!(
+            run.macos_prerequisites(fallback).collect::<Vec<_>>(),
+            [Accessibility],
+            "{kind:?}"
+        );
         assert!(!primary.is_fallback, "{kind:?}");
         assert!(fallback.is_fallback, "{kind:?}");
         assert!(

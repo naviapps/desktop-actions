@@ -11,7 +11,7 @@ use desktop_actions::{
 use std::sync::Mutex;
 
 /// Native ABI version shared by the C header and its consumers.
-pub const DESKTOP_ACTIONS_ABI_VERSION: u32 = 12u32;
+pub const DESKTOP_ACTIONS_ABI_VERSION: u32 = 13u32;
 
 pub const DESKTOP_ACTIONS_INSPECT_ACTION_PLAN: u32 = 0;
 pub const DESKTOP_ACTIONS_INSPECT_KIND_PLAN: u32 = 1;
