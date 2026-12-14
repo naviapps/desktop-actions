@@ -72,6 +72,12 @@ final class ShortcutsCatalogTests: XCTestCase {
     await assertFailure(.invalidOutput, catalog: ShortcutsCatalog(executableURL: fixture))
   }
 
+  func testOnlyLeadingUTF8ByteOrderMarkIsConsumed() async throws {
+    let fixture = try makeTemporaryExecutable("printf '\\357\\273\\277Alpha\\357\\273\\277\\n'")
+    let names = try await ShortcutsCatalog(executableURL: fixture).shortcutNames()
+    XCTAssertEqual(names, ["Alpha\u{FEFF}"])
+  }
+
   func testDeadlineStopsHangingListing() async throws {
     let fixture = try makeTemporaryExecutable("exec /bin/sleep 5")
     let start = ContinuousClock.now

@@ -369,6 +369,35 @@ static void ordered_sequences(void) {
     desktop_actions_sequence_destroy(sequence);
 }
 
+static void subprocess_control(void) {
+    const char *request =
+        "{\"executable\":\"/usr/bin/false\",\"arguments\":[],\"capture\":\"none\","
+        "\"maximumOutputBytes\":0}";
+    desktop_actions_macos_subprocess_cancel(NULL);
+    desktop_actions_macos_subprocess_destroy(NULL);
+    expect_invalid_input(
+        desktop_actions_macos_subprocess_run(NULL, (const uint8_t *)request, strlen(request)));
+    DesktopActionsSubprocess *control = desktop_actions_macos_subprocess_create();
+#ifdef __APPLE__
+    assert(control);
+    const char *relative =
+        "{\"executable\":\"false\",\"arguments\":[],\"capture\":\"none\",\"maximumOutputBytes\":0}";
+    expect_invalid_input(desktop_actions_macos_subprocess_run(
+        control, (const uint8_t *)relative, strlen(relative)));
+    desktop_actions_macos_subprocess_cancel(control);
+    char *copy = take_json_text(
+        desktop_actions_macos_subprocess_run(control, (const uint8_t *)request, strlen(request)),
+        NULL);
+    assert(strcmp(copy, "{\"status\":\"cancelled\"}") == 0);
+    free(copy);
+    expect_invalid_input(
+        desktop_actions_macos_subprocess_run(control, (const uint8_t *)request, strlen(request)));
+    desktop_actions_macos_subprocess_destroy(control);
+#else
+    assert(control == NULL);
+#endif
+}
+
 int main(void) {
     ordered_sequences();
     assert(desktop_actions_abi_version() == DESKTOP_ACTIONS_ABI_VERSION);
@@ -385,6 +414,7 @@ int main(void) {
     action_run_ownership();
     keyboard_dispatch_contract();
     result_codecs();
+    subprocess_control();
     assert(desktop_actions_execution_create(0, 10) == NULL);
     assert(desktop_actions_execution_create(1, 0) == NULL);
     DesktopActionsExecutionPool *pool = desktop_actions_execution_create(1, 10);

@@ -29,6 +29,7 @@ name = "desktop-actions-ffi"
 version = "0.1.0"
 dependencies = [
  "desktop-actions",
+ "libc",
  "objc2",
  "objc2-app-kit",
  "objc2-application-services",

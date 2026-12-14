@@ -1,7 +1,7 @@
+import DesktopActions
 import Foundation
-import Subprocess
 
-/// Owns a cancellable script process; NSAppleScript must not run on detached threads.
+/// Runs AppleScript in an owned subprocess and projects its sanitized failure.
 struct LiveAppleScriptExecutor: AppleScriptExecuting {
   private let executableURL: URL
 
@@ -14,14 +14,12 @@ struct LiveAppleScriptExecutor: AppleScriptExecuting {
   > {
     if Task.isCancelled { throw CancellationError() }
     do {
-      var options = PlatformOptions()
-      options.teardownSequence = [.gracefulShutDown(allowedDurationToNextStep: .milliseconds(100))]
-      let result = try await Subprocess.run(
-        .path(.init(executableURL.path)), arguments: .init(["-l", "AppleScript", "-e", source]),
-        platformOptions: options, output: .discarded, error: .data(limit: 65_536))
+      let result = try await MacOSSubprocess.run(
+        executable: executableURL, arguments: ["-l", "AppleScript", "-e", source],
+        capture: .appleScriptError, maximumOutputBytes: 65_536)
       if Task.isCancelled { throw CancellationError() }
-      guard result.terminationStatus.isSuccess else {
-        return .failure(.init(appleScriptErrorNumber: Self.errorNumber(in: result.standardError)))
+      guard result.succeeded else {
+        return .failure(.init(appleScriptErrorNumber: result.errorNumber))
       }
       return .success(())
     } catch {
@@ -29,13 +27,5 @@ struct LiveAppleScriptExecutor: AppleScriptExecuting {
       // Do not expose raw stderr, script text, arguments or unbounded child output.
       return .failure(.init(message: "AppleScript process could not complete"))
     }
-  }
-
-  private static func errorNumber(in data: Data) -> Int? {
-    guard let text = String(data: data, encoding: .utf8),
-      let range = text.range(of: #"\(-?[0-9]+\)\s*$"#, options: .regularExpression)
-    else { return nil }
-    let suffix = text[range].trimmingCharacters(in: .whitespacesAndNewlines)
-    return Int(suffix.dropFirst().dropLast())
   }
 }

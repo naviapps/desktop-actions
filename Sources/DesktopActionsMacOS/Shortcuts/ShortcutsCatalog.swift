@@ -1,5 +1,5 @@
+import DesktopActions
 import Foundation
-import Subprocess
 
 /// A bounded, cancellable reader for shortcut names from the system Shortcuts CLI.
 ///
@@ -41,48 +41,21 @@ public struct ShortcutsCatalog: Sendable {
     guard FileManager.default.isExecutableFile(atPath: executableURL.path) else {
       throw ShortcutsCatalogError.unavailable
     }
-    let data: Data
+    let result: MacOSSubprocess.Completion
     do {
-      data = try await withThrowingTaskGroup(of: Data.self) { group in
-        group.addTask {
-          var options = PlatformOptions()
-          options.teardownSequence = [
-            .gracefulShutDown(allowedDurationToNextStep: .milliseconds(100))
-          ]
-          let result = try await Subprocess.run(
-            .path(.init(executableURL.path)), arguments: ["list"],
-            platformOptions: options, output: .data(limit: maximumOutputByteCount),
-            error: .discarded)
-          try Task.checkCancellation()
-          guard result.terminationStatus.isSuccess else {
-            throw ShortcutsCatalogError.executionFailed
-          }
-          return result.standardOutput
-        }
-        group.addTask {
-          try await Task.sleep(for: timeout)
-          throw ShortcutsCatalogError.timedOut
-        }
-        defer { group.cancelAll() }
-        guard let result = try await group.next() else {
-          throw ShortcutsCatalogError.executionFailed
-        }
-        return result
+      result = try await MacOSSubprocess.run(
+        executable: executableURL, arguments: ["list"], capture: .stdout,
+        maximumOutputBytes: UInt64(maximumOutputByteCount), timeout: timeout)
+    } catch let failure as MacOSSubprocess.Failure {
+      switch failure {
+      case .timedOut: throw ShortcutsCatalogError.timedOut
+      case .outputLimitExceeded: throw ShortcutsCatalogError.outputLimitExceeded
+      case .executionFailed: throw ShortcutsCatalogError.executionFailed
       }
-    } catch is CancellationError {
-      throw CancellationError()
-    } catch let error as ShortcutsCatalogError {
-      throw error
-    } catch let error as SubprocessError where error.code == .outputLimitExceeded {
-      throw ShortcutsCatalogError.outputLimitExceeded
-    } catch {
-      try Task.checkCancellation()
-      throw ShortcutsCatalogError.executionFailed
     }
     try Task.checkCancellation()
-    guard let output = String(data: data, encoding: .utf8) else {
-      throw ShortcutsCatalogError.invalidOutput
-    }
+    guard result.succeeded else { throw ShortcutsCatalogError.executionFailed }
+    guard let output = result.output else { throw ShortcutsCatalogError.invalidOutput }
     var seen: Set<Data> = []
     let names = output.components(separatedBy: .newlines).filter { name in
       !name.isEmpty && seen.insert(Data(name.utf8)).inserted

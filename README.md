@@ -11,7 +11,7 @@ coverage belongs to its recorded source, platform and test conditions.
 
 - `crates/core`: the authoritative catalog, action codec, input normalization,
   physical shortcut parser, execution plans, permission metadata, result codecs/reduction and bounded execution state.
-- `crates/ffi`: owned C JSON results, execution handles, macOS keyboard layout resolution and native key posting.
+- `crates/ffi`: owned C JSON results, execution handles and macOS key input and subprocess adapters.
 - `Sources`: Swift values, optional SwiftUI inputs and the native macOS adapter.
 - `crates/windows`: the native Windows adapter.
 - `Artifacts`: SwiftPM native frameworks and their build receipt.
@@ -114,7 +114,7 @@ xcrun clang -std=c17 -mmacosx-version-min=26.0 consumer.c \
   -Xlinker -rpath -Xlinker "$framework_dir" -o consumer
 ```
 
-The C ABI is 14. Keep the header and binary from the same SDK revision. A C client
+The C ABI is 15. Keep the header and binary from the same SDK revision. A C client
 needs neither Rust nor the SDK sources. Use `desktop_actions_inspect` with the
 mode in the header for action plans, catalog previews and permission metadata.
 `desktop_actions_action_is_executable` checks availability without building a

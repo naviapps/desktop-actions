@@ -105,10 +105,11 @@ mapping returns an unsupported-action failure and posts nothing. The plan's
 Rust resolves explicit physical shortcuts to `keyEvent` instructions with ANSI
 key codes. The target app decides how to handle the shortcut.
 
-Child-process lifecycle and bounded I/O use Swift Subprocess. AppleScript uses an
-owned `osascript` process with bounded stderr. Rust classifies its sanitized
-failure as Automation denial or a script error and preserves the native number.
-No child output or command arguments are added to logs or diagnostics.
+Rust owns the `osascript`, `screencapture` and `shortcuts list` child processes.
+Swift awaits a blocking worker and forwards task cancellation. Rust bounds the
+one selected output stream and waits for the owned child to exit before returning.
+AppleScript preserves the native number and discards the captured error text.
+Child output and command arguments stay out of logs and diagnostics.
 Screen-capture plans pass `-p` to use the system's configured destination and
 capture settings instead of requiring a caller-supplied file path.
 

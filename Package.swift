@@ -24,10 +24,6 @@ let package = Package(
   ],
   dependencies: [
     dependency("desktop-applications", environment: "DESKTOP_APPLICATIONS_PACKAGE_PATH"),
-    .package(
-      url: "https://github.com/swiftlang/swift-subprocess.git",
-      .upToNextMinor(from: "1.0.2")
-    ),
     dependency("window-management", environment: "WINDOW_MANAGEMENT_PACKAGE_PATH"),
   ],
   targets: [
@@ -44,7 +40,6 @@ let package = Package(
         .product(name: "DesktopApplications", package: "desktop-applications"),
         .product(name: "DesktopApplicationsMacOS", package: "desktop-applications"),
         "DesktopActions",
-        .product(name: "Subprocess", package: "swift-subprocess"),
       ]
     ),
     .target(name: "DesktopActionsSwiftUI", dependencies: ["DesktopActions"]),
