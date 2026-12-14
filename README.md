@@ -1,6 +1,7 @@
 # DesktopActions
 
-Desktop action SDK with Rust, Swift and C interfaces.
+Desktop action SDK with Rust interfaces on Windows and Rust, Swift and C
+interfaces on macOS.
 The macOS adapter uses AppKit and Accessibility. The Rust Windows adapter performs
 native effects through the same plans and result reducer. Catalog presence alone
 does not mean that an operation is available on a particular OS. Native runtime
@@ -95,6 +96,10 @@ Declare `window-management` directly if the client constructs window request
 values. Use the exact revision in the selected DesktopActions commit's
 `Cargo.toml` so both crates use the same Rust types.
 
+For native Windows execution, add `desktop-actions-windows` from the same
+repository and revision. See the [Windows guide](docs/WINDOWS.md) for available
+effects and target-checked execution.
+
 ### C
 
 For C on macOS 26 or later, run `mise run sdk-tooling -- xcframework --ensure` and install
@@ -109,7 +114,7 @@ xcrun clang -std=c17 -mmacosx-version-min=26.0 consumer.c \
   -Xlinker -rpath -Xlinker "$framework_dir" -o consumer
 ```
 
-The C ABI is 11. Keep the header and binary from the same SDK revision. A C client
+The C ABI is 12. Keep the header and binary from the same SDK revision. A C client
 needs neither Rust nor the SDK sources. Use `desktop_actions_inspect` with the
 mode in the header for action plans, catalog previews and permission metadata.
 `desktop_actions_action_is_executable` checks availability without building a
@@ -316,8 +321,8 @@ gh workflow run check-sdk-distribution.yml -R naviapps/sdk-tooling \
   -f sdk=desktop-actions -f "revision=$(git rev-parse HEAD)"
 ```
 
-The Windows job runs Rust tests, verifies the x64 DLL with an independent C
-client and builds the Rust desktop fixture. The macOS job checks the installed
+The Windows job runs the Rust workspace checks and builds the x64 Rust desktop
+fixture. The macOS job checks the installed
 Rust, C and Swift clients and archives the universal framework with its receipt.
 
 Run the macOS commands from the distribution plan locally on a clean commit:
@@ -351,8 +356,7 @@ error mapping, ownership and adapter behavior.
 mise run sdk-tooling -- check-binding c
 ```
 
-Keep `Resources/ThirdPartyNotices.txt` with the framework and the staged
-`ThirdParty/` directory with the Windows DLL.
+Keep `Resources/ThirdPartyNotices.txt` with the framework.
 
 ### Documentation and static checks
 

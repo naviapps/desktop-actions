@@ -317,33 +317,6 @@ static void result_codecs(void) {
     expect_invalid_input(desktop_actions_execution_report_create(NULL, SIZE_MAX));
 }
 
-static void windows_lifetime_without_effects(void) {
-    const char *action = "{\"kind\":\"action.editing.copy\"}";
-    assert(desktop_actions_windows_create_for_target((const uint8_t *)action, strlen(action),
-                                                     NULL) == NULL);
-    desktop_actions_windows_target_destroy(NULL);
-#ifndef _WIN32
-    assert(desktop_actions_windows_target_capture() == NULL);
-#endif
-    DesktopActionsWindowsRun *run =
-        desktop_actions_windows_create((const uint8_t *)action, strlen(action));
-    assert(run);
-    desktop_actions_windows_cancel(run);
-    DesktopActionsJson *owner = desktop_actions_windows_execute(run);
-    DesktopActionsJsonView view = desktop_actions_json_view(owner);
-    const char *cancelled = "{\"status\":\"cancelled\"}";
-    assert(view.code == 0 && view.length == strlen(cancelled));
-    assert(memcmp(view.data, cancelled, view.length) == 0);
-    desktop_actions_json_destroy(owner);
-    owner = desktop_actions_windows_execute(run);
-    assert(desktop_actions_json_view(owner).code == 1);
-    desktop_actions_json_destroy(owner);
-    desktop_actions_windows_destroy(run);
-    desktop_actions_windows_cancel(NULL);
-    desktop_actions_windows_destroy(NULL);
-    assert(desktop_actions_windows_create(NULL, 0) == NULL);
-}
-
 static void ordered_sequences(void) {
     assert(desktop_actions_sequence_create(2, 99) == NULL);
     assert(desktop_actions_sequence_next(NULL) == 0);
@@ -389,7 +362,6 @@ int main(void) {
     semantic_editing_contract();
     action_run_ownership();
     keyboard_dispatch_contract();
-    windows_lifetime_without_effects();
     result_codecs();
     assert(desktop_actions_execution_create(0, 10) == NULL);
     assert(desktop_actions_execution_create(1, 0) == NULL);

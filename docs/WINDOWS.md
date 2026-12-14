@@ -17,14 +17,13 @@ the SDK neither synthesizes a desktop shortcut nor maintains a second window lis
 An accepted COM request does not itself prove that the shell completed the transition.
 Do not use a window's minimized flag as a Shell completion signal, or automatically
 retry a toggle whose visible outcome is unknown: another toggle can reverse an
-accepted operation. Rapid hide/restore requests with animations enabled have been
-observed to leave the window hidden, including in a native SDK-header control.
+accepted operation. Rapid hide/restore requests with animations enabled can
+leave the window hidden.
 The isolated Windows acceptance fixture requests three hide/restore cycles at a
 one-second interaction cadence with the guest's existing animation settings.
 It records accepted requests, observed window state and foreground transitions.
 Restoration can still time out at this cadence. The fixture records the timeout
-before recovering its own window and fails the check. Native controls with both
-transient and persistent STA lifetimes also reproduce the rapid-request limitation.
+before recovering its own window and fails the check.
 
 `showWindowOverview` opens Mission Control on macOS and Task View on Windows.
 `switchToNextVirtualDesktop` and `switchToPreviousVirtualDesktop` switch existing
@@ -114,8 +113,8 @@ embedded controls or backslash repair.
 ## Windows CI and owned acceptance
 
 Public GitHub Actions checks Rust on Windows x64. The maintainer
-[distribution workflow](../README.md#distribution-verification) also runs a C
-client against the exact x64 DLL and builds the Rust desktop fixture. To execute
+[distribution workflow](../README.md#distribution-verification) builds and attests
+the x64 Rust desktop fixture. To execute
 live input and shell effects or test x64 emulation, use an owned graphical worker.
 
 Run the same acceptance on an owned worker from a clean DesktopActions
@@ -124,8 +123,8 @@ and Visual Studio C++ tools for the x64 target. On an ARM64 host, follow the
 [Windows on Arm setup](https://github.com/naviapps/sdk-tooling#windows-on-arm).
 The [SDK Tooling task](../mise.toml) uses the revision in
 [`sdk-tooling.toml`](../sdk-tooling.toml) and requires mise 2026.10.15 or later.
-The command without `--desktop` runs Rust tests and Clippy, validates the C ABI
-and builds the desktop controller and target. Add `--desktop` only when the desktop
+The command without `--desktop` runs locked Rust x64 tests and Clippy and builds
+the desktop controller and target. Add `--desktop` only when the desktop
 belongs to the acceptance fixture. The Rust controller exercises the public SDK
 against a separate x64 Win32 target with a native edit control.
 For desktop validation through a VM, run the fixture as one guest command and
@@ -133,15 +132,14 @@ collect its logs after it exits.
 
 ```powershell
 mise trust mise.toml
-mise install python uv "cargo:cbindgen"
+mise install python uv
 rustup target add x86_64-pc-windows-msvc
-mise run sdk-tooling -- windows -m distribution.verify_windows --desktop
+mise run sdk-tooling -- python -m distribution.verify_windows --desktop
 ```
 
-Keep the generated C header, DLL and import library from the same build. The
-acceptance builds a shallow checkout of the selected commit and records the
-exact source, tool inputs and native output hashes.
+Acceptance builds a shallow checkout of the selected commit and records its
+source, tool inputs and x64 executable hashes.
 Set `VM_RUNNER_ARTIFACTS_DIR` to a private artifact directory to retain local
-results. Each run uses a new `desktop-actions-windows-*` directory. It contains
-SDK Tooling's `sdk-windows/win-x64/` and `desktop-actions-windows.json`, plus
-`desktop/result.json` for an owned desktop run.
+results. Each new `desktop-actions-windows-*` directory contains
+`desktop-actions-windows.json`. An owned desktop run also records its results
+in `desktop/result.json`.

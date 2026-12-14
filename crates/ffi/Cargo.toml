@@ -45,6 +45,3 @@ objc2-core-graphics = { version = "=0.3.2", default-features = false, features =
   "CGRemoteOperation",
 ] }
 window-management-macos.workspace = true
-
-[target.'cfg(windows)'.dependencies]
-desktop-actions-windows = { path = "../windows" }

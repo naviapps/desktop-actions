@@ -293,62 +293,146 @@ class DesktopFixtureTests(unittest.TestCase):
             windows_sdk.accept(self.root, {"GITHUB_ACTIONS": "true"}, desktop=True)
         snapshot.assert_not_called()
 
-    def test_shared_acceptance_exports_each_run_and_rechecks_original_inputs(self):
+    def test_hosted_output_matches_the_distribution_upload_path(self):
+        self.assertEqual(
+            windows_sdk.acceptance_output(
+                self.root, {"RUNNER_TEMP": str(self.root), "VM_RUNNER_ARTIFACTS_DIR": "/elsewhere"}
+            ),
+            self.root / "sdk-acceptance",
+        )
+        with self.assertRaisesRegex(ValueError, "absolute runner temporary directory"):
+            windows_sdk.acceptance_output(self.root, {"RUNNER_TEMP": "relative"})
+
+    def test_rust_acceptance_attests_x64_executables_and_rechecks_original_inputs(self):
         commit = "1" * 40
         dependency = "2" * 40
+        fingerprint = "3" * 64
+        support = {"sdk-tooling.toml": "4" * 64}
         output = self.root / "evidence"
-        environment = {"VM_RUNNER_ARTIFACTS_DIR": str(output)}
+        environment = {
+            "VM_RUNNER_ARTIFACTS_DIR": str(output),
+            "GITHUB_RUN_ID": "42",
+            "GITHUB_RUN_ATTEMPT": "2",
+            "CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUNNER": "unselected-runner",
+        }
         fixtures = ("desktop_acceptance.exe", "test_owned_input_target.exe")
-        published = []
+        fixture_hashes = {
+            filename: hashlib.sha256(filename.encode()).hexdigest() for filename in fixtures
+        }
+        staged = []
+        attempts = []
+        cargo_checks = []
+        desktop_report = b'{"status":"passed"}'
 
-        def checkout(_source, revision, clone):
+        def checkout(source, revision, clone):
+            self.assertEqual(source, self.root)
             self.assertEqual(revision, commit)
             clone.mkdir()
-            (clone / "sdk-tooling.toml").write_text(
-                '[checks.bindings]\nabi_fixture = "fixture.c"\n', encoding="utf-8"
-            )
 
-        def build_fixtures(_root, candidate, _run):
+        def build_fixtures(root, candidate, _run):
+            self.assertEqual(root.name, "actions")
+            self.assertEqual(candidate.parent, root.parent)
+            self.assertFalse(any(candidate.iterdir()))
+            staged.append(candidate)
             for fixture in fixtures:
                 (candidate / fixture).write_bytes(fixture.encode())
             return tuple(candidate / fixture for fixture in fixtures)
 
-        def shared_accept(clone, **settings):
-            self.assertEqual(settings["c_fixture"], "fixture.c")
-            self.assertEqual(settings["c_flags"], ("/MT",))
-            self.assertEqual(settings["environment"], environment)
-            selected = settings["configure_environment"](dict(environment, PATH="msvc"))
-            attempt = Path(selected.pop("VM_RUNNER_ARTIFACTS_DIR"))
-            self.assertEqual(attempt.parent, output)
-            self.assertFalse(any(attempt.iterdir()))
-            self.assertEqual(selected, {"CARGO_INCREMENTAL": "0", "PATH": "msvc"})
-            settings["validate_dependencies"](selected)
-            extra = settings["sdk_fixture"](clone, None)
-            self.assertEqual(extra["windowManagementSource"], dependency)
-            self.assertEqual(set(extra["desktopExecutables"]), set(fixtures))
-            self.assertEqual(settings["receipt_name"], "desktop-actions-windows.json")
-            published.append(attempt)
-            return "arm64"
+        def output_directory(*, dir, prefix):
+            self.assertEqual(dir, output)
+            self.assertEqual(prefix, "desktop-actions-windows-")
+            attempt = dir / f"{prefix}{len(attempts)}"
+            attempt.mkdir()
+            attempts.append(attempt)
+            return str(attempt)
+
+        def run(command, *, cwd, env, check, **_):
+            self.assertTrue(check)
+            self.assertEqual(env["PATH"], "msvc")
+            self.assertEqual(env["CARGO_INCREMENTAL"], "0")
+            self.assertEqual(env["RUSTUP_AUTO_INSTALL"], "0")
+            self.assertNotIn("CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUNNER", env)
+            program, operation, *arguments = command
+            if program == "cargo":
+                self.assertEqual(cwd.name, "actions")
+                self.assertIn("--locked", arguments)
+                self.assertEqual(arguments[arguments.index("--target") + 1], windows_sdk.TARGET)
+                if operation in ("clippy", "test"):
+                    self.assertIn("--workspace", arguments)
+                    self.assertIn("--offline", arguments)
+                if operation == "clippy":
+                    self.assertIn("--all-targets", arguments)
+                cargo_checks.append(operation)
+            else:
+                self.assertEqual(Path(program), staged[-1] / fixtures[0])
+                self.assertEqual(cwd, staged[-1])
+                self.assertEqual(Path(operation), attempts[-1] / "desktop")
+                Path(operation).mkdir()
+                (Path(operation) / "result.json").write_bytes(desktop_report)
 
         with (
+            patch.object(
+                windows_sdk, "acceptance_source", return_value=(commit, fingerprint)
+            ) as identity,
             patch.object(windows_sdk, "snapshot", side_effect=checkout),
             patch.object(windows_sdk, "verify_snapshot", return_value=commit),
             patch.object(
                 windows_sdk,
                 "support_inputs",
-                side_effect=[{}, {}, {}, {}, {}, {"fixture": "changed"}],
+                side_effect=[support, support, support, support, support, {"input": "changed"}],
             ),
             patch.object(windows_sdk, "verify_fixture_pins"),
-            patch.object(windows_sdk, "verify_window_management_source", return_value=dependency),
+            patch.object(
+                windows_sdk, "verify_window_management_source", return_value=dependency
+            ) as verify_dependency,
+            patch.object(windows_sdk.windows, "host_architecture", return_value="arm64"),
+            patch.object(windows_sdk.platform, "platform", return_value="Windows-fixture"),
+            patch.object(
+                windows_sdk.windows,
+                "native_msvc_environment",
+                side_effect=lambda *_args, **_kwargs: (dict(environment, PATH="msvc"), None),
+            ) as msvc,
+            patch.object(subprocess, "run", side_effect=run),
             patch.object(windows_sdk, "build_desktop_fixtures", side_effect=build_fixtures),
-            patch.object(windows_sdk, "accept_x64", side_effect=shared_accept),
+            patch.object(windows_sdk, "mkdtemp", side_effect=output_directory),
         ):
             windows_sdk.accept(self.root, environment)
-            windows_sdk.accept(self.root, environment)
+            windows_sdk.accept(self.root, environment, desktop=True)
             with self.assertRaisesRegex(ValueError, "sources or tools changed"):
                 windows_sdk.accept(self.root, environment)
-        self.assertEqual(len(published), 2)
-        self.assertNotEqual(*published)
+
+        identity.assert_any_call(
+            self.root, match_actions=True, environment=environment, require_fingerprint=False
+        )
+        msvc.assert_any_call("arm64", environment, target_architecture="x64")
+        self.assertEqual(verify_dependency.call_count, 3)
+        self.assertEqual(cargo_checks, ["fetch", "clippy", "test"] * 3)
+        self.assertEqual(len(attempts), 3)
+        self.assertTrue(all(not candidate.exists() for candidate in staged))
+        receipt_paths = [attempt / windows_sdk.ACCEPTANCE_RECEIPT for attempt in attempts]
+        self.assertFalse(receipt_paths[2].exists())
+        for receipt_path in receipt_paths[:2]:
+            receipt = json.loads(receipt_path.read_bytes())
+            self.assertEqual(receipt["source"], commit)
+            self.assertEqual(receipt["workspaceFingerprint"], fingerprint)
+            self.assertEqual(receipt["windowManagementSource"], dependency)
+            self.assertEqual(receipt["target"], windows_sdk.TARGET)
+            self.assertEqual(receipt["runtime"], "win-x64")
+            self.assertEqual(receipt["hostArchitecture"], "arm64")
+            self.assertEqual(receipt["supportInputs"], support)
+            self.assertEqual(receipt["run"], "42")
+            self.assertEqual(receipt["attempt"], "2")
+            self.assertEqual(receipt["os"], "Windows-fixture")
+            self.assertEqual(receipt["desktopExecutables"], fixture_hashes)
+            self.assertFalse(any(receipt_path.parent.glob("*.exe")))
+            self.assertFalse((receipt_path.parent / "sdk-windows").exists())
+            self.assertNotIn("dllSha256", receipt)
+            self.assertNotIn("exports", receipt)
+        self.assertNotIn("desktopReportSha256", json.loads(receipt_paths[0].read_bytes()))
+        self.assertEqual(
+            json.loads(receipt_paths[1].read_bytes())["desktopReportSha256"],
+            hashlib.sha256(desktop_report).hexdigest(),
+        )
 
 
 if __name__ == "__main__":

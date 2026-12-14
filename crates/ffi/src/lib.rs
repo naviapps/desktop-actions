@@ -4,7 +4,6 @@ mod macos_keys;
 mod result;
 mod run;
 mod sequence;
-mod windows;
 use desktop_actions::{
     ActionInput, ActionKind, ActionRequest, CodecError, CodecErrorCode, ExecutionPool,
     InputDescriptor, InputParameter, Plan, Platform, Step, Terminal, catalog,
@@ -12,7 +11,7 @@ use desktop_actions::{
 use std::sync::Mutex;
 
 /// Native ABI version shared by the C header and its consumers.
-pub const DESKTOP_ACTIONS_ABI_VERSION: u32 = 11u32;
+pub const DESKTOP_ACTIONS_ABI_VERSION: u32 = 12u32;
 
 pub const DESKTOP_ACTIONS_INSPECT_ACTION_PLAN: u32 = 0;
 pub const DESKTOP_ACTIONS_INSPECT_KIND_PLAN: u32 = 1;
