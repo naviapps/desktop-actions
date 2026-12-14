@@ -17,7 +17,7 @@ enum RustActionPlanning {
   static func plan(for action: ActionRequest, on platform: ActionPlatform) -> ActionPlan {
     do {
       let report = try RustActionJSON.inspect(
-        Report.self, encode(action), for: platform,
+        Report.self, JSONEncoder().encode(action.validationInput), for: platform,
         mode: UInt32(DESKTOP_ACTIONS_INSPECT_ACTION_PLAN))
       return makePlan(report, on: platform)
     } catch let error as ActionCodecError {
@@ -64,8 +64,5 @@ enum RustActionPlanning {
     } catch {
       preconditionFailure("Native plan metadata facade mismatch: \(error)")
     }
-  }
-  private static func encode(_ action: ActionRequest) throws -> Data {
-    try JSONEncoder().encode(ActionRequest.Projection(kind: action.kind, input: action.input))
   }
 }

@@ -12,10 +12,16 @@ final class ActionCodingTests: XCTestCase {
   }
 
   func testEncodesInputForStringInputActions() throws {
-    let data = try JSONEncoder().encode(ActionRequest.openURL("  https://example.com  "))
+    let action = ActionRequest.openURL("  https://example.com  ")
+    let data = try JSONEncoder().encode(action)
     let object = try JSONSerialization.jsonObject(with: data) as? [String: Any]
     XCTAssertEqual(object?["kind"] as? String, "action.workspace.open-url")
     XCTAssertEqual(object?["input"] as? String, "https://example.com")
+    let sorted = JSONEncoder()
+    sorted.outputFormatting = .sortedKeys
+    XCTAssertEqual(
+      try ActionCodec.encode(action, encoder: sorted),
+      try ActionCodec.encode(.openURL("https://example.com"), encoder: sorted))
   }
 
   func testEncodesInputForWindowPlacementActions() throws {
@@ -52,7 +58,14 @@ final class ActionCodingTests: XCTestCase {
   }
 
   func testEncodeRejectsBlankStringInput() {
-    XCTAssertThrowsError(try JSONEncoder().encode(ActionRequest.openURL("  ")))
+    XCTAssertThrowsError(try JSONEncoder().encode(ActionRequest.openURL("  "))) { error in
+      guard case .invalidValue(_, let context)? = error as? EncodingError else {
+        return XCTFail("Expected an encoding failure, got \(error)")
+      }
+      XCTAssertEqual(
+        context.underlyingError as? ActionCodecError,
+        .invalidData("String input must not be empty."))
+    }
   }
 
   func testValidationInputRetainsUnnormalizedStringsInABatch() throws {

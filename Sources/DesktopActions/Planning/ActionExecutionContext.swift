@@ -24,10 +24,7 @@ package final class ActionExecutionContext: @unchecked Sendable {
   private let owner: OpaquePointer
   package convenience init(action: ActionRequest) {
     do {
-      try self.init(
-        data: JSONEncoder().encode(
-          ActionRequest.Projection(kind: action.kind, input: action.input)),
-        kind: 0)
+      try self.init(data: JSONEncoder().encode(action.validationInput), kind: 0)
     } catch { preconditionFailure("Native action run input mismatch: \(error)") }
   }
   package convenience init(plan: ActionPlan) {

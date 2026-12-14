@@ -65,7 +65,7 @@ extension ActionRequest {
 
   /// Encodes the Rust-normalized action through the caller's Codable container.
   public func encode(to encoder: Encoder) throws {
-    let raw = try JSONEncoder().encode(Projection(kind: kind, input: input))
+    let raw = try JSONEncoder().encode(validationInput)
     try ActionWireValue.writeNormalizedJSON(raw, value: self, to: encoder) { data in
       try RustActionJSON.normalize(data)
     }

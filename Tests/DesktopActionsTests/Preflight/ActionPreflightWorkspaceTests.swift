@@ -10,8 +10,12 @@ final class ActionPreflightWorkspaceTests: XCTestCase {
   }
 
   func testBlankWorkspaceConvenienceRequestsAreNotExecutable() {
-    XCTAssertFalse(ActionPreflight.isExecutable(.launchApplication("  ")))
-    XCTAssertFalse(ActionPreflight.isExecutable(.runShortcut("")))
+    for action in [ActionRequest.launchApplication("  "), .runShortcut("")] {
+      XCTAssertFalse(ActionPreflight.isExecutable(action))
+      XCTAssertEqual(
+        action.plan(for: .macOS).steps.map(\.method),
+        [.invalidInput("String input must not be empty.")])
+    }
   }
 
   func testWorkspacePlanProjectsNormalizedFolder() {

@@ -45,7 +45,7 @@ final class ActionExecutorOpenURLTests: XCTestCase {
       return XCTFail("Expected failure, got: \(outcome.finalResult)")
     }
     XCTAssertEqual(error.code, .invalidInput)
-    XCTAssertFalse(error.diagnosticMessage.isEmpty)
+    XCTAssertEqual(error.diagnosticMessage, "String input must not be empty.")
     XCTAssertNil(lastOpenedURL)
   }
 
