@@ -136,7 +136,7 @@ let action = ActionRequest.openURL("https://example.com")
 let supportedOnMacOS = action.kind.supportedPlatforms.contains(.macOS)
 let windowsPlan = action.plan(for: .windows)
 let isExecutable = windowsPlan.isExecutable
-let permissionHints = ActionPreflight.permissionHints(for: action)
+let permissionHints = windowsPlan.permissionHints
 let saved = try ActionCodec.encode(action)
 let restored = try ActionCodec.decode(saved)
 ```

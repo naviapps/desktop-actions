@@ -55,7 +55,7 @@ let exampleInput = inputDescriptor.exampleInput
 let requiresInput = inputDescriptor.requiresInput
 let capabilities = kind.capabilities
 let supportedOnWindows = kind.supportedPlatforms.contains(.windows)
-let permissionHints = ActionPreflight.permissionHints(forKind: kind)
+let permissionHints = ActionPreflight.inspectKind(kind).permissionHints
 ```
 
 When hosts create custom input metadata, `ActionInputParameter` returns `nil`

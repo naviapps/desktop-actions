@@ -39,9 +39,9 @@ struct DesktopActionsConsumer {
     try require(
       validationRequests?.map { $0["input"] } == ["https://example.com", " "],
       "Batch validation input did not preserve raw string values")
-    try require(ActionPreflight.isExecutable(action), "The URL request has no executable plan")
-    let permissions = ActionPreflight.permissions(for: action)
-    try require(permissions.primary.isEmpty, "URL preflight invented a privacy requirement")
+    let macOSPlan = action.plan(for: .macOS)
+    try require(macOSPlan.isExecutable, "The URL request has no executable plan")
+    try require(macOSPlan.permissionRequirements.isEmpty, "URL plan invented a privacy requirement")
     let placementPreview = ActionPreflight.inspectKind(.windowPlacement)
     try require(
       placementPreview.permissionHints.first?.reason == .accessibilityWindowing,

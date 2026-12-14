@@ -21,8 +21,7 @@ final class DesktopActionsPublicAPITests: XCTestCase {
       isDestructive: false,
       retryBehavior: .contextDependent
     )
-    let permissionSet: ActionPermissionSet = ActionPreflight.permissions(forKind: kind)
-    let permissionHints: [ActionPermissionHint] = ActionPreflight.permissionHints(forKind: kind)
+    let preview = ActionPreflight.inspectKind(kind)
 
     XCTAssertEqual(identifier, "action.workspace.open-url")
     XCTAssertEqual(ActionKind(identifier: identifier), kind)
@@ -39,8 +38,8 @@ final class DesktopActionsPublicAPITests: XCTestCase {
     XCTAssertTrue(explicitCapabilities.requiresFrontmostApplication)
     XCTAssertTrue(explicitCapabilities.requiresFocusedWindow)
     XCTAssertEqual(explicitCapabilities.retryBehavior, .contextDependent)
-    XCTAssertTrue(permissionSet.isEmpty)
-    XCTAssertTrue(permissionHints.isEmpty)
+    XCTAssertTrue(preview.permissionRequirements.isEmpty)
+    XCTAssertTrue(preview.permissionHints.isEmpty)
   }
 
   func testActionCreationGuideExampleUsesPublicAPI() throws {

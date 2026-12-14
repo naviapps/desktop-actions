@@ -3,12 +3,13 @@ import XCTest
 
 final class ActionPreflightPermissionHintTests: XCTestCase {
   func testKindPermissionsIncludeFallbackAndHintsFollowPlanOrder() {
+    let preview = ActionPreflight.inspectKind(.showDesktop)
     XCTAssertEqual(
-      ActionPreflight.permissions(forKind: .showDesktop),
+      preview.permissionRequirements,
       .init(primary: [.accessibility, .automation], fallback: [.accessibility])
     )
     XCTAssertEqual(
-      ActionPreflight.permissionHints(forKind: .showDesktop),
+      preview.permissionHints,
       [
         .init(permission: .accessibility, reason: .accessibility),
         .init(permission: .automation, reason: .automationAppleEvents),
@@ -18,21 +19,23 @@ final class ActionPreflightPermissionHintTests: XCTestCase {
 
   func testPermissionHintsUseActionSpecificReasons() {
     XCTAssertEqual(
-      ActionPreflight.permissionHints(for: .copy),
+      ActionRequest.copy.plan(for: .macOS).permissionHints,
       [.init(permission: .accessibility, reason: .accessibilityKeyEvent)]
     )
     XCTAssertEqual(
-      ActionPreflight.permissionHints(forKind: .windowMove),
+      ActionPreflight.inspectKind(.windowMove).permissionHints,
       [.init(permission: .accessibility, reason: .accessibilityWindowing)]
     )
     XCTAssertEqual(
-      ActionPreflight.permissionHints(forKind: .toggleAppearance),
+      ActionPreflight.inspectKind(.toggleAppearance).permissionHints,
       [.init(permission: .automation, reason: .automationAppleEvents)]
     )
     XCTAssertEqual(
-      ActionPreflight.permissionHints(forKind: .captureScreenFull),
+      ActionPreflight.inspectKind(.captureScreenFull).permissionHints,
       [.init(permission: .screenRecording, reason: .screenRecordingCapture)]
     )
-    XCTAssertTrue(ActionPreflight.permissionHints(for: .launchApplication("")).isEmpty)
+    let invalid = ActionRequest.launchApplication("").plan(for: .macOS)
+    XCTAssertFalse(invalid.isExecutable)
+    XCTAssertTrue(invalid.permissionHints.isEmpty)
   }
 }

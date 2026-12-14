@@ -38,14 +38,6 @@ public enum ActionPreflight {
     .init(platform: platform, metadata: RustActionPlanning.metadata(forKind: kind, on: platform))
   }
 
-  /// Returns the aggregate permission requirements for an action.
-  ///
-  /// - Parameter action: The executable action to inspect.
-  /// - Returns: The permissions required by the action's primary and fallback paths.
-  public static func permissions(for action: ActionRequest) -> ActionPermissionSet {
-    RustActionPlanning.metadata(for: action, on: .macOS).permissions
-  }
-
   /// Returns the input-independent permission requirements for an action kind.
   ///
   /// - Parameter kind: The action kind to inspect before host input is available.

@@ -37,17 +37,6 @@ enum RustActionPlanning {
       preconditionFailure("Native action planning facade mismatch: \(error)")
     }
   }
-  static func metadata(for action: ActionRequest, on platform: ActionPlatform) -> RustPlanMetadata {
-    do {
-      return try RustActionJSON.inspect(
-        RustPlanMetadata.self, encode(action), for: platform,
-        mode: UInt32(DESKTOP_ACTIONS_INSPECT_ACTION_METADATA))
-    } catch is ActionCodecError {
-      return .init(isExecutable: false, permissions: .init(primary: [], fallback: []), hints: [])
-    } catch {
-      preconditionFailure("Native action planning facade mismatch: \(error)")
-    }
-  }
   static func metadata(forKind kind: ActionKind, on platform: ActionPlatform) -> RustPlanMetadata {
     do {
       return try RustActionJSON.inspect(

@@ -156,7 +156,7 @@ ends the action.
 Live execution may require Accessibility, Automation, or Screen Recording depending on the action.
 `showWindowOverview` uses the native Mission Control launcher for its primary attempt; its
 Control-Up fallback still requires Accessibility. It does not run an AppleScript.
-Use `ActionPreflight.permissionHints(for:)` before execution when the host app needs to explain
+Read `action.plan(for: .macOS).permissionHints` before execution when the host app needs to explain
 permission requirements to users.
 
 DesktopActionsMacOS keeps permission UX injectable instead of depending on a specific onboarding
