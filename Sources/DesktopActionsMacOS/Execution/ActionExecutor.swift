@@ -112,7 +112,7 @@ public actor ActionExecutor {
       let posted = dependencies.keyEventPoster.postSystemKey(code)
       try checkCancellation()
       return posted ? .success : internalErrorResult("Failed to post system key event")
-    case .keyEventFromKeyboardShortcut, .macosEditingKey:
+    case .macosEditingKey:
       return invalidInputResult("Unexpected prepared keyboard instruction")
     case .appleScript(let source, _, _):
       return try await runAppleScript(source)

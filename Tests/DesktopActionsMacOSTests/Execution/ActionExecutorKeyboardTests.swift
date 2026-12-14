@@ -36,9 +36,8 @@ final class ActionExecutorKeyboardTests: XCTestCase {
       ),
       dependencies: dependencies
     )
-    let plan = ActionPlan(steps: [.init(method: .keyEventFromKeyboardShortcut("cmd shift z"))])
 
-    let outcome = try await executor.execute(plan: plan)
+    let outcome = try await executor.execute(.keyboardShortcut("cmd shift z"))
     XCTAssertEqual(outcome.finalResult, .success)
     XCTAssertEqual(keyEventPoster.postedEvents.map(\.virtualKey), [6])
     XCTAssertEqual(keyEventPoster.postedEvents.map(\.flags), [[.maskCommand, .maskShift]])
@@ -111,9 +110,8 @@ final class ActionExecutorKeyboardTests: XCTestCase {
       ),
       dependencies: dependencies
     )
-    let plan = ActionPlan(steps: [.init(method: .keyEventFromKeyboardShortcut("cmd"))])
 
-    let outcome = try await executor.execute(plan: plan)
+    let outcome = try await executor.execute(.keyboardShortcut("cmd"))
     guard case .failure(let error) = outcome.finalResult else {
       return XCTFail("Expected failure")
     }

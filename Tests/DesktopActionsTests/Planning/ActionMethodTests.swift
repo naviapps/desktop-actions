@@ -7,7 +7,6 @@ final class ActionMethodTests: XCTestCase {
     let decomposed = "cafe\u{0301}"
     let instructions: [(String) -> ActionMethod] = [
       ActionMethod.invalidInput,
-      ActionMethod.keyEventFromKeyboardShortcut,
       ActionMethod.openURL,
       ActionMethod.openFolder,
       ActionMethod.launchApplication,
@@ -31,7 +30,6 @@ final class ActionMethodTests: XCTestCase {
     let expectations: [(method: ActionMethod, permissions: [ActionPermission])] = [
       (.keyEvent(virtualKeyCode: 1), [.accessibility]),
       (.macosEditingKey(letter: 0x61, shift: false), [.accessibility]),
-      (.keyEventFromKeyboardShortcut("cmd+a"), [.accessibility]),
       (
         .appleScript(
           source: "tell app",

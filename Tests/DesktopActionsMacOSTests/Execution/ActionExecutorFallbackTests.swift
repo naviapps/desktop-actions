@@ -146,7 +146,7 @@ final class ActionExecutorFallbackTests: XCTestCase {
 
     let plan = ActionPlan(steps: [
       .init(method: .openURL("https://example.com")),
-      .init(method: .keyEventFromKeyboardShortcut("cmd"), isFallback: true),
+      .init(method: .invalidInput("Invalid fallback input"), isFallback: true),
     ])
 
     let outcome = try await executor.execute(plan: plan)
@@ -270,7 +270,7 @@ final class ActionExecutorFallbackTests: XCTestCase {
       .init(
         method: .appleScript(
           source: "tell app", launchesSystemEvents: false, usesAccessibility: false)),
-      .init(method: .keyEventFromKeyboardShortcut("cmd"), isFallback: true),
+      .init(method: .invalidInput("Invalid fallback input"), isFallback: true),
     ])
 
     let outcome = try await executor.execute(plan: plan)

@@ -7,7 +7,6 @@ extension ActionMethod {
     case macosEditingKey = "macos-editing-key"
     case windowsPhysicalKey = "windows-physical-key"
     case systemKey = "system-key"
-    case keyboardShortcut = "keyboard-shortcut"
     case appleScript = "apple-script"
     case openURL = "open-url"
     case openFolder = "open-folder"
@@ -46,8 +45,6 @@ extension ActionMethod {
         usage: c.decode(UInt16.self, forKey: .usage),
         modifiers: .init(rawValue: c.decode(UInt16.self, forKey: .modifiers)))
     case .systemKey: self = try .systemKey(c.decode(UInt16.self, forKey: .code))
-    case .keyboardShortcut:
-      self = try .keyEventFromKeyboardShortcut(c.decode(String.self, forKey: .value))
     case .appleScript:
       self = try .appleScript(
         source: c.decode(String.self, forKey: .source),
@@ -95,9 +92,6 @@ extension ActionMethod {
     case .systemKey(let code):
       try c.encode(Kind.systemKey, forKey: .kind)
       try c.encode(code, forKey: .code)
-    case .keyEventFromKeyboardShortcut(let value):
-      try c.encode(Kind.keyboardShortcut, forKey: .kind)
-      try c.encode(value, forKey: .value)
     case .appleScript(let source, let launches, let accessibility):
       try c.encode(Kind.appleScript, forKey: .kind)
       try c.encode(source, forKey: .source)

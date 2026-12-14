@@ -12,8 +12,6 @@ public enum ActionMethod: Codable, Sendable, Equatable, Hashable {
   case windowsPhysicalKey(usage: UInt16, modifiers: ActionModifiers)
   /// An adapter-specific media or system control key.
   case systemKey(UInt16)
-  /// A shortcut for a supplied plan, resolved to a physical key during preparation.
-  case keyEventFromKeyboardShortcut(String)
   /// An Apple Events script with the native preparation it needs.
   case appleScript(source: String, launchesSystemEvents: Bool, usesAccessibility: Bool)
   /// Open the canonical URL with its system handler.
@@ -68,7 +66,6 @@ extension ActionMethod {
     case .macosEditingKey(let letter, let shift): .macosEditingKey(letter, shift)
     case .windowsPhysicalKey(let usage, let modifiers): .windowsPhysicalKey(usage, modifiers)
     case .systemKey(let value): .systemKey(value)
-    case .keyEventFromKeyboardShortcut(let value): .text(.keyboardShortcut, UTF8Text(value))
     case .appleScript(let source, let launches, let accessibility):
       .appleScript(UTF8Text(source), launches, accessibility)
     case .openURL(let value): .text(.openURL, UTF8Text(value))

@@ -135,7 +135,7 @@ final class ActionExecutorAppleScriptTests: XCTestCase {
       .init(
         method: .appleScript(
           source: "tell app", launchesSystemEvents: false, usesAccessibility: false)),
-      .init(method: .keyEventFromKeyboardShortcut("cmd+a")),
+      .init(method: .keyEvent(virtualKeyCode: 0, modifiers: [.command])),
     ])
 
     let outcome = try await executor.execute(plan: plan)
