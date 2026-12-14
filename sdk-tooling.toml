@@ -40,7 +40,8 @@ abi_fixture = "crates/ffi/tests/c/abi.c"
 [distribution.macos]
 commands = [
   ["xcrun", "swift", "--version"],
-  ["sdk-tooling", "distribution", "prepare-rust"],
+  ["rustup", "target", "add", "aarch64-apple-darwin", "x86_64-apple-darwin"],
+  ["cargo", "fetch", "--locked"],
   ["sdk-tooling", "xcframework", "--ensure"],
   ["sdk-tooling", "python", "-m", "distribution.prepare_dependencies"],
   ["swift", "build", "-c", "release", "-Xswiftc", "-warnings-as-errors"],
@@ -50,7 +51,7 @@ commands = [
 
 [distribution.windows]
 commands = [
-  ["sdk-tooling", "distribution", "prepare-rust"],
+  ["rustup", "install", "--no-self-update"],
   ["sdk-tooling", "python", "-m", "unittest", "discover", "-s", "distribution/tests"],
   ["sdk-tooling", "windows", "-m", "distribution.verify_windows"],
 ]
