@@ -1,4 +1,5 @@
 import Darwin
+import DesktopActions
 import Foundation
 import XCTest
 
@@ -12,11 +13,28 @@ final class LiveAppleScriptExecutorTests: XCTestCase {
 
   func testNativeErrorNumberSurvivesWithoutExposingScriptOrErrorText() async throws {
     let secret = "owned-sensitive-marker-" + UUID().uuidString
-    let result = try await LiveAppleScriptExecutor().execute(
-      source: "error \"\(secret)\" number -1743")
-    guard case .failure(let failure) = result else { return XCTFail("Expected script failure") }
-    XCTAssertEqual(failure.appleScriptErrorNumber, -1743)
-    XCTAssertNil(failure.message)
+    let executor = ActionExecutor(
+      dependencies: makeActionExecutorDependencies(appleScriptExecutor: LiveAppleScriptExecutor()))
+    let cases: [(Int, ActionErrorCode, ActionPermission?)] = [
+      (-1743, .permissionDenied, .automation),
+      (-600, .appleScriptFailed, nil),
+    ]
+    for (number, code, permission) in cases {
+      let plan = ActionPlan(steps: [
+        .init(
+          method: .appleScript(
+            source: "error \"\(secret)\" number \(number)", launchesSystemEvents: false,
+            usesAccessibility: false))
+      ])
+      let report = try await executor.execute(plan: plan)
+      guard case .failure(let error) = report.finalResult else {
+        return XCTFail("Expected script failure")
+      }
+      XCTAssertEqual(error.code, code)
+      XCTAssertEqual(error.permission, permission)
+      XCTAssertEqual(error.appleScriptErrorNumber, number)
+      XCTAssertFalse(error.diagnosticMessage.contains(secret))
+    }
   }
 
   func testCancellationStopsAndReapsOnlyTheOwnedScriptBeforeReturning() async throws {

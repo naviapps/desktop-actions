@@ -13,6 +13,59 @@ fn error(code: ErrorCode, permission: Option<Permission>, number: Option<i64>) -
     })
     .unwrap()
 }
+
+#[test]
+fn native_apple_script_failure_classifies_and_preserves_diagnostics() {
+    for (number, message, expected) in [
+        (
+            Some(-1743),
+            Some("private fixture message"),
+            "Permission denied: automation (AppleScript error number -1743)",
+        ),
+        (
+            Some(-600),
+            Some(" \tFailed to find the process.\n"),
+            "Failed to find the process. (AppleScript error number -600)",
+        ),
+        (
+            Some(42),
+            Some(" \u{200b}\n"),
+            "AppleScript execution failed with AppleScript error number 42",
+        ),
+        (
+            Some(7),
+            Some("Fixture mentions an AppleScript error number"),
+            "Fixture mentions an AppleScript error number (AppleScript error number 7)",
+        ),
+        (None, Some("  Process failed. "), "Process failed."),
+        (None, None, "AppleScript execution failed"),
+    ] {
+        let mut failure = serde_json::Map::new();
+        if let Some(number) = number {
+            failure.insert("appleScriptErrorNumber".into(), number.into());
+        }
+        if let Some(message) = message {
+            failure.insert("message".into(), message.into());
+        }
+        let request = serde_json::json!({ "appleScriptFailure": failure });
+        let result = ActionError::decode_factory(&serde_json::to_vec(&request).unwrap()).unwrap();
+        let spec = result.spec();
+        let (code, permission) = if number == Some(-1743) {
+            (ErrorCode::PermissionDenied, Some(Permission::Automation))
+        } else {
+            (ErrorCode::AppleScriptFailed, None)
+        };
+        assert_eq!(spec.code, code);
+        assert_eq!(spec.permission, permission);
+        assert_eq!(spec.apple_script_error_number, number);
+        assert_eq!(spec.diagnostic_message, expected);
+        assert_eq!(
+            serde_json::from_slice::<ActionError>(&serde_json::to_vec(&result).unwrap()).unwrap(),
+            result
+        );
+    }
+}
+
 #[test]
 fn error_wire_rejects_invalid_diagnostics_and_incompatible_metadata() {
     for raw in [

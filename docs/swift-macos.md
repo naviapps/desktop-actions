@@ -106,9 +106,9 @@ Rust resolves explicit physical shortcuts to `keyEvent` instructions with ANSI
 key codes. The target app decides how to handle the shortcut.
 
 Child-process lifecycle and bounded I/O use Swift Subprocess. AppleScript uses an
-owned `osascript` process with bounded stderr instead of a detached `NSAppleScript`.
-Native error numbers are preserved without raw script or error text. No child
-output or command arguments are added to logs or diagnostics.
+owned `osascript` process with bounded stderr. Rust classifies its sanitized
+failure as Automation denial or a script error and preserves the native number.
+No child output or command arguments are added to logs or diagnostics.
 Screen-capture plans pass `-p` to use the system's configured destination and
 capture settings instead of requiring a caller-supplied file path.
 

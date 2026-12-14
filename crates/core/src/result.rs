@@ -2,6 +2,9 @@ use crate::{ActionRequest, Method, Permission, PermissionHint, Plan, Platform, S
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error as _};
 use std::collections::BTreeSet;
 
+const APPLE_EVENT_NOT_PERMITTED: i64 = -1743;
+const APPLE_SCRIPT_ERROR_NUMBER: &str = "AppleScript error number";
+
 fn present<'de, D: Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Result<Option<T>, D::Error> {
     T::deserialize(d).map(Some)
 }
@@ -46,6 +49,16 @@ pub struct ErrorSpec {
     )]
     pub native_code: Option<i64>,
 }
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct AppleScriptFailure {
+    #[serde(default, deserialize_with = "present")]
+    apple_script_error_number: Option<i64>,
+    #[serde(default, deserialize_with = "present")]
+    message: Option<String>,
+}
+
 /// Validated portable failure. Native codes require the executor's platform context.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(transparent)]
@@ -104,13 +117,68 @@ impl ActionError {
             message.into()
         };
         if let Some(number) = spec.apple_script_error_number
-            && !spec.diagnostic_message.contains("AppleScript error number")
+            && !spec.diagnostic_message.contains(APPLE_SCRIPT_ERROR_NUMBER)
         {
             spec.diagnostic_message
-                .push_str(&format!(" (AppleScript error number {number})"));
+                .push_str(&format!(" ({APPLE_SCRIPT_ERROR_NUMBER} {number})"));
         }
         Ok(Self(spec))
     }
+
+    /// Constructs an error from an explicit `ErrorSpec` or an unclassified AppleScript failure.
+    pub fn decode_factory(bytes: &[u8]) -> Result<Self, String> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", deny_unknown_fields)]
+        struct NativeFailure {
+            apple_script_failure: AppleScriptFailure,
+        }
+
+        match serde_json::from_slice(bytes) {
+            Ok(spec) => Self::new(spec),
+            Err(explicit_error) => serde_json::from_slice::<NativeFailure>(bytes)
+                .map(|failure| Self::apple_script_failure(failure.apple_script_failure))
+                .map_err(|_| explicit_error.to_string()),
+        }
+    }
+
+    fn apple_script_failure(failure: AppleScriptFailure) -> Self {
+        let number = failure.apple_script_error_number;
+        let (code, permission, diagnostic_message) = if number == Some(APPLE_EVENT_NOT_PERMITTED) {
+            (
+                ErrorCode::PermissionDenied,
+                Some(Permission::Automation),
+                String::new(),
+            )
+        } else {
+            // Preserve the macOS adapter's whitespace trimming, including the zero-width space.
+            let message = failure.message.as_deref().map(|message| {
+                message.trim_matches(|character: char| {
+                    character.is_whitespace() || character == '\u{200b}'
+                })
+            });
+            let message = message.filter(|message| !message.is_empty());
+            let diagnostic = match (message, number) {
+                (Some(message), Some(number)) => {
+                    format!("{message} ({APPLE_SCRIPT_ERROR_NUMBER} {number})")
+                }
+                (Some(message), None) => message.into(),
+                (None, Some(number)) => format!(
+                    "AppleScript execution failed with {APPLE_SCRIPT_ERROR_NUMBER} {number}"
+                ),
+                (None, None) => "AppleScript execution failed".into(),
+            };
+            (ErrorCode::AppleScriptFailed, None, diagnostic)
+        };
+        Self::new(ErrorSpec {
+            code,
+            diagnostic_message,
+            permission,
+            apple_script_error_number: number,
+            native_code: None,
+        })
+        .expect("AppleScript diagnostic fields")
+    }
+
     fn simple(code: ErrorCode, message: impl Into<String>) -> Self {
         Self::new(ErrorSpec {
             code,

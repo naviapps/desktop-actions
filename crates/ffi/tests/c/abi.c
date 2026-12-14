@@ -303,6 +303,29 @@ static void result_codecs(void) {
     assert(desktop_actions_json_view(owner).code == 0);
     desktop_actions_json_destroy(owner);
     free(copy);
+
+    const char *script_denial =
+        "{\"appleScriptFailure\":{\"appleScriptErrorNumber\":-1743,\"message\":\"fixture\"}}";
+    owner = desktop_actions_error_create((const uint8_t *)script_denial, strlen(script_denial));
+    copy = take_json_text(owner, NULL);
+    assert(strstr(copy, "\"code\":\"permission-denied\""));
+    assert(strstr(copy, "\"permission\":\"automation\""));
+    assert(strstr(copy, "\"appleScriptErrorNumber\":-1743"));
+    assert(!strstr(copy, "fixture"));
+    free(copy);
+    const char *bad_script_errors[] = {
+        "{\"appleScriptFailure\":{},\"appleScriptFailure\":{}}",
+        "{\"appleScriptFailure\":{\"appleScriptErrorNumber\":7,\"appleScriptErrorNumber\":8}}",
+        "{\"appleScriptFailure\":{\"appleScriptErrorNumber\":null}}",
+        "{\"appleScriptFailure\":{\"permission\":\"automation\"}}",
+        "{\"appleScriptFailure\":{},\"code\":\"internal-error\",\"diagnosticMessage\":\"fixture\"}",
+    };
+    for (size_t i = 0; i < sizeof(bad_script_errors) / sizeof(bad_script_errors[0]); ++i) {
+        const char *bad = bad_script_errors[i];
+        owner = desktop_actions_error_create((const uint8_t *)bad, strlen(bad));
+        assert(desktop_actions_json_view(owner).code == 1);
+        desktop_actions_json_destroy(owner);
+    }
     const char *duplicate = "{\"status\":\"success\",\"status\":\"success\"}";
     owner = desktop_actions_result_normalize((const uint8_t *)duplicate, strlen(duplicate), 1);
     assert(desktop_actions_json_view(owner).code == 1);

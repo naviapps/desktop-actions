@@ -1,7 +1,5 @@
 use crate::{DesktopActionsJson, invalid_data, invalid_input};
-use desktop_actions::{
-    ActionError, ActionExecutionReport, ActionResult, Attempt, CodecError, ErrorSpec,
-};
+use desktop_actions::{ActionError, ActionExecutionReport, ActionResult, Attempt, CodecError};
 use serde::{Serialize, de::DeserializeOwned};
 
 fn canonical<T: DeserializeOwned + Serialize>(bytes: &[u8]) -> Result<Vec<u8>, CodecError> {
@@ -29,8 +27,10 @@ pub unsafe extern "C" fn desktop_actions_result_normalize(
     }
 }
 /// # Safety
-/// Input must be readable for length bytes and contain ErrorSpec JSON. Unlike
-/// decoding an existing error, this factory supplies blank-message defaults.
+/// Input must be readable for length bytes and contain ErrorSpec JSON or an
+/// object with an appleScriptFailure field. That field contains an object with
+/// appleScriptErrorNumber and message fields. Omit unavailable values. The
+/// factory classifies the native failure and supplies default diagnostics.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn desktop_actions_error_create(
     data: *const u8,
@@ -38,8 +38,7 @@ pub unsafe extern "C" fn desktop_actions_error_create(
 ) -> *mut DesktopActionsJson {
     unsafe {
         DesktopActionsJson::with_input(data, length, |bytes| {
-            let spec = serde_json::from_slice::<ErrorSpec>(bytes).map_err(invalid_data)?;
-            let value = ActionError::new(spec).map_err(invalid_data)?;
+            let value = ActionError::decode_factory(bytes).map_err(invalid_data)?;
             serde_json::to_vec(&value).map_err(invalid_data)
         })
     }
