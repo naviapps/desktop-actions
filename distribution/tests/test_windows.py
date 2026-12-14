@@ -297,10 +297,7 @@ class DesktopFixtureTests(unittest.TestCase):
         commit = "1" * 40
         dependency = "2" * 40
         output = self.root / "evidence"
-        environment = {
-            "CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUNNER": "inherited",
-            "VM_RUNNER_ARTIFACTS_DIR": str(output),
-        }
+        environment = {"VM_RUNNER_ARTIFACTS_DIR": str(output)}
         fixtures = ("desktop_acceptance.exe", "test_owned_input_target.exe")
         published = []
 

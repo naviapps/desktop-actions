@@ -165,7 +165,6 @@ def accept(root, environment, *, desktop=False):
 
         def configure(selected):
             selected["CARGO_INCREMENTAL"] = "0"
-            selected.pop("CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUNNER", None)
             vm.set_value(selected, vm.Variable.ARTIFACTS_DIR, output)
             return selected
 
