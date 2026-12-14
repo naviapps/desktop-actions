@@ -16,8 +16,8 @@ pub use catalog::{
 pub use execution::{ExecutionId, ExecutionPool, Terminal};
 pub use keyboard::{KeyStroke, ModifierFlags, macos_key_code, parse_shortcut};
 pub use plan::{
-    MacosEditingChord, Method, Permission, PermissionHint, PermissionReason, PermissionSet, Plan,
-    PlanMetadata, Platform, Step,
+    Method, Permission, PermissionHint, PermissionReason, PermissionSet, Plan, PlanMetadata,
+    Platform, Step,
 };
 pub use result::{
     ActionError, ActionExecution, ActionExecutionReport, ActionResult, Attempt, ErrorCode,

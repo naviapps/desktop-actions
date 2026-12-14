@@ -2,23 +2,22 @@ import DesktopActions
 import XCTest
 
 final class ActionPreflightEditingTests: XCTestCase {
-  func testRedoCarriesTheLogicalLetterOnlyWhenRunningAnAction() throws {
-    assertSingleAccessibilityKeyEventPlan(
-      .init(action: .redo, virtualKeyCode: 6, modifiers: [.command, .shift]))
+  func testRedoKeepsTheLogicalInstructionInInspectionAndExecution() throws {
+    let plan = ActionPreflight.plan(for: .redo)
+    let method = ActionMethod.macosEditingKey(letter: 0x7A, shift: true)
+    XCTAssertEqual(plan.steps.map(\.method), [method])
+    XCTAssertEqual(plan.permissionRequirements, .init(primary: [.accessibility], fallback: []))
 
-    let run = ActionExecutionContext(action: .redo)
-    let editing = try XCTUnwrap(run.next())
-    XCTAssertEqual(editing.macosEditingLetter, 0x7A)
-    XCTAssertEqual(editing.requiredPermissions, [.accessibility])
-    XCTAssertEqual(
-      editing.step.method, .keyEvent(.init(virtualKeyCode: 6, modifiers: [.command, .shift])))
-
-    let planRun = ActionExecutionContext(plan: ActionPreflight.plan(for: .redo))
-    let physical = try XCTUnwrap(planRun.next())
-    XCTAssertEqual(physical.step, editing.step)
-    XCTAssertNil(physical.macosEditingLetter)
+    for run in [ActionExecutionContext(action: .redo), ActionExecutionContext(plan: plan)] {
+      let next = try XCTUnwrap(run.next())
+      XCTAssertEqual(next.step.method, method)
+      XCTAssertEqual(next.requiredPermissions, [.accessibility])
+      XCTAssertTrue(next.macosSyntheticKeyEventsOnly)
+    }
 
     let shortcutRun = ActionExecutionContext(action: .keyboardShortcut("cmd+shift+z"))
-    XCTAssertNil(try XCTUnwrap(shortcutRun.next()).macosEditingLetter)
+    XCTAssertEqual(
+      try XCTUnwrap(shortcutRun.next()).step.method,
+      .keyEvent(virtualKeyCode: 6, modifiers: [.command, .shift]))
   }
 }

@@ -71,20 +71,12 @@ public actor ActionExecutor {
     let clock = ContinuousClock()
     while let next = context.next() {
       try checkCancellation()
-      let editing = next.macosEditingLetter.flatMap {
-        LayoutAwareEditingAction(letter: $0, instruction: next)
-      }
-      guard next.macosEditingLetter == nil || editing != nil else {
-        return .init(
-          result: failureResult(
-            .unsupportedAction("Unexpected native plan for the dedicated editing action."),
-            logLevel: .warning))
-      }
       let start = clock.now
       let failure = try await prerequisiteFailure(for: next, beforeStep: beforeStep)
       let result: ActionResult
-      if let editing, failure == nil {
-        result = try await executeLayoutAwareEditing(editing, beforeStep: beforeStep)
+      if case .macosEditingKey(let letter, let shift) = next.step.method, failure == nil {
+        result = try await executeLayoutAwareEditing(
+          letter: letter, shift: shift, beforeStep: beforeStep)
       } else {
         try await checkBeforeStep(beforeStep)
         if let failure {
@@ -120,8 +112,8 @@ public actor ActionExecutor {
       let posted = dependencies.keyEventPoster.postSystemKey(code)
       try checkCancellation()
       return posted ? .success : internalErrorResult("Failed to post system key event")
-    case .keyEventFromKeyboardShortcut(let shortcut):
-      return try executeKeyboardShortcut(shortcut)
+    case .keyEventFromKeyboardShortcut, .macosEditingKey:
+      return invalidInputResult("Unexpected prepared keyboard instruction")
     case .appleScript(let source, _, _):
       return try await runAppleScript(source)
     case .openURL(let value):
@@ -136,7 +128,7 @@ public actor ActionExecutor {
       return try await executeHideFrontmostApplication()
     case .terminateFrontmostApplication:
       return try await executeTerminateFrontmostApplication()
-    case .lockSession, .toggleDesktop:
+    case .lockSession, .toggleDesktop, .windowsPhysicalKey:
       return failureResult(
         .unsupportedAction("This instruction requires Windows."), logLevel: .warning)
     case .screenCapture(let arguments):

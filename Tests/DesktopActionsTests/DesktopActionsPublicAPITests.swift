@@ -78,11 +78,9 @@ final class DesktopActionsPublicAPITests: XCTestCase {
     let windows = ActionRequest.copy.plan(for: .windows)
     XCTAssertEqual(macOS.platform, .macOS)
     XCTAssertEqual(windows.platform, .windows)
-    guard case .keyEvent(let macStroke) = try XCTUnwrap(macOS.steps.first).method,
-      case .keyEvent(let windowsStroke) = try XCTUnwrap(windows.steps.first).method
-    else { return XCTFail("Expected a typed virtual key on each platform.") }
-    XCTAssertEqual(macStroke.virtualKeyCode, 8)
-    XCTAssertEqual(macStroke.modifiers, [.meta])
+    XCTAssertEqual(macOS.steps.map(\.method), [.macosEditingKey(letter: 0x63, shift: false)])
+    guard case .keyEvent(let windowsStroke) = try XCTUnwrap(windows.steps.first).method
+    else { return XCTFail("Expected a typed Windows virtual key.") }
     XCTAssertEqual(windowsStroke.virtualKeyCode, 0x43)
     XCTAssertEqual(windowsStroke.modifiers, [.control])
     XCTAssertEqual(

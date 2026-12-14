@@ -326,27 +326,25 @@ struct PendingStep {
 /// selection, permission aggregation or Automation-denial notification policy.
 pub struct ActionExecution {
     platform: Platform,
-    macos_editing_letter: Option<u8>,
     macos_synthetic_key_events_only: bool,
     progress: ExecutionProgress,
 }
 impl ActionExecution {
     pub fn new(plan: Plan) -> Self {
-        Self::start(plan.steps, plan.platform, None)
+        Self::from_steps(plan.steps, plan.platform)
     }
 
     /// Builds the executable steps without computing inspection metadata.
     pub fn for_action(action: &ActionRequest, platform: Platform) -> Self {
-        let (steps, macos_editing_letter) = Plan::action_steps(action, platform);
-        Self::start(steps, platform, macos_editing_letter)
+        Self::start(Plan::action_steps(action, platform), platform)
     }
 
     /// Normalizes the supplied instructions for execution.
     pub fn from_steps(steps: Vec<Step>, platform: Platform) -> Self {
-        Self::start(Plan::normalize_steps(steps, platform), platform, None)
+        Self::start(Plan::normalize_steps(steps, platform), platform)
     }
 
-    fn start(steps: Vec<Step>, platform: Platform, macos_editing_letter: Option<u8>) -> Self {
+    fn start(steps: Vec<Step>, platform: Platform) -> Self {
         let macos_synthetic_key_events_only = platform == Platform::Macos
             && !steps.is_empty()
             && steps.iter().all(|step| {
@@ -354,12 +352,11 @@ impl ActionExecution {
                     step.method,
                     Method::KeyEvent { .. }
                         | Method::SystemKey { .. }
-                        | Method::KeyboardShortcut { .. }
+                        | Method::MacosEditingKey { .. }
                 )
             });
         Self {
             platform,
-            macos_editing_letter,
             macos_synthetic_key_events_only,
             progress: ExecutionProgress::Running {
                 steps: steps.into_iter(),
@@ -371,11 +368,6 @@ impl ActionExecution {
     /// Platform whose instructions and permission requirements this run uses.
     pub fn platform(&self) -> Platform {
         self.platform
-    }
-    /// Logical letter for the sole step of an actual macOS editing action.
-    /// A supplied plan keeps its physical keystrokes.
-    pub fn macos_editing_letter(&self) -> Option<u8> {
-        self.macos_editing_letter
     }
     /// Whether every instruction in the prepared macOS plan posts a synthetic key.
     /// This includes fallback instructions even when they will not be attempted.

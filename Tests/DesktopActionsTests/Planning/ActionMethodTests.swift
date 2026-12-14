@@ -30,6 +30,7 @@ final class ActionMethodTests: XCTestCase {
   func testRequiredPermissionsAreDerivedFromExecutionSemantics() {
     let expectations: [(method: ActionMethod, permissions: [ActionPermission])] = [
       (.keyEvent(virtualKeyCode: 1), [.accessibility]),
+      (.macosEditingKey(letter: 0x61, shift: false), [.accessibility]),
       (.keyEventFromKeyboardShortcut("cmd+a"), [.accessibility]),
       (
         .appleScript(

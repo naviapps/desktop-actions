@@ -110,8 +110,10 @@ positions. Windows supports F1–F24 but has no Fn plan, including `fn+f11`; a c
 containing an unsupported shortcut is rejected as a whole. Return accepts `return`,
 `enter`, bare `↩` (U+21A9) and `↩︎` (U+21A9 U+FE0E).
 
-Dedicated editing actions resolve the current macOS layout; explicit shortcut actions
-retain physical positions. Windows Select All and Find use Ctrl+A and Ctrl+F through
+The plan describes dedicated macOS editing actions with `macosEditingKey`. The
+native adapter resolves that letter in the current input layout at dispatch.
+Explicit shortcuts compile to a physical `keyEvent` on macOS or a
+`windowsPhysicalKey` with a USB HID usage. Windows Select All and Find use Ctrl+A and Ctrl+F through
 its virtual-key route; the target application decides how to handle Find. Consumer
 controls use Rust's separate `SystemKey` mapping: macOS NX events and Windows media
 virtual keys. Unavailable brightness mappings are explicit. Constructing an event does
@@ -120,9 +122,9 @@ not prove that audio or display hardware handles it.
 Hosts can validate shortcut input with
 `ActionPreflight.isValidKeyboardShortcut(_:)` before saving or importing it.
 The single-argument overload uses the macOS ANSI mapping. Pass an explicit platform
-to inspect another adapter's key vocabulary. Validation and execution share the
-Rust physical-key parser. Parsing has no live effects and does not rewrite
-persisted action strings.
+to inspect another adapter's key vocabulary. Rust parses physical shortcut
+strings during validation and plan construction. Native dispatch uses the
+prepared instruction. Saved requests retain their shortcut strings.
 
 ## Preflight
 

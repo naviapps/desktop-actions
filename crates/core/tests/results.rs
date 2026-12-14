@@ -217,9 +217,17 @@ fn copy_runs_retain_the_same_report_after_rejected_and_replayed_records() {
     use serde_json::json;
 
     let request = ActionRequest::decode(br#"{"kind":"action.editing.copy"}"#).unwrap();
-    for (platform, key_code, modifiers, permissions) in [
-        (Platform::Macos, 8, 1, json!(["accessibility"])),
-        (Platform::Windows, 67, 8, json!([])),
+    for (platform, method, permissions) in [
+        (
+            Platform::Macos,
+            json!({"kind":"macos-editing-key","letter":99,"shift":false}),
+            json!(["accessibility"]),
+        ),
+        (
+            Platform::Windows,
+            json!({"kind":"key-event","keyCode":67,"modifiers":8}),
+            json!([]),
+        ),
     ] {
         let mut run = ActionExecution::new(Plan::for_action(&request, platform));
         assert_eq!(run.report(), Err(ExecutionError::NotFinished));
@@ -227,7 +235,7 @@ fn copy_runs_retain_the_same_report_after_rejected_and_replayed_records() {
         assert_eq!(id, 1);
         assert_eq!(
             serde_json::to_value(step).unwrap(),
-            json!({"method":{"kind":"key-event","keyCode":key_code,"modifiers":modifiers},"isFallback":false})
+            json!({"method":method,"isFallback":false})
         );
         assert_eq!(run.next_step(), Err(ExecutionError::StepOutstanding));
         for (record_id, duration, error) in [

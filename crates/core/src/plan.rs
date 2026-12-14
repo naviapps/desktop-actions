@@ -31,9 +31,20 @@ pub enum Method {
         key_code: u16,
         modifiers: u16,
     },
+    /// Resolves a lowercase ASCII letter on the effective macOS keyboard layout.
+    MacosEditingKey {
+        letter: u8,
+        shift: bool,
+    },
+    /// Posts a USB HID keyboard usage as a Windows scan code.
+    WindowsPhysicalKey {
+        usage: u16,
+        modifiers: u16,
+    },
     SystemKey {
         code: u16,
     },
+    /// Accepted in supplied plans and resolved to a target key before execution.
     KeyboardShortcut {
         value: String,
     },
@@ -94,12 +105,13 @@ impl Method {
             return &[];
         }
         match self {
-            Self::KeyEvent { .. } | Self::SystemKey { .. } | Self::KeyboardShortcut { .. } => {
-                &[PermissionHint {
-                    reason: PermissionReason::AccessibilityKeyEvent,
-                    ..ACCESSIBILITY
-                }]
-            }
+            Self::KeyEvent { .. }
+            | Self::MacosEditingKey { .. }
+            | Self::SystemKey { .. }
+            | Self::KeyboardShortcut { .. } => &[PermissionHint {
+                reason: PermissionReason::AccessibilityKeyEvent,
+                ..ACCESSIBILITY
+            }],
             Self::WindowPlacement { .. }
             | Self::WindowMove { .. }
             | Self::WindowMinimize {}
@@ -206,29 +218,25 @@ pub struct Plan {
 }
 impl Plan {
     pub fn for_action(action: &ActionRequest, platform: Platform) -> Self {
-        let (steps, _) = Self::action_steps(action, platform);
-        Self::with_metadata(steps, platform)
+        Self::with_metadata(Self::action_steps(action, platform), platform)
     }
 
-    pub(crate) fn action_steps(
-        action: &ActionRequest,
-        platform: Platform,
-    ) -> (Vec<Step>, Option<u8>) {
-        let steps = match instruction(action, platform) {
-            None => Vec::new(),
-            Some(Instruction::Deferred(steps)) => Self::normalize_steps(steps(), platform),
-            Some(Instruction::Native(method)) => vec![Step::primary(method)],
-            Some(Instruction::MacosEditing(chord)) => {
-                let step = Step::primary(key(chord.key_code, chord.modifiers));
-                return (vec![step], Some(chord.letter));
-            }
-            Some(Instruction::Text(kind, value)) => match kind.normalized(value, platform) {
-                Ok(value) => vec![Step::primary(kind.method(value.into_owned()))],
-                Err(ActionRejection::Invalid(message)) => vec![Step::primary(invalid(message))],
-                Err(ActionRejection::Unsupported) => Vec::new(),
-            },
+    pub(crate) fn action_steps(action: &ActionRequest, platform: Platform) -> Vec<Step> {
+        let method = match instruction(action, platform) {
+            None => return Vec::new(),
+            Some(Instruction::Deferred(steps)) => return Self::normalize_steps(steps(), platform),
+            Some(Instruction::Native(method)) => Ok(method),
+            Some(Instruction::Shortcut(value)) => resolve_keyboard_shortcut(value, platform),
+            Some(Instruction::Text(kind, value)) => kind
+                .normalized(value)
+                .map(|value| kind.method(value.into_owned()))
+                .map_err(ActionRejection::Invalid),
         };
-        (steps, None)
+        match method {
+            Ok(method) => vec![Step::primary(method)],
+            Err(ActionRejection::Invalid(message)) => vec![Step::primary(invalid(message))],
+            Err(ActionRejection::Unsupported) => Vec::new(),
+        }
     }
 
     /// Check the target and the request's executable inputs without building its instructions.
@@ -247,23 +255,40 @@ impl Plan {
     pub(crate) fn normalize_steps(mut steps: Vec<Step>, platform: Platform) -> Vec<Step> {
         for step in &mut steps {
             let (kind, value) = match &mut step.method {
-                Method::KeyboardShortcut { value } => (TextMethod::KeyboardShortcut, value),
+                Method::KeyboardShortcut { value } => {
+                    step.method = match resolve_keyboard_shortcut(value, platform) {
+                        Ok(method) => method,
+                        Err(ActionRejection::Invalid(message)) => invalid(message),
+                        Err(ActionRejection::Unsupported) => return Vec::new(),
+                    };
+                    continue;
+                }
+                // Reject a wrong target or a Windows Function chord before any earlier step runs.
+                Method::WindowsPhysicalKey { modifiers, .. }
+                    if platform != Platform::Windows
+                        || *modifiers & ModifierFlags::FUNCTION != 0 =>
+                {
+                    return Vec::new();
+                }
+                Method::MacosEditingKey { .. } if platform != Platform::Macos => return Vec::new(),
+                Method::MacosEditingKey { letter, .. } if !letter.is_ascii_lowercase() => {
+                    step.method = invalid("Invalid lowercase macOS editing key");
+                    continue;
+                }
                 Method::OpenUrl { value } => (TextMethod::OpenUrl, value),
                 Method::OpenFolder { value } => (TextMethod::OpenFolder, value),
                 Method::LaunchApplication { value } => (TextMethod::LaunchApplication, value),
                 Method::RunShortcut { value } => (TextMethod::RunShortcut, value),
                 _ => continue,
             };
-            match kind.normalized(value, platform) {
+            match kind.normalized(value) {
                 Ok(Cow::Borrowed(trimmed)) => {
                     if trimmed.len() != value.len() {
                         *value = trimmed.to_owned();
                     }
                 }
                 Ok(Cow::Owned(normalized)) => *value = normalized,
-                Err(ActionRejection::Invalid(message)) => step.method = invalid(message),
-                // A Windows Function chord rejects the whole custom plan, including earlier effects.
-                Err(ActionRejection::Unsupported) => return Vec::new(),
+                Err(message) => step.method = invalid(message),
             }
         }
         steps
@@ -291,14 +316,19 @@ pub(crate) fn check_action(
 ) -> Result<(), ActionRejection> {
     match instruction(action, platform) {
         None => Err(ActionRejection::Unsupported),
-        Some(Instruction::Text(kind, value)) => kind.normalized(value, platform).map(|_| ()),
+        Some(Instruction::Shortcut(value)) => {
+            resolve_keyboard_shortcut(value, platform).map(|_| ())
+        }
+        Some(Instruction::Text(kind, value)) => kind
+            .normalized(value)
+            .map(|_| ())
+            .map_err(ActionRejection::Invalid),
         Some(_) => Ok(()),
     }
 }
 
 #[derive(Clone, Copy)]
 enum TextMethod {
-    KeyboardShortcut,
     OpenUrl,
     OpenFolder,
     LaunchApplication,
@@ -306,30 +336,15 @@ enum TextMethod {
 }
 
 impl TextMethod {
-    fn normalized(self, value: &str, platform: Platform) -> Result<Cow<'_, str>, ActionRejection> {
-        use ActionRejection::{Invalid, Unsupported};
+    fn normalized(self, value: &str) -> Result<Cow<'_, str>, &'static str> {
         match self {
-            Self::KeyboardShortcut => match crate::parse_shortcut(value) {
-                Some(stroke)
-                    if platform == Platform::Windows
-                        && stroke.modifiers & ModifierFlags::FUNCTION != 0 =>
-                {
-                    Err(Unsupported)
-                }
-                Some(stroke)
-                    if platform == Platform::Windows || macos_key_code(stroke.usage).is_some() =>
-                {
-                    Ok(Cow::Borrowed(value))
-                }
-                _ => Err(Invalid("Invalid keyboard shortcut for the target platform")),
-            },
             Self::OpenUrl => executable_url(value)
                 .map(|url| Cow::Owned(url.into()))
-                .ok_or(Invalid("Invalid absolute URL")),
+                .ok_or("Invalid absolute URL"),
             _ => {
                 let value = value.trim();
                 if value.is_empty() || value.contains('\0') {
-                    Err(Invalid("Invalid workspace or shortcut input"))
+                    Err("Invalid workspace or shortcut input")
                 } else {
                     Ok(Cow::Borrowed(value))
                 }
@@ -339,7 +354,6 @@ impl TextMethod {
 
     fn method(self, value: String) -> Method {
         match self {
-            Self::KeyboardShortcut => Method::KeyboardShortcut { value },
             Self::OpenUrl => Method::OpenUrl { value },
             Self::OpenFolder => Method::OpenFolder { value },
             Self::LaunchApplication => Method::LaunchApplication { value },
@@ -361,6 +375,24 @@ fn key(code: u16, modifiers: u16) -> Method {
     }
 }
 
+fn resolve_keyboard_shortcut(value: &str, platform: Platform) -> Result<Method, ActionRejection> {
+    const INVALID: ActionRejection =
+        ActionRejection::Invalid("Invalid keyboard shortcut for the target platform");
+    let stroke = crate::parse_shortcut(value).ok_or(INVALID)?;
+    match platform {
+        Platform::Macos => macos_key_code(stroke.usage)
+            .map(|code| key(code, stroke.modifiers))
+            .ok_or(INVALID),
+        Platform::Windows if stroke.modifiers & ModifierFlags::FUNCTION != 0 => {
+            Err(ActionRejection::Unsupported)
+        }
+        Platform::Windows => Ok(Method::WindowsPhysicalKey {
+            usage: stroke.usage,
+            modifiers: stroke.modifiers,
+        }),
+    }
+}
+
 fn editing_letter(kind: ActionKind) -> Option<u8> {
     Some(match kind {
         ActionKind::Copy => b'c',
@@ -371,31 +403,6 @@ fn editing_letter(kind: ActionKind) -> Option<u8> {
         ActionKind::FindInApp => b'f',
         _ => return None,
     })
-}
-
-/// Logical keyboard target and canonical ANSI stroke for a dedicated macOS
-/// editing action. The adapter still resolves the current keyboard layout.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct MacosEditingChord {
-    pub letter: u8,
-    pub key_code: u16,
-    pub modifiers: u16,
-}
-
-impl MacosEditingChord {
-    pub fn for_kind(kind: ActionKind) -> Option<Self> {
-        let letter = editing_letter(kind)?;
-        Some(Self {
-            letter,
-            key_code: macos_key_code(u16::from(letter - b'a') + 4)?,
-            modifiers: ModifierFlags::META
-                | if kind == ActionKind::Redo {
-                    ModifierFlags::SHIFT
-                } else {
-                    0
-                },
-        })
-    }
 }
 
 fn script(source: impl Into<String>, uses_accessibility: bool) -> Method {
@@ -414,7 +421,7 @@ fn pair(source: String, fallback: Method) -> Vec<Step> {
 
 enum Instruction<'a> {
     Native(Method),
-    MacosEditing(MacosEditingChord),
+    Shortcut(&'a str),
     Text(TextMethod, &'a str),
     Deferred(fn() -> Vec<Step>),
 }
@@ -432,17 +439,21 @@ fn instruction(action: &ActionRequest, platform: Platform) -> Option<Instruction
         };
         return code.and_then(|code| one(Method::SystemKey { code }));
     }
-    if mac {
-        if let Some(chord) = MacosEditingChord::for_kind(kind) {
-            return Some(Instruction::MacosEditing(chord));
-        }
-    } else if let Some(letter) = editing_letter(kind) {
-        let virtual_key = if kind == ActionKind::Redo {
-            b'Y'
+    if let Some(letter) = editing_letter(kind) {
+        let redo = kind == ActionKind::Redo;
+        return one(if mac {
+            Method::MacosEditingKey {
+                letter,
+                shift: redo,
+            }
         } else {
-            letter.to_ascii_uppercase()
-        };
-        return one(key(u16::from(virtual_key), ModifierFlags::CONTROL));
+            let virtual_key = if redo {
+                b'Y'
+            } else {
+                letter.to_ascii_uppercase()
+            };
+            key(u16::from(virtual_key), ModifierFlags::CONTROL)
+        });
     }
     if let Some(input) = action.input() {
         return match input {
@@ -452,7 +463,7 @@ fn instruction(action: &ActionRequest, platform: Platform) -> Option<Instruction
             ActionInput::WindowMove(request) => one(Method::WindowMove { request: *request }),
             ActionInput::String(value) => {
                 let kind = match kind {
-                    ActionKind::KeyboardShortcut => TextMethod::KeyboardShortcut,
+                    ActionKind::KeyboardShortcut => return Some(Instruction::Shortcut(value)),
                     ActionKind::OpenURL => TextMethod::OpenUrl,
                     ActionKind::OpenFolder => TextMethod::OpenFolder,
                     ActionKind::LaunchApplication => TextMethod::LaunchApplication,

@@ -2,14 +2,6 @@ import ApplicationServices
 import DesktopActions
 
 extension ActionExecutor {
-  func executeKeyboardShortcut(_ shortcut: String) throws(CancellationError) -> ActionResult {
-    guard let parsedShortcut = KeyboardShortcutParser.parse(shortcut) else {
-      return invalidInputResult("Failed to parse keyboard shortcut")
-    }
-
-    return try executeKeyEvent(parsedShortcut)
-  }
-
   func executeKeyEvent(_ event: ActionKeyStroke) throws(CancellationError) -> ActionResult {
     try executeKeyStroke(
       virtualKey: CGKeyCode(event.virtualKeyCode),

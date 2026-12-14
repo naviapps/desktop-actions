@@ -1,7 +1,7 @@
 use crate::input::{self, Edge, InputError, Key};
 use desktop_actions::{
     ActionError, ActionExecution, ActionExecutionReport, ActionRequest, ActionResult, ErrorCode,
-    ErrorSpec, Method, Platform, SkipReason, parse_shortcut,
+    ErrorSpec, Method, Platform, SkipReason,
 };
 use desktop_applications::ApplicationSnapshot;
 use desktop_applications_windows as applications;
@@ -244,21 +244,11 @@ fn effect(method: &Method, cancelled: &AtomicBool, target: Option<Target<'_>>) -
         Method::SystemKey { code } if (1..=254).contains(code) => {
             post(Key::Virtual(*code), 0, cancelled, target)
         }
-        Method::KeyboardShortcut { value } => {
-            let Some(stroke) = parse_shortcut(value) else {
-                return failure(
-                    ErrorCode::InvalidInput,
-                    "Invalid physical keyboard shortcut",
-                    None,
-                );
-            };
-            let Some(key) = input::scan(stroke.usage) else {
+        Method::WindowsPhysicalKey { usage, modifiers } => {
+            let Some(key) = input::scan(*usage) else {
                 return unsupported();
             };
-            if stroke.modifiers & 16 != 0 {
-                return unsupported();
-            }
-            post(key, stroke.modifiers, cancelled, target)
+            post(key, *modifiers, cancelled, target)
         }
         Method::ToggleDesktop {} => toggle_desktop(cancelled, target),
         Method::OpenUrl { value } => shell_open(value, cancelled, target),

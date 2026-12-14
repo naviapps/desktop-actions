@@ -15,7 +15,7 @@ use desktop_actions::{
 use std::sync::Mutex;
 
 /// Native ABI version for the C header and Swift and .NET bindings.
-pub const DESKTOP_ACTIONS_ABI_VERSION: u32 = 8u32;
+pub const DESKTOP_ACTIONS_ABI_VERSION: u32 = 9u32;
 
 pub const DESKTOP_ACTIONS_INSPECT_ACTION_PLAN: u32 = 0;
 pub const DESKTOP_ACTIONS_INSPECT_KIND_PLAN: u32 = 1;

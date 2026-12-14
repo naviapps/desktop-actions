@@ -1,7 +1,7 @@
 use desktop_actions::{
-    ActionExecution, ActionInput, ActionKind, ActionRequest, ActionResult, ErrorCode,
-    MacosEditingChord, Method, ModifierFlags, Permission, PermissionHint, PermissionReason, Plan,
-    Platform, RetryBehavior, Step, catalog,
+    ActionExecution, ActionInput, ActionKind, ActionRequest, ActionResult, ErrorCode, Method,
+    ModifierFlags, Permission, PermissionHint, PermissionReason, Plan, Platform, RetryBehavior,
+    Step, catalog,
 };
 
 #[test]
@@ -57,9 +57,19 @@ fn unavailable_windows_operations_produce_no_plan_steps() {
 
 #[test]
 fn dedicated_select_all_and_find_in_app_keep_distinct_wire_forms_from_raw_shortcuts() {
-    for (kind, identifier, raw_shortcut) in [
-        (ActionKind::SelectAll, "action.editing.select-all", "cmd+a"),
-        (ActionKind::FindInApp, "action.editing.find-in-app", "cmd+f"),
+    for (kind, identifier, raw_shortcut, key_code) in [
+        (
+            ActionKind::SelectAll,
+            "action.editing.select-all",
+            "cmd+a",
+            0,
+        ),
+        (
+            ActionKind::FindInApp,
+            "action.editing.find-in-app",
+            "cmd+f",
+            3,
+        ),
     ] {
         let action = ActionRequest::new(kind, None).unwrap();
         let envelope = action.encode_envelope();
@@ -79,49 +89,37 @@ fn dedicated_select_all_and_find_in_app_keep_distinct_wire_forms_from_raw_shortc
         };
         assert_eq!(
             raw_step.method,
-            Method::KeyboardShortcut {
-                value: raw_shortcut.into()
+            Method::KeyEvent {
+                key_code,
+                modifiers: ModifierFlags::META,
             }
         );
     }
 }
 
 #[test]
-fn logical_editing_keys_keep_their_native_strokes_and_permissions() {
-    for (kind, letter, mac_key, windows_key, mac_modifiers) in [
-        (ActionKind::Copy, b'c', 8, b'C', ModifierFlags::META),
-        (ActionKind::Paste, b'v', 9, b'V', ModifierFlags::META),
-        (ActionKind::Cut, b'x', 7, b'X', ModifierFlags::META),
-        (ActionKind::Undo, b'z', 6, b'Z', ModifierFlags::META),
-        (
-            ActionKind::Redo,
-            b'z',
-            6,
-            b'Y',
-            ModifierFlags::META | ModifierFlags::SHIFT,
-        ),
-        (ActionKind::SelectAll, b'a', 0, b'A', ModifierFlags::META),
-        (ActionKind::FindInApp, b'f', 3, b'F', ModifierFlags::META),
+fn editing_keys_name_a_letter_on_macos_and_a_virtual_key_on_windows() {
+    for (kind, letter, windows_key, shift) in [
+        (ActionKind::Copy, b'c', b'C', false),
+        (ActionKind::Paste, b'v', b'V', false),
+        (ActionKind::Cut, b'x', b'X', false),
+        (ActionKind::Undo, b'z', b'Z', false),
+        (ActionKind::Redo, b'z', b'Y', true),
+        (ActionKind::SelectAll, b'a', b'A', false),
+        (ActionKind::FindInApp, b'f', b'F', false),
     ] {
-        assert_eq!(
-            MacosEditingChord::for_kind(kind),
-            Some(MacosEditingChord {
-                letter,
-                key_code: mac_key,
-                modifiers: mac_modifiers,
-            })
-        );
-        for (platform, key_code, modifiers, primary) in [
+        for (platform, method, primary) in [
             (
                 Platform::Macos,
-                mac_key,
-                mac_modifiers,
+                Method::MacosEditingKey { letter, shift },
                 [Permission::Accessibility].into_iter().collect(),
             ),
             (
                 Platform::Windows,
-                u16::from(windows_key),
-                ModifierFlags::CONTROL,
+                Method::KeyEvent {
+                    key_code: u16::from(windows_key),
+                    modifiers: ModifierFlags::CONTROL,
+                },
                 Default::default(),
             ),
         ] {
@@ -129,10 +127,7 @@ fn logical_editing_keys_keep_their_native_strokes_and_permissions() {
             assert_eq!(
                 plan.steps,
                 [Step {
-                    method: Method::KeyEvent {
-                        key_code,
-                        modifiers,
-                    },
+                    method,
                     is_fallback: false,
                 }]
             );
@@ -142,12 +137,121 @@ fn logical_editing_keys_keep_their_native_strokes_and_permissions() {
         }
     }
     for entry in catalog() {
+        let macos_plan = Plan::for_kind(entry.name, Platform::Macos);
         assert_eq!(
-            MacosEditingChord::for_kind(entry.name).is_some(),
+            macos_plan
+                .steps
+                .iter()
+                .any(|step| matches!(step.method, Method::MacosEditingKey { .. })),
             entry.category == "editing",
             "{}",
             entry.identifier
         );
+    }
+}
+
+#[test]
+fn explicit_shortcuts_compile_to_target_keys_in_direct_and_supplied_plans() {
+    let action = ActionRequest::new(
+        ActionKind::KeyboardShortcut,
+        Some(ActionInput::String("ctrl+forward-delete".into())),
+    )
+    .unwrap();
+    let supplied: Vec<Step> = serde_json::from_str(
+        r#"[{"method":{"kind":"keyboard-shortcut","value":"ctrl+forward-delete"}}]"#,
+    )
+    .unwrap();
+    for (platform, prepared) in [
+        (
+            Platform::Macos,
+            Method::KeyEvent {
+                key_code: 0x75,
+                modifiers: ModifierFlags::CONTROL,
+            },
+        ),
+        (
+            Platform::Windows,
+            Method::WindowsPhysicalKey {
+                usage: 0x4c,
+                modifiers: ModifierFlags::CONTROL,
+            },
+        ),
+    ] {
+        let inspected = Plan::for_action(&action, platform);
+        assert_eq!(inspected.steps[0].method, prepared);
+        assert_eq!(inspected, Plan::from_steps(supplied.clone(), platform));
+        for mut run in [
+            ActionExecution::for_action(&action, platform),
+            ActionExecution::from_steps(supplied.clone(), platform),
+            ActionExecution::new(Plan {
+                platform,
+                steps: supplied.clone(),
+                metadata: Default::default(),
+            }),
+        ] {
+            let (_, step) = run.next_step().unwrap().unwrap();
+            assert_eq!(step.method, prepared);
+            assert_eq!(
+                run.macos_synthetic_key_events_only(),
+                platform == Platform::Macos
+            );
+        }
+    }
+}
+
+#[test]
+fn supplied_macos_editing_key_rejects_a_non_lowercase_letter_before_permissions() {
+    let steps = vec![Step {
+        method: Method::MacosEditingKey {
+            letter: b'C',
+            shift: false,
+        },
+        is_fallback: false,
+    }];
+    let mut run = ActionExecution::from_steps(steps, Platform::Macos);
+    let (_, step) = run.next_step().unwrap().unwrap();
+    assert!(matches!(step.method, Method::InvalidInput { .. }));
+    assert_eq!(run.pending_permission_hints(), Some([].as_slice()));
+    assert!(!run.macos_synthetic_key_events_only());
+}
+
+#[test]
+fn supplied_platform_key_cannot_bypass_target_or_function_validation() {
+    for (platform, method) in [
+        (
+            Platform::Windows,
+            Method::WindowsPhysicalKey {
+                usage: 0x44,
+                modifiers: ModifierFlags::FUNCTION,
+            },
+        ),
+        (
+            Platform::Macos,
+            Method::WindowsPhysicalKey {
+                usage: 0x4c,
+                modifiers: ModifierFlags::CONTROL,
+            },
+        ),
+        (
+            Platform::Windows,
+            Method::MacosEditingKey {
+                letter: b'c',
+                shift: false,
+            },
+        ),
+    ] {
+        let earlier = Step {
+            method: Method::OpenUrl {
+                value: "https://example.com/".into(),
+            },
+            is_fallback: false,
+        };
+        let rejected = Step {
+            method,
+            is_fallback: true,
+        };
+        let mut run = ActionExecution::from_steps(vec![earlier, rejected], platform);
+        assert!(run.next_step().unwrap().is_none());
     }
 }
 
@@ -175,6 +279,12 @@ fn executable_metadata_uses_target_keyboard_validation_without_native_effects() 
         if !executable {
             assert!(matches!(plan.steps[0].method, Method::InvalidInput { .. }));
             assert!(plan.metadata.permissions.primary.is_empty());
+            let mut run = ActionExecution::for_action(&action, platform);
+            assert!(matches!(
+                run.next_step().unwrap().unwrap().1.method,
+                Method::InvalidInput { .. }
+            ));
+            assert_eq!(run.pending_permission_hints(), Some([].as_slice()));
         }
     }
     let unsupported = ActionRequest::new(ActionKind::SleepSystem, None).unwrap();
@@ -196,7 +306,7 @@ fn unsupported_windows_function_modifier_never_claims_an_execution_step() {
         let plan = Plan::for_action(&action, Platform::Windows);
         assert!(plan.steps.is_empty(), "{shortcut}");
         assert!(!plan.metadata.is_executable, "{shortcut}");
-        let mut run = ActionExecution::new(plan);
+        let mut run = ActionExecution::for_action(&action, Platform::Windows);
         assert!(run.next_step().unwrap().is_none(), "{shortcut}");
         let report = run.report().unwrap();
         assert!(matches!(
@@ -216,7 +326,7 @@ fn unsupported_windows_shortcut_rejects_the_whole_custom_plan() {
     let windows = Plan::from_steps(steps.clone(), Platform::Windows);
     assert!(windows.steps.is_empty());
     assert!(!windows.metadata.is_executable);
-    let mut run = ActionExecution::new(windows);
+    let mut run = ActionExecution::from_steps(steps.clone(), Platform::Windows);
     assert!(run.next_step().unwrap().is_none());
     let error = serde_json::json!({
         "status":"failure",

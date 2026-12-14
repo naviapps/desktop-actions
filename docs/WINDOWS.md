@@ -60,8 +60,9 @@ The Rust executor posts physical shortcuts with scan codes, uses Windows editing
 URLs/folders, launches explicit absolute `.exe` paths and delegates window control
 to WindowManagement. The input-free `action.editing.select-all` and
 `action.editing.find-in-app` use Ctrl+A and Ctrl+F through the editing virtual-key
-route. The target app decides how it handles Find. An explicit keyboard shortcut
-still uses scan codes.
+route. The target app decides how it handles Find. For an explicit keyboard
+shortcut, the plan carries the prepared HID usage and modifier bits. The executor
+maps the usage to a scan code, including the extended-key flag when required.
 `closeForegroundWindow` requests an ordinary close on the captured
 foreground window, rechecking its native handle/process/thread identity before the
 request. The application may prompt to save, refuse or close asynchronously; an accepted

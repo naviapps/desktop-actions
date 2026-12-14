@@ -4,6 +4,8 @@ extension ActionMethod {
   enum Kind: String, Codable {
     case invalidInput = "invalid-input"
     case keyEvent = "key-event"
+    case macosEditingKey = "macos-editing-key"
+    case windowsPhysicalKey = "windows-physical-key"
     case systemKey = "system-key"
     case keyboardShortcut = "keyboard-shortcut"
     case appleScript = "apple-script"
@@ -24,7 +26,7 @@ extension ActionMethod {
   }
   private enum Keys: String, CodingKey {
     case kind, keyCode, modifiers, code, value, source, launchesSystemEvents, usesAccessibility
-    case arguments, request, message
+    case arguments, request, message, letter, shift, usage
   }
   /// Decodes the tagged native instruction and its payload.
   public init(from decoder: Decoder) throws {
@@ -34,6 +36,14 @@ extension ActionMethod {
     case .keyEvent:
       self = try .keyEvent(
         virtualKeyCode: c.decode(UInt16.self, forKey: .keyCode),
+        modifiers: .init(rawValue: c.decode(UInt16.self, forKey: .modifiers)))
+    case .macosEditingKey:
+      self = try .macosEditingKey(
+        letter: c.decode(UInt8.self, forKey: .letter),
+        shift: c.decode(Bool.self, forKey: .shift))
+    case .windowsPhysicalKey:
+      self = try .windowsPhysicalKey(
+        usage: c.decode(UInt16.self, forKey: .usage),
         modifiers: .init(rawValue: c.decode(UInt16.self, forKey: .modifiers)))
     case .systemKey: self = try .systemKey(c.decode(UInt16.self, forKey: .code))
     case .keyboardShortcut:
@@ -74,6 +84,14 @@ extension ActionMethod {
       try c.encode(Kind.keyEvent, forKey: .kind)
       try c.encode(event.virtualKeyCode, forKey: .keyCode)
       try c.encode(event.modifiers.rawValue, forKey: .modifiers)
+    case .macosEditingKey(let letter, let shift):
+      try c.encode(Kind.macosEditingKey, forKey: .kind)
+      try c.encode(letter, forKey: .letter)
+      try c.encode(shift, forKey: .shift)
+    case .windowsPhysicalKey(let usage, let modifiers):
+      try c.encode(Kind.windowsPhysicalKey, forKey: .kind)
+      try c.encode(usage, forKey: .usage)
+      try c.encode(modifiers.rawValue, forKey: .modifiers)
     case .systemKey(let code):
       try c.encode(Kind.systemKey, forKey: .kind)
       try c.encode(code, forKey: .code)

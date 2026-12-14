@@ -89,9 +89,10 @@ final class ActionTextInputKindTests: XCTestCase {
     XCTAssertEqual(restored, .keyboardShortcut(bare))
     XCTAssertTrue(ActionPreflight.isExecutable(restored))
     for shortcut in [bare, "⌘\u{21A9}\u{FE0E}", "cmd+return"] {
-      let stroke = try XCTUnwrap(KeyboardShortcutParser.parse(shortcut))
-      XCTAssertEqual(stroke.virtualKeyCode, UInt16(kVK_Return))
-      XCTAssertEqual(stroke.modifiers, .command)
+      let plan = ActionPreflight.plan(for: .keyboardShortcut(shortcut))
+      XCTAssertEqual(
+        plan.steps.map(\.method),
+        [.keyEvent(virtualKeyCode: UInt16(kVK_Return), modifiers: .command)])
     }
   }
 }

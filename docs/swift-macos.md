@@ -100,9 +100,10 @@ Accessibility and host admission before calling the Rust adapter and checks
 task cancellation during dispatch. Rust resolves the logical letter and
 rechecks the selected input source, effective layout and hardware type under
 the posting lock before sending the pair. A missing, ambiguous or changed
-mapping returns an unsupported-action failure and posts nothing. Explicit
-keyboard shortcuts stay physical. Plan inspection reports the canonical
-physical instruction. The target app decides how to handle the shortcut.
+mapping returns an unsupported-action failure and posts nothing. The plan's
+`macosEditingKey` instruction identifies the logical letter and Shift state.
+Rust resolves explicit physical shortcuts to `keyEvent` instructions with ANSI
+key codes. The target app decides how to handle the shortcut.
 
 Child-process lifecycle and bounded I/O use Swift Subprocess. AppleScript uses an
 owned `osascript` process with bounded stderr instead of a detached `NSAppleScript`.

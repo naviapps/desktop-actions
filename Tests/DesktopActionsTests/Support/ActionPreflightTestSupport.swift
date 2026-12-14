@@ -14,28 +14,6 @@ struct KeyEventPlanExpectation {
 }
 
 extension XCTestCase {
-  func assertSingleAccessibilityKeyEventPlan(
-    _ expectation: KeyEventPlanExpectation,
-    file: StaticString = #filePath,
-    line: UInt = #line
-  ) {
-    let plan = ActionPreflight.plan(for: expectation.action)
-
-    XCTAssertEqual(plan.steps.count, 1, file: file, line: line)
-    XCTAssertEqual(
-      plan.permissionRequirements,
-      .init(primary: [.accessibility], fallback: []),
-      file: file,
-      line: line
-    )
-    assertKeyEventStep(
-      plan.steps.first,
-      matches: expectation,
-      file: file,
-      line: line
-    )
-  }
-
   func assertKeyEventStep(
     _ step: ActionStep?,
     matches expectation: KeyEventPlanExpectation,

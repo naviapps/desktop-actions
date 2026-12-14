@@ -114,7 +114,7 @@ static void planning(void) {
         desktop_actions_inspect((const uint8_t *)request, strlen(request), 0,
                                 DESKTOP_ACTIONS_INSPECT_ACTION_PLAN);
     char *copy = take_json_text(owner, NULL);
-    assert(strstr(copy, "\"keyCode\":8") && strstr(copy, "accessibility-key-event"));
+    assert(strstr(copy, "\"kind\":\"macos-editing-key\"") && strstr(copy, "accessibility-key-event"));
     free(copy);
     const char *bad = "[{\"method\":{\"kind\":\"hide-frontmost-application\",\"extra\":1}}]";
     owner = desktop_actions_inspect((const uint8_t *)bad, strlen(bad), 0,
@@ -143,7 +143,7 @@ static void planning(void) {
                                     DESKTOP_ACTIONS_INSPECT_ACTION_METADATA);
     copy = take_json_text(owner, NULL);
     assert(strstr(copy, "\"isExecutable\":true") && strstr(copy, "accessibility-key-event"));
-    assert(!strstr(copy, "keyCode"));
+    assert(!strstr(copy, "steps"));
     free(copy);
     expect_invalid_input(desktop_actions_inspect(invalid_utf8, sizeof invalid_utf8, 0,
                                                  DESKTOP_ACTIONS_INSPECT_KIND_METADATA));
@@ -173,12 +173,12 @@ static void action_run_ownership(void) {
     DesktopActionsJson *owner = desktop_actions_run_report(run);
     desktop_actions_run_destroy(run);
     desktop_actions_run_destroy(NULL);
-    char *legacy_instruction = take_json_text(instruction, NULL);
-    assert(strstr(legacy_instruction, "\"keyCode\":8"));
-    assert(!strstr(legacy_instruction, "requiredPermissions"));
-    assert(!strstr(legacy_instruction, "macosEditingLetter"));
-    assert(!strstr(legacy_instruction, "macosSyntheticKeyEventsOnly"));
-    free(legacy_instruction);
+    char *minimal_instruction = take_json_text(instruction, NULL);
+    assert(strstr(minimal_instruction,
+                  "\"kind\":\"macos-editing-key\",\"letter\":99,\"shift\":false"));
+    assert(!strstr(minimal_instruction, "requiredPermissions"));
+    assert(!strstr(minimal_instruction, "macosSyntheticKeyEventsOnly"));
+    free(minimal_instruction);
     char *copy = take_json_text(owner, NULL);
     assert(strstr(copy, "\"status\":\"success\""));
     free(copy);
@@ -194,10 +194,12 @@ static void action_run_ownership(void) {
         char *current_instruction = take_json_text(instruction, NULL);
         assert(strstr(current_instruction, permissions[target]));
         if (target == 0) {
-            assert(strstr(current_instruction, "\"macosEditingLetter\":99"));
+            assert(strstr(current_instruction,
+                          "\"kind\":\"macos-editing-key\",\"letter\":99,\"shift\":false"));
             assert(strstr(current_instruction, "\"macosSyntheticKeyEventsOnly\":true"));
         } else {
-            assert(!strstr(current_instruction, "macosEditingLetter"));
+            assert(strstr(current_instruction,
+                          "\"kind\":\"key-event\",\"keyCode\":67,\"modifiers\":8"));
             assert(strstr(current_instruction, "\"macosSyntheticKeyEventsOnly\":false"));
         }
         free(current_instruction);
@@ -226,13 +228,44 @@ static void action_run_ownership(void) {
     desktop_actions_run_destroy(empty);
 }
 
+static void keyboard_dispatch_contract(void) {
+    const struct {
+        const char *input;
+        uint32_t platform;
+        uint32_t kind;
+        const char *method;
+    } cases[] = {
+        {"{\"kind\":\"action.editing.redo\"}", 0, 0,
+         "\"kind\":\"macos-editing-key\",\"letter\":122,\"shift\":true"},
+        {"{\"kind\":\"action.keyboard.shortcut\",\"input\":\"ctrl+page-down\"}", 0, 0,
+         "\"kind\":\"key-event\",\"keyCode\":121,\"modifiers\":8"},
+        {"{\"kind\":\"action.keyboard.shortcut\",\"input\":\"ctrl+page-down\"}", 1, 0,
+         "\"kind\":\"windows-physical-key\",\"usage\":78,\"modifiers\":8"},
+        {"[{\"method\":{\"kind\":\"keyboard-shortcut\",\"value\":\"cmd+shift+z\"}"
+         "}]",
+         0, 1, "\"kind\":\"key-event\",\"keyCode\":6,\"modifiers\":3"},
+    };
+    for (size_t index = 0; index < sizeof(cases) / sizeof(cases[0]); ++index) {
+        const char *input = cases[index].input;
+        DesktopActionsActionRun *run = desktop_actions_run_create(
+            (const uint8_t *)input, strlen(input), cases[index].platform, cases[index].kind);
+        assert(run);
+        char *instruction = take_json_text(desktop_actions_run_next_with_permissions(run), NULL);
+        assert(strstr(instruction, cases[index].method));
+        free(instruction);
+        desktop_actions_run_destroy(run);
+    }
+}
+
 static void semantic_editing_contract(void) {
     const struct {
         const char *request;
-        const char *key_code[2];
+        const char *method[2];
     } cases[] = {
-        {"{\"kind\":\"action.editing.select-all\"}", {"\"keyCode\":0", "\"keyCode\":65"}},
-        {"{\"kind\":\"action.editing.find-in-app\"}", {"\"keyCode\":3", "\"keyCode\":70"}},
+        {"{\"kind\":\"action.editing.select-all\"}",
+         {"\"letter\":97,\"shift\":false", "\"keyCode\":65,\"modifiers\":8"}},
+        {"{\"kind\":\"action.editing.find-in-app\"}",
+         {"\"letter\":102,\"shift\":false", "\"keyCode\":70,\"modifiers\":8"}},
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
         const char *request = cases[i].request;
@@ -250,8 +283,7 @@ static void semantic_editing_contract(void) {
             owner = desktop_actions_inspect((const uint8_t *)request, strlen(request), platform,
                                             DESKTOP_ACTIONS_INSPECT_ACTION_PLAN);
             char *copy = take_json_text(owner, NULL);
-            assert(strstr(copy, cases[i].key_code[platform]));
-            assert(strstr(copy, platform == 0 ? "\"modifiers\":1" : "\"modifiers\":8"));
+            assert(strstr(copy, cases[i].method[platform]));
             assert((strstr(copy, "accessibility-key-event") != NULL) == (platform == 0));
             free(copy);
         }
@@ -353,6 +385,7 @@ int main(void) {
     planning();
     semantic_editing_contract();
     action_run_ownership();
+    keyboard_dispatch_contract();
     windows_lifetime_without_effects();
     result_codecs();
     const char *shortcut = "ctrl-page-down";

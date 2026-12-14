@@ -6,9 +6,13 @@ public enum ActionMethod: Codable, Sendable, Equatable, Hashable {
   case invalidInput(String)
   /// An adapter-specific native key event.
   case keyEvent(ActionKeyStroke)
+  /// Command and optional Shift with a lowercase ASCII letter in the active macOS layout.
+  case macosEditingKey(letter: UInt8, shift: Bool)
+  /// A physical Windows key identified by its USB HID usage.
+  case windowsPhysicalKey(usage: UInt16, modifiers: ActionModifiers)
   /// An adapter-specific media or system control key.
   case systemKey(UInt16)
-  /// A shortcut expressed in the shared physical-key syntax.
+  /// A shortcut for a supplied plan, resolved to a physical key during preparation.
   case keyEventFromKeyboardShortcut(String)
   /// An Apple Events script with the native preparation it needs.
   case appleScript(source: String, launchesSystemEvents: Bool, usesAccessibility: Bool)
@@ -49,6 +53,8 @@ extension ActionMethod {
     case text(Kind, UTF8Text)
     case empty(Kind)
     case keyEvent(ActionKeyStroke)
+    case macosEditingKey(UInt8, Bool)
+    case windowsPhysicalKey(UInt16, ActionModifiers)
     case systemKey(UInt16)
     case appleScript(UTF8Text, Bool, Bool)
     case screenCapture([UTF8Text])
@@ -59,6 +65,8 @@ extension ActionMethod {
     switch self {
     case .invalidInput(let value): .text(.invalidInput, UTF8Text(value))
     case .keyEvent(let value): .keyEvent(value)
+    case .macosEditingKey(let letter, let shift): .macosEditingKey(letter, shift)
+    case .windowsPhysicalKey(let usage, let modifiers): .windowsPhysicalKey(usage, modifiers)
     case .systemKey(let value): .systemKey(value)
     case .keyEventFromKeyboardShortcut(let value): .text(.keyboardShortcut, UTF8Text(value))
     case .appleScript(let source, let launches, let accessibility):

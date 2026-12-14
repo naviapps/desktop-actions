@@ -24,9 +24,11 @@ final class ActionExecutorEditingKeyboardTests: XCTestCase {
       let guardCalls = InvocationRecorder()
       let modifiers: ActionModifiers = shift ? [.command, .shift] : [.command]
       let flags: CGEventFlags = shift ? [.maskCommand, .maskShift] : .maskCommand
-      let method = ActionMethod.keyEvent(.init(virtualKeyCode: key, modifiers: modifiers))
+      let physicalMethod = ActionMethod.keyEvent(.init(virtualKeyCode: key, modifiers: modifiers))
 
-      XCTAssertEqual(ActionPreflight.plan(for: request).steps.map(\.method), [method])
+      XCTAssertEqual(
+        ActionPreflight.plan(for: request).steps.map(\.method),
+        [.macosEditingKey(letter: UInt8(letter), shift: shift)])
       let editing = try await executor.execute(
         request,
         beforeStep: {
@@ -40,7 +42,7 @@ final class ActionExecutorEditingKeyboardTests: XCTestCase {
       XCTAssertTrue(poster.postedEvents.isEmpty)
 
       let explicit = try await executor.execute(.keyboardShortcut(shortcut))
-      let raw = try await executor.execute(plan: .init(steps: [.init(method: method)]))
+      let raw = try await executor.execute(plan: .init(steps: [.init(method: physicalMethod)]))
       XCTAssertEqual(explicit.finalResult, .success, shortcut)
       XCTAssertEqual(raw.finalResult, .success, shortcut)
       XCTAssertEqual(poster.editingRequests.map(\.letter), [letter], shortcut)
