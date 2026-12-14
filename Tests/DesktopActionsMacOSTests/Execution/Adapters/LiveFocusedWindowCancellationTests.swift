@@ -22,7 +22,10 @@ final class LiveFocusedWindowCancellationTests: XCTestCase {
         effects.record()
         return .success
       }
-      _ = await controller.perform(operation)
+      _ = await controller.perform(operation) {
+        XCTFail("An injected effect must replace the native dispatch")
+        return .success
+      }
     }
 
     XCTAssertEqual(effects.invocationCount, Self.operations.count)
@@ -38,7 +41,10 @@ final class LiveFocusedWindowCancellationTests: XCTestCase {
     let task = Task.detached { @Sendable in
       withUnsafeCurrentTask { $0?.cancel() }
       for operation in operations {
-        _ = await controller.perform(operation)
+        _ = await controller.perform(operation) {
+          XCTFail("A cancelled controller must not invoke the native dispatch")
+          return .success
+        }
       }
     }
 

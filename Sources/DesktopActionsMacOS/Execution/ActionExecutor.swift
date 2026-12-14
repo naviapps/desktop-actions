@@ -86,7 +86,7 @@ public actor ActionExecutor {
           }
           result = failure
         } else {
-          result = try await execute(next.step.method)
+          result = try await execute(next, context: context)
         }
       }
       try checkCancellation()
@@ -101,9 +101,11 @@ public actor ActionExecutor {
     return report.outcome
   }
 
-  private func execute(_ method: ActionMethod) async throws(CancellationError) -> ActionResult {
+  private func execute(_ next: ActionExecutionContext.Next, context: ActionExecutionContext)
+    async throws(CancellationError) -> ActionResult
+  {
     try checkCancellation()
-    switch method {
+    switch next.step.method {
     case .invalidInput(let message):
       return invalidInputResult(message)
     case .keyEvent(let event):
@@ -134,7 +136,10 @@ public actor ActionExecutor {
     case .screenCapture(let arguments):
       return try await executeScreenCapture(arguments: arguments)
     case .windowing(let execution):
-      return try await executeWindowing(execution)
+      let id = next.id
+      return try await executeWindowing(execution) {
+        context.performFocusedWindow(execution, id: id)
+      }
     }
   }
 

@@ -45,8 +45,28 @@ package final class ActionExecutionContext: @unchecked Sendable {
   package func next() -> Next? {
     do {
       return try RustActionJSON.decode(
-        Next?.self, from: desktop_actions_run_next_with_permissions(owner))
+        Next?.self, from: desktop_actions_run_next(owner))
     } catch { preconditionFailure("Native action run sequencing mismatch: \(error)") }
+  }
+  @MainActor
+  package func performFocusedWindow(_ execution: WindowingExecution, id: UInt64) -> ActionResult {
+    let result: ActionResult
+    do {
+      result = ActionResult(
+        projection: try RustActionJSON.decode(
+          ActionResult.Projection.self,
+          from: desktop_actions_macos_perform_focused_window(owner, id)))
+    } catch {
+      return .failure(.internalError("Focused-window action failed: unexpected error: \(error)"))
+    }
+    guard case .failure(let error) = result, error.code == .notFound else { return result }
+    let screen =
+      if case .placeFocusedWindow(let request) = execution {
+        String(describing: request.display)
+      } else {
+        "containingWindow"
+      }
+    return .failure(.notFound("\(error.diagnosticMessage): \(screen)"))
   }
   package func record(_ result: ActionResult, id: UInt64, duration: Duration) {
     do {

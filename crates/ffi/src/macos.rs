@@ -1,86 +1,64 @@
-use crate::{DesktopActionsJson, invalid_data, invalid_input};
-use desktop_actions::{ActionError, ActionResult, ErrorCode, ErrorSpec, Method, Permission};
+use crate::{
+    DesktopActionsJson, invalid_data,
+    run::{DesktopActionsActionRun, WindowClaimError},
+};
+#[cfg(target_os = "macos")]
+use desktop_actions::Method;
+use desktop_actions::{ActionError, ActionResult, ErrorCode, ErrorSpec, Permission};
 
-/// Performs a window-placement or window-move Method on the macOS main thread.
-/// Returns an owned ActionResult. A missing display has code `not-found`.
-/// Other platforms return `unsupported-action` without resolving a window.
+/// Performs the outstanding focused-window instruction once on the macOS main
+/// thread. Returns an owned ActionResult. Wrong, stale or repeated claims fail.
+/// An off-main call or unsupported OS leaves the instruction outstanding.
 ///
 /// # Safety
-/// Input must be readable for length bytes. The caller owns permission prompting,
-/// application approval, and cancellation. This synchronous call may change a window.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn desktop_actions_macos_perform_focused_placement(
-    data: *const u8,
-    length: usize,
-) -> *mut DesktopActionsJson {
-    unsafe { perform_window_method(data, length, true) }
-}
-
-/// Performs a close, minimize, fullscreen toggle, placement, or move Method on the macOS
-/// main thread. Returns an owned ActionResult. Other platforms return `unsupported-action`.
-///
-/// # Safety
-/// Input must be readable for length bytes. The caller owns permission prompting,
-/// application approval, and cancellation. This synchronous call may change a window.
+/// The run must be live. Call after permission and host approval for this step.
+/// Do not record or destroy the run during this synchronous window operation.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn desktop_actions_macos_perform_focused_window(
-    data: *const u8,
-    length: usize,
+    run: *const DesktopActionsActionRun,
+    id: u64,
 ) -> *mut DesktopActionsJson {
-    unsafe { perform_window_method(data, length, false) }
-}
-
-unsafe fn perform_window_method(
-    data: *const u8,
-    length: usize,
-    placement_only: bool,
-) -> *mut DesktopActionsJson {
-    unsafe {
-        DesktopActionsJson::with_input(data, length, |bytes| {
-            let method = serde_json::from_slice::<Method>(bytes).map_err(invalid_data)?;
-            match method {
-                Method::WindowPlacement { .. } | Method::WindowMove { .. } => {}
-                Method::WindowClose {}
-                | Method::WindowMinimize {}
-                | Method::WindowToggleFullScreen {}
-                    if !placement_only => {}
-                _ => return Err(invalid_input()),
+    let Some(run) = (unsafe { run.as_ref() }) else {
+        return DesktopActionsJson::invalid();
+    };
+    #[cfg(target_os = "macos")]
+    let main = objc2::MainThreadMarker::new();
+    #[cfg(target_os = "macos")]
+    let can_dispatch = main.is_some();
+    #[cfg(not(target_os = "macos"))]
+    let can_dispatch = false;
+    let result = match run.take_focused_window(id, can_dispatch) {
+        Err(WindowClaimError::InvalidStep) => return DesktopActionsJson::invalid(),
+        Err(WindowClaimError::WrongThread { placement }) => {
+            if cfg!(target_os = "macos") {
+                let kind = if placement { "placement" } else { "operation" };
+                windowing_failure(format_args!(
+                    "native window {kind} requires the main thread"
+                ))
+            } else {
+                failure(
+                    ErrorCode::UnsupportedAction,
+                    "This instruction requires macOS.",
+                    None,
+                )
             }
-            serde_json::to_vec(&execute(method)).map_err(invalid_data)
-        })
-    }
-}
-
-#[cfg(not(target_os = "macos"))]
-fn execute(_: Method) -> ActionResult {
-    failure(
-        ErrorCode::UnsupportedAction,
-        "This instruction requires macOS.",
-        None,
-    )
+        }
+        #[cfg(target_os = "macos")]
+        Ok(method) => execute(main.expect("dispatch requires the main thread"), method),
+        #[cfg(not(target_os = "macos"))]
+        Ok(_) => unreachable!("dispatch requires macOS"),
+    };
+    DesktopActionsJson::result(serde_json::to_vec(&result).map_err(invalid_data))
 }
 
 #[cfg(target_os = "macos")]
-fn execute(method: Method) -> ActionResult {
+fn execute(main: objc2::MainThreadMarker, method: Method) -> ActionResult {
     use FocusedWindowCommand::{Close, Minimize, ToggleFullScreen};
     use window_management_macos::{
         DisplayFallback, FocusedWindowCommand, move_focused_window, perform_focused_window_command,
         place_focused_window,
     };
 
-    let Some(main) = objc2::MainThreadMarker::new() else {
-        let operation = if matches!(
-            method,
-            Method::WindowPlacement { .. } | Method::WindowMove { .. }
-        ) {
-            "placement"
-        } else {
-            "operation"
-        };
-        return windowing_failure(format_args!(
-            "native window {operation} requires the main thread"
-        ));
-    };
     let command = |command, operation| {
         perform_focused_window_command(main, command)
             .map_err(|error| map_accessibility_error(operation, error))
@@ -146,7 +124,6 @@ fn map_accessibility_error(
     }
 }
 
-#[cfg(target_os = "macos")]
 fn windowing_failure(reason: impl std::fmt::Display) -> ActionResult {
     failure(
         ErrorCode::InternalError,
@@ -201,64 +178,105 @@ fn accessibility_status(status: objc2_application_services::AXError) -> &'static
 mod tests {
     use super::*;
 
-    fn call(
-        entry: unsafe extern "C" fn(*const u8, usize) -> *mut DesktopActionsJson,
-        input: &[u8],
-    ) -> Box<DesktopActionsJson> {
-        unsafe { Box::from_raw(entry(input.as_ptr(), input.len())) }
+    use crate::run::{
+        desktop_actions_run_create, desktop_actions_run_next, desktop_actions_run_record,
+    };
+
+    fn run(steps: &[u8]) -> Box<DesktopActionsActionRun> {
+        let owner = unsafe { desktop_actions_run_create(steps.as_ptr(), steps.len(), 0, 1) };
+        assert!(!owner.is_null());
+        unsafe { Box::from_raw(owner) }
+    }
+
+    fn dispatch(run: &DesktopActionsActionRun, id: u64) -> Box<DesktopActionsJson> {
+        // Tests run off the main thread and cannot issue a macOS window request.
+        unsafe { Box::from_raw(desktop_actions_macos_perform_focused_window(run, id)) }
+    }
+
+    fn claim(run: &DesktopActionsActionRun) {
+        let step = unsafe { Box::from_raw(desktop_actions_run_next(run)) };
+        assert_eq!(step.code, 0);
     }
 
     #[test]
-    fn invalid_methods_cannot_dispatch() {
-        for input in [
-            b"null".as_slice(),
-            br#"{"kind":"hide-frontmost-application"}"#,
-        ] {
-            assert_eq!(
-                call(desktop_actions_macos_perform_focused_window, input).code,
-                1
-            );
-        }
-    }
+    fn current_claim_keeps_its_window_instruction_until_dispatch_or_record() {
+        let run = run(br#"[{"method":{"kind":"window-close"}},
+                           {"method":{"kind":"window-minimize"},"isFallback":true},
+                           {"method":{"kind":"hide-frontmost-application"},"isFallback":true}]"#);
+        let skipped = br#"{"status":"skipped","skipReason":"no-focused-window"}"#;
+        let record = |id, duration| unsafe {
+            desktop_actions_run_record(&*run, id, skipped.as_ptr(), skipped.len(), duration, 1)
+        };
 
-    #[test]
-    fn only_the_focused_window_entry_accepts_commands() {
-        for kind in [
-            "window-close",
-            "window-minimize",
-            "window-toggle-full-screen",
-        ] {
-            let input = format!(r#"{{"kind":"{kind}"}}"#);
-            assert_eq!(
-                call(
-                    desktop_actions_macos_perform_focused_placement,
-                    input.as_bytes()
+        assert_eq!(dispatch(&run, 1).code, 1);
+        claim(&run);
+        assert_eq!(dispatch(&run, 2).code, 1);
+        assert_eq!(record(1, -1.0), 1);
+        let blocked = dispatch(&run, 1);
+        assert_eq!(blocked.code, 0);
+        assert_eq!(
+            serde_json::from_slice::<ActionResult>(&blocked.data).unwrap(),
+            if cfg!(target_os = "macos") {
+                windowing_failure("native window operation requires the main thread")
+            } else {
+                failure(
+                    ErrorCode::UnsupportedAction,
+                    "This instruction requires macOS.",
+                    None,
                 )
-                .code,
-                1
-            );
-            // A Rust test worker is off the main thread, so it cannot issue an OS request.
-            let owner = call(
-                desktop_actions_macos_perform_focused_window,
-                input.as_bytes(),
-            );
-            assert_eq!(owner.code, 0);
-            assert_eq!(
-                serde_json::from_slice::<ActionResult>(&owner.data).unwrap(),
-                if cfg!(target_os = "macos") {
-                    failure(
-                        ErrorCode::InternalError,
-                        "Focused-window action failed: native window operation requires the main thread",
-                        None,
-                    )
-                } else {
-                    failure(
-                        ErrorCode::UnsupportedAction,
-                        "This instruction requires macOS.",
-                        None,
-                    )
-                },
-            );
+            },
+        );
+        // Consume the exact method without invoking a native effect.
+        assert!(matches!(
+            run.take_focused_window(1, true),
+            Ok(desktop_actions::Method::WindowClose {})
+        ));
+        assert_eq!(dispatch(&run, 1).code, 1);
+        assert_eq!(record(1, 0.0), 0);
+        claim(&run);
+        assert_eq!(dispatch(&run, 1).code, 1);
+        assert_eq!(dispatch(&run, 2).code, 0);
+        // Recording a host result without dispatching drops the pending method.
+        assert_eq!(record(2, 0.0), 0);
+        assert_eq!(dispatch(&run, 2).code, 1);
+        claim(&run);
+        assert_eq!(dispatch(&run, 3).code, 1);
+    }
+
+    #[test]
+    fn prepared_window_commands_remain_claimed_when_dispatch_cannot_run() {
+        for (method, operation) in [
+            (r#"{"kind":"window-toggle-full-screen"}"#, "operation"),
+            (
+                r#"{"kind":"window-placement","request":{"placement":{"kind":"fill"}}}"#,
+                "placement",
+            ),
+            (
+                r#"{"kind":"window-move","request":{"direction":"next"}}"#,
+                "placement",
+            ),
+        ] {
+            let steps = format!(r#"[{{"method":{method}}}]"#);
+            let run = run(steps.as_bytes());
+            claim(&run);
+            for _ in 0..2 {
+                let blocked = dispatch(&run, 1);
+                assert_eq!(blocked.code, 0);
+                assert_eq!(
+                    serde_json::from_slice::<ActionResult>(&blocked.data).unwrap(),
+                    if cfg!(target_os = "macos") {
+                        windowing_failure(format_args!(
+                            "native window {operation} requires the main thread"
+                        ))
+                    } else {
+                        failure(
+                            ErrorCode::UnsupportedAction,
+                            "This instruction requires macOS.",
+                            None,
+                        )
+                    },
+                );
+            }
         }
     }
 

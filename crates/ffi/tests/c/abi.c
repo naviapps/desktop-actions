@@ -163,6 +163,8 @@ static void action_run_ownership(void) {
     assert(run);
     DesktopActionsJson *instruction = desktop_actions_run_next(run);
     assert(desktop_actions_json_view(instruction).code == 0);
+    /* Keyboard steps cannot be dispatched by the focused-window adapter. */
+    expect_invalid_input(desktop_actions_macos_perform_focused_window(run, 1));
     const char *success = "{\"status\":\"success\"}";
     assert(desktop_actions_run_record(run, 1, (const uint8_t *)success, strlen(success), 0.25, 1) ==
            0);
@@ -173,12 +175,12 @@ static void action_run_ownership(void) {
     DesktopActionsJson *owner = desktop_actions_run_report(run);
     desktop_actions_run_destroy(run);
     desktop_actions_run_destroy(NULL);
-    char *minimal_instruction = take_json_text(instruction, NULL);
-    assert(strstr(minimal_instruction,
+    char *claimed_instruction = take_json_text(instruction, NULL);
+    assert(strstr(claimed_instruction,
                   "\"kind\":\"macos-editing-key\",\"letter\":99,\"shift\":false"));
-    assert(!strstr(minimal_instruction, "requiredPermissions"));
-    assert(!strstr(minimal_instruction, "macosSyntheticKeyEventsOnly"));
-    free(minimal_instruction);
+    assert(strstr(claimed_instruction, "\"requiredPermissions\":[\"accessibility\"]"));
+    assert(strstr(claimed_instruction, "\"macosSyntheticKeyEventsOnly\":true"));
+    free(claimed_instruction);
     char *copy = take_json_text(owner, NULL);
     assert(strstr(copy, "\"status\":\"success\""));
     free(copy);
@@ -188,7 +190,7 @@ static void action_run_ownership(void) {
     for (uint32_t target = 0; target < 2; target++) {
         run = desktop_actions_run_create((const uint8_t *)request, strlen(request), target, 0);
         assert(run);
-        instruction = desktop_actions_run_next_with_permissions(run);
+        instruction = desktop_actions_run_next(run);
         expect_invalid_input(desktop_actions_run_next(run));
         desktop_actions_run_destroy(run);
         char *current_instruction = take_json_text(instruction, NULL);
@@ -210,12 +212,12 @@ static void action_run_ownership(void) {
     assert(run);
     const char *denied = "{\"status\":\"failure\",\"error\":{\"code\":\"permission-denied\","
                          "\"diagnosticMessage\":\"Denied\",\"permission\":\"accessibility\"}}";
-    char *primary = take_json_text(desktop_actions_run_next_with_permissions(run), NULL);
+    char *primary = take_json_text(desktop_actions_run_next(run), NULL);
     assert(strstr(primary, "\"kind\":\"apple-script\""));
     assert(strstr(primary, "\"macosSyntheticKeyEventsOnly\":false"));
     free(primary);
     assert(desktop_actions_run_record(run, 1, (const uint8_t *)denied, strlen(denied), 0, 0) == 0);
-    char *fallback = take_json_text(desktop_actions_run_next_with_permissions(run), NULL);
+    char *fallback = take_json_text(desktop_actions_run_next(run), NULL);
     assert(strstr(fallback, "\"kind\":\"key-event\""));
     assert(strstr(fallback, "\"macosSyntheticKeyEventsOnly\":false"));
     free(fallback);
@@ -250,7 +252,7 @@ static void keyboard_dispatch_contract(void) {
         DesktopActionsActionRun *run = desktop_actions_run_create(
             (const uint8_t *)input, strlen(input), cases[index].platform, cases[index].kind);
         assert(run);
-        char *instruction = take_json_text(desktop_actions_run_next_with_permissions(run), NULL);
+        char *instruction = take_json_text(desktop_actions_run_next(run), NULL);
         assert(strstr(instruction, cases[index].method));
         free(instruction);
         desktop_actions_run_destroy(run);

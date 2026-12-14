@@ -413,12 +413,27 @@ impl ActionExecution {
         }
     }
 
+    /// Identifier of the claimed step until its result is accepted.
+    pub fn pending_step_id(&self) -> Option<u64> {
+        match &self.progress {
+            ExecutionProgress::Running {
+                attempts,
+                pending: Some(_),
+                ..
+            } => Some(attempts.len() as u64 + 1),
+            _ => None,
+        }
+    }
+
     pub fn record(
         &mut self,
         id: u64,
         result: ActionResult,
         duration: Option<f64>,
     ) -> Result<(), ExecutionError> {
+        if self.pending_step_id() != Some(id) {
+            return Err(ExecutionError::InvalidStep);
+        }
         let ExecutionProgress::Running {
             steps,
             attempts,
@@ -427,9 +442,6 @@ impl ActionExecution {
         else {
             return Err(ExecutionError::InvalidStep);
         };
-        if pending.is_none() || id != attempts.len() as u64 + 1 {
-            return Err(ExecutionError::InvalidStep);
-        }
         if !valid_duration(duration) {
             return Err(ExecutionError::InvalidDuration);
         }

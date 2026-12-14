@@ -4,7 +4,46 @@ use serde::{Serialize, Serializer};
 use std::sync::Mutex;
 
 /// Owned plan and result reducer. No native effects or callbacks occur under its lock.
-pub struct DesktopActionsActionRun(Mutex<ActionExecution>);
+pub struct DesktopActionsActionRun(Mutex<Run>);
+
+struct Run {
+    execution: ActionExecution,
+    focused_window: Option<Method>,
+}
+
+pub(super) enum WindowClaimError {
+    InvalidStep,
+    WrongThread { placement: bool },
+}
+
+impl DesktopActionsActionRun {
+    pub(super) fn take_focused_window(
+        &self,
+        id: u64,
+        can_dispatch: bool,
+    ) -> Result<Method, WindowClaimError> {
+        let mut run = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if run.execution.pending_step_id() != Some(id) {
+            return Err(WindowClaimError::InvalidStep);
+        }
+        let method = run
+            .focused_window
+            .as_ref()
+            .ok_or(WindowClaimError::InvalidStep)?;
+        if !can_dispatch {
+            return Err(WindowClaimError::WrongThread {
+                placement: matches!(
+                    method,
+                    Method::WindowPlacement { .. } | Method::WindowMove { .. }
+                ),
+            });
+        }
+        Ok(run
+            .focused_window
+            .take()
+            .expect("checked outstanding window method"))
+    }
+}
 
 /// Platform 0 selects macOS and 1 selects Windows.
 ///
@@ -43,31 +82,20 @@ pub unsafe extern "C" fn desktop_actions_run_create(
         },
         _ => return std::ptr::null_mut(),
     };
-    Box::into_raw(Box::new(DesktopActionsActionRun(Mutex::new(run))))
+    Box::into_raw(Box::new(DesktopActionsActionRun(Mutex::new(Run {
+        execution: run,
+        focused_window: None,
+    }))))
 }
+/// Claim a step with ordered requiredPermissions and macosSyntheticKeyEventsOnly.
+/// The Boolean classifies the complete macOS plan, including fallbacks.
 /// # Safety
 /// Run must be live. The returned owner contains JSON null at completion or an
-/// object with id and step. Claiming another step before recording the current one fails.
+/// object with its ID, instruction, and permissions. Claiming a new step before
+/// recording the current result fails.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn desktop_actions_run_next(
     run: *const DesktopActionsActionRun,
-) -> *mut DesktopActionsJson {
-    unsafe { next_step(run, false) }
-}
-/// # Safety
-/// Run must be live. Claims a step like desktop_actions_run_next, adding ordered
-/// requiredPermissions and macosSyntheticKeyEventsOnly to its object. The latter
-/// classifies the complete prepared macOS plan, including fallbacks.
-/// Completion and errors have the same shape as desktop_actions_run_next.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn desktop_actions_run_next_with_permissions(
-    run: *const DesktopActionsActionRun,
-) -> *mut DesktopActionsJson {
-    unsafe { next_step(run, true) }
-}
-unsafe fn next_step(
-    run: *const DesktopActionsActionRun,
-    include_permissions: bool,
 ) -> *mut DesktopActionsJson {
     let Some(run) = (unsafe { run.as_ref() }) else {
         return DesktopActionsJson::invalid();
@@ -80,33 +108,41 @@ unsafe fn next_step(
     }
     #[derive(Serialize)]
     #[serde(rename_all = "camelCase")]
-    struct Next {
+    struct Next<'a> {
         id: u64,
-        step: Step,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        required_permissions: Option<Permissions>,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        macos_synthetic_key_events_only: Option<bool>,
+        step: &'a Step,
+        required_permissions: Permissions,
+        macos_synthetic_key_events_only: bool,
     }
-    let mut state = run.0.lock().unwrap_or_else(|e| e.into_inner());
-    let Ok(step) = state.next_step() else {
+    let mut run = run.0.lock().unwrap_or_else(|e| e.into_inner());
+    let Ok(step) = run.execution.next_step() else {
         return DesktopActionsJson::invalid();
     };
-    let next = step.map(|(id, step)| Next {
+    let Some((id, step)) = step else {
+        return DesktopActionsJson::result(Ok(b"null".to_vec()));
+    };
+    let next = Next {
         id,
-        required_permissions: include_permissions.then(|| {
-            Permissions(
-                state
-                    .pending_permission_hints()
-                    .expect("native step claimed"),
-            )
-        }),
-        macos_synthetic_key_events_only: include_permissions
-            .then(|| state.macos_synthetic_key_events_only()),
-        step,
-    });
-    drop(state);
-    DesktopActionsJson::result(Ok(serde_json::to_vec(&next).expect("native step")))
+        step: &step,
+        required_permissions: Permissions(
+            run.execution
+                .pending_permission_hints()
+                .expect("native step claimed"),
+        ),
+        macos_synthetic_key_events_only: run.execution.macos_synthetic_key_events_only(),
+    };
+    let data = serde_json::to_vec(&next).expect("native step");
+    if run.execution.platform() == desktop_actions::Platform::Macos {
+        run.focused_window = match step.method {
+            Method::WindowPlacement { .. }
+            | Method::WindowMove { .. }
+            | Method::WindowClose {}
+            | Method::WindowMinimize {}
+            | Method::WindowToggleFullScreen {} => Some(step.method),
+            _ => None,
+        };
+    }
+    DesktopActionsJson::result(Ok(data))
 }
 /// # Safety
 /// Run and result bytes must be live. Zero means accepted; one means invalid input
@@ -133,13 +169,12 @@ pub unsafe extern "C" fn desktop_actions_run_record(
         return 1;
     };
     let duration = (has_duration == 1).then_some(duration_seconds);
-    u32::from(
-        run.0
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .record(id, result, duration)
-            .is_err(),
-    )
+    let mut run = run.0.lock().unwrap_or_else(|e| e.into_inner());
+    if run.execution.record(id, result, duration).is_err() {
+        return 1;
+    }
+    run.focused_window = None;
+    0
 }
 /// # Safety
 /// Run must be live. A completed report owns its outcome and callback metadata;
@@ -159,7 +194,8 @@ pub unsafe extern "C" fn desktop_actions_run_report(
         #[serde(skip_serializing_if = "Option::is_none")]
         automation_error_number: Option<i64>,
     }
-    let state = run.0.lock().unwrap_or_else(|e| e.into_inner());
+    let run = run.0.lock().unwrap_or_else(|e| e.into_inner());
+    let state = &run.execution;
     let (Ok(outcome), Ok(denial)) = (state.report_ref(), state.automation_denial()) else {
         return DesktopActionsJson::invalid();
     };

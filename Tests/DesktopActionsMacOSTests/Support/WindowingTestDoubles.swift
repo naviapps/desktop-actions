@@ -17,7 +17,9 @@ final class TestFocusedWindowController: FocusedWindowControlling, @unchecked Se
   }
 
   @MainActor
-  func perform(_ execution: WindowingExecution) -> ActionResult {
+  func perform(
+    _ execution: WindowingExecution, dispatch _: @MainActor @Sendable () -> ActionResult
+  ) -> ActionResult {
     lock.withLock {
       switch execution {
       case .closeForegroundWindow: closeCalls += 1
