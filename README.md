@@ -43,8 +43,7 @@ Check out the desired DesktopActions revision in a sibling directory. Install th
 [development tools](#development-and-validation) and run
 `mise run prepare-native` in the SDK checkout. This builds the universal
 DesktopActions framework and prepares DesktopApplications and WindowManagement
-at the revisions in `Cargo.lock`. Earlier revisions with bundled frameworks are
-available at their original Git pins.
+at the revisions in `Cargo.lock`.
 
 Use a local SwiftPM dependency to select `DesktopActions`, `DesktopActionsMacOS`
 or `DesktopActionsSwiftUI`. This example selects all three products and uses
@@ -125,9 +124,6 @@ return value distinguishes a sent pair, an unavailable layout and a failed
 or cancelled post. Copy each
 `desktop_actions_json_view` result before calling
 `desktop_actions_json_destroy` on its owner if the bytes are needed afterward.
-
-The [historical .NET guide](https://github.com/naviapps/desktop-actions/blob/0fe68e0a6b4b0968d9cf5e28ff860a3c8a94d4dc/bindings/dotnet/README.md)
-covers the previous NuGet package and its Window Management dependency.
 
 ## Inspect an action
 
