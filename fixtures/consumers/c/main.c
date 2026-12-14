@@ -33,7 +33,7 @@ static void copy_success(DesktopActionsJson *owner, char *response) {
 }
 
 int main(void) {
-    _Static_assert(DESKTOP_ACTIONS_ABI_VERSION == 10U, "The installed header must declare ABI 10");
+    _Static_assert(DESKTOP_ACTIONS_ABI_VERSION == 11U, "The installed header must declare ABI 11");
     assert(desktop_actions_abi_version() == DESKTOP_ACTIONS_ABI_VERSION);
     const unsigned marker = 73;
     assert(desktop_actions_macos_post_key_stroke(12, 0, &marker, reject_key_pair) == 0);

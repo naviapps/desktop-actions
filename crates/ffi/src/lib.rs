@@ -6,16 +6,13 @@ mod run;
 mod sequence;
 mod windows;
 use desktop_actions::{
-    ActionInput, ActionRequest, CodecError, CodecErrorCode, InputDescriptor, InputParameter,
-    catalog, macos_key_code,
-};
-use desktop_actions::{
-    ActionKind, ExecutionPool, KeyStroke, Plan, Platform, Step, SystemKey, Terminal, parse_shortcut,
+    ActionInput, ActionKind, ActionRequest, CodecError, CodecErrorCode, ExecutionPool,
+    InputDescriptor, InputParameter, Plan, Platform, Step, Terminal, catalog,
 };
 use std::sync::Mutex;
 
-/// Native ABI version for the C header and Swift and .NET bindings.
-pub const DESKTOP_ACTIONS_ABI_VERSION: u32 = 10u32;
+/// Native ABI version shared by the C header and its consumers.
+pub const DESKTOP_ACTIONS_ABI_VERSION: u32 = 11u32;
 
 pub const DESKTOP_ACTIONS_INSPECT_ACTION_PLAN: u32 = 0;
 pub const DESKTOP_ACTIONS_INSPECT_KIND_PLAN: u32 = 1;
@@ -325,82 +322,9 @@ pub unsafe extern "C" fn desktop_actions_json_destroy(owner: *mut DesktopActions
         drop(unsafe { Box::from_raw(owner) });
     }
 }
-/// Returns -1 when the physical usage has no supported macOS ANSI key mapping.
-#[unsafe(no_mangle)]
-pub extern "C" fn desktop_actions_macos_key_code(usage: u16) -> i32 {
-    macos_key_code(usage).map_or(-1, i32::from)
-}
-/// Returns -1 for an unknown action or unsupported mapping.
-///
-/// # Safety
-/// The canonical action identifier must be readable for length bytes. Platform 0
-/// selects macOS NX keys, 1 selects Windows virtual keys. No input is posted.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn desktop_actions_system_key(
-    data: *const u8,
-    length: usize,
-    platform: u32,
-) -> i32 {
-    let Some(bytes) = (unsafe { input_bytes(data, length) }) else {
-        return -1;
-    };
-    let key = std::str::from_utf8(bytes)
-        .ok()
-        .and_then(ActionKind::from_identifier)
-        .and_then(SystemKey::for_action);
-    key.and_then(|key| match platform {
-        0 => Some(key.macos_code()),
-        1 => key.windows_virtual_key(),
-        _ => None,
-    })
-    .map_or(-1, i32::from)
-}
 #[unsafe(no_mangle)]
 pub extern "C" fn desktop_actions_abi_version() -> u32 {
     DESKTOP_ACTIONS_ABI_VERSION
-}
-#[repr(C)]
-pub struct DesktopActionsKeyStroke {
-    pub usage: u16,
-    pub modifiers: u16,
-}
-impl From<KeyStroke> for DesktopActionsKeyStroke {
-    fn from(stroke: KeyStroke) -> Self {
-        Self {
-            usage: stroke.usage,
-            modifiers: stroke.modifiers,
-        }
-    }
-}
-#[repr(C)]
-pub struct DesktopActionsKeyResult {
-    pub code: u32,
-    pub stroke: DesktopActionsKeyStroke,
-}
-/// # Safety
-/// UTF-8 input must be null for zero length or readable/aligned for length bytes.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn desktop_actions_parse_shortcut(
-    data: *const u8,
-    length: usize,
-) -> DesktopActionsKeyResult {
-    let invalid = || DesktopActionsKeyResult {
-        code: 1,
-        stroke: DesktopActionsKeyStroke {
-            usage: 0,
-            modifiers: 0,
-        },
-    };
-    let Some(value) = (unsafe { input_bytes(data, length) }) else {
-        return invalid();
-    };
-    std::str::from_utf8(value)
-        .ok()
-        .and_then(parse_shortcut)
-        .map_or_else(invalid, |stroke| DesktopActionsKeyResult {
-            code: 0,
-            stroke: stroke.into(),
-        })
 }
 /// Owned execution pool. Terminal codes are 0 for no delivery, 1 for completed,
 /// 2 for cancelled and 3 for timed out.

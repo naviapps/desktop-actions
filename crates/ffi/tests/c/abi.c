@@ -243,6 +243,8 @@ static void keyboard_dispatch_contract(void) {
          "\"kind\":\"key-event\",\"keyCode\":121,\"modifiers\":8"},
         {"{\"kind\":\"action.keyboard.shortcut\",\"input\":\"ctrl+page-down\"}", 1, 0,
          "\"kind\":\"windows-physical-key\",\"usage\":78,\"modifiers\":8"},
+        {"{\"kind\":\"action.media.play-pause\"}", 0, 0, "\"kind\":\"system-key\",\"code\":16"},
+        {"{\"kind\":\"action.media.play-pause\"}", 1, 0, "\"kind\":\"system-key\",\"code\":179"},
         {"[{\"method\":{\"kind\":\"keyboard-shortcut\",\"value\":\"cmd+shift+z\"}"
          "}]",
          0, 1, "\"kind\":\"key-event\",\"keyCode\":6,\"modifiers\":3"},
@@ -375,7 +377,6 @@ static void ordered_sequences(void) {
 int main(void) {
     ordered_sequences();
     assert(desktop_actions_abi_version() == DESKTOP_ACTIONS_ABI_VERSION);
-    assert(sizeof(DesktopActionsKeyStroke) == 4 && sizeof(DesktopActionsKeyResult) == 8);
     assert(sizeof(DesktopActionsJsonView) == 32 && offsetof(DesktopActionsJsonView, data) == 16);
     DesktopActionsJson *catalog = desktop_actions_catalog();
     DesktopActionsJsonView view = desktop_actions_json_view(catalog);
@@ -390,17 +391,6 @@ int main(void) {
     keyboard_dispatch_contract();
     windows_lifetime_without_effects();
     result_codecs();
-    const char *shortcut = "ctrl-page-down";
-    DesktopActionsKeyResult key =
-        desktop_actions_parse_shortcut((const uint8_t *)shortcut, strlen(shortcut));
-    assert(key.code == 0 && key.stroke.usage == 0x4e && key.stroke.modifiers == 8);
-    assert(desktop_actions_macos_key_code(key.stroke.usage) == 0x79);
-    assert(desktop_actions_macos_key_code(0xffff) == -1);
-    const char *media = "action.media.play-pause";
-    assert(desktop_actions_system_key((const uint8_t *)media, strlen(media), 0) == 16);
-    assert(desktop_actions_system_key((const uint8_t *)media, strlen(media), 1) == 0xb3);
-    assert(desktop_actions_system_key((const uint8_t *)media, strlen(media), 99) == -1);
-    assert(desktop_actions_system_key(NULL, 0, 0) == -1);
     assert(desktop_actions_execution_create(0, 10) == NULL);
     assert(desktop_actions_execution_create(1, 0) == NULL);
     DesktopActionsExecutionPool *pool = desktop_actions_execution_create(1, 10);
