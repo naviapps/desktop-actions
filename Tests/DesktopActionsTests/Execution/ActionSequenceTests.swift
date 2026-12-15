@@ -42,6 +42,20 @@ final class ActionSequenceTests: XCTestCase {
     XCTAssertFalse(report.allActionsSucceeded)
   }
 
+  @MainActor
+  func testHostSequenceUsesTheSuppliedSliceAndStopsAtCapacityRejection() async {
+    let steps = ["discarded", "host", "native", "unreachable"]
+    var delivered: [String] = []
+    let report = await ActionRunner.runSequence(steps[1...], failureBehavior: .continue) { step in
+      delivered.append(step)
+      return step == "native" ? .busy : .completed(Self.success)
+    }
+    XCTAssertEqual(delivered, ["host", "native"])
+    XCTAssertEqual(report.status, .busy)
+    XCTAssertEqual(report.results, [.completed(Self.success), .busy])
+    XCTAssertFalse(report.allActionsSucceeded)
+  }
+
   func testAlreadyCancelledSequenceDoesNotInvokeWork() async throws {
     let runner = try ActionRunner(maximumConcurrentExecutions: 1, timeout: .seconds(2))
     let task = Task { @Sendable in

@@ -191,6 +191,10 @@ captured sequences complete successfully without invoking an operation.
 Rust owns order, continuation and aggregate success. Bindings retain immutable
 request and result values.
 Hosts retain custom commands, permission guidance, logging and deadline exemptions.
+Use the static `ActionRunner.runSequence` with a collection when host commands
+and desktop requests share one sequence. The callback supplies the delivery for
+each step and can use `runner.run` for desktop requests that need worker capacity
+and a deadline.
 
 ## Coding
 

@@ -12,15 +12,27 @@ extension ActionRunner {
     operation:
       @escaping @Sendable (ActionRequest) async throws(CancellationError) -> ActionExecutionReport
   ) async -> ActionSequenceReport {
-    let sequence = SequenceState(count: actions.count, failureBehavior: failureBehavior)
+    await Self.runSequence(actions, failureBehavior: failureBehavior) { action in
+      await run(action, exemptFromTimeout: exemptFromTimeout(action), operation: operation)
+    }
+  }
+
+  /// Runs a host sequence through the same Rust state machine.
+  /// The operation executes in caller isolation and supplies each step's delivery.
+  /// Use the bounded runner for native work and report host-local steps directly.
+  public static func runSequence<Steps: RandomAccessCollection>(
+    _ steps: Steps, failureBehavior: ActionSequenceFailureBehavior,
+    isolation _: isolated (any Actor)? = #isolation,
+    operation: (Steps.Element) async -> ActionRunResult
+  ) async -> ActionSequenceReport where Steps.Element: Sendable {
+    let sequence = SequenceState(count: steps.count, failureBehavior: failureBehavior)
     var results: [ActionRunResult] = []
     while true {
       if Task.isCancelled { desktop_actions_sequence_cancel(sequence.handle) }
       let id = desktop_actions_sequence_next(sequence.handle)
       guard id != 0 else { break }
-      let action = actions[id - 1]
-      let result = await run(
-        action, exemptFromTimeout: exemptFromTimeout(action), operation: operation)
+      let index = steps.index(steps.startIndex, offsetBy: id - 1)
+      let result = await operation(steps[index])
       precondition(desktop_actions_sequence_record(sequence.handle, id, result.sequenceCode) == 0)
       results.append(result)
     }
