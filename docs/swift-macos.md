@@ -110,6 +110,8 @@ Rust owns the `osascript`, `screencapture` and `shortcuts list` child processes.
 Swift awaits a blocking worker and forwards task cancellation. Rust bounds the
 one selected output stream and waits for the owned child to exit before returning.
 AppleScript preserves the native number and discards the captured error text.
+The Shortcuts catalog checks the executable and decodes, deduplicates and sorts
+the returned names in Rust before delivering them to Swift.
 Child output and command arguments stay out of logs and diagnostics.
 Screen-capture plans pass `-p` to use the system's configured destination and
 capture settings instead of requiring a caller-supplied file path.

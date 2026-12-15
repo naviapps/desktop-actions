@@ -37,35 +37,25 @@ public struct ShortcutsCatalog: Sendable {
   /// before returning after cancellation, timeout, or output overflow. Stderr and
   /// partial output are discarded and never included in errors or logs.
   public func shortcutNames() async throws -> [String] {
-    try Task.checkCancellation()
-    guard FileManager.default.isExecutableFile(atPath: executableURL.path) else {
-      throw ShortcutsCatalogError.unavailable
-    }
     let result: MacOSSubprocess.Completion
     do {
       result = try await MacOSSubprocess.run(
-        executable: executableURL, arguments: ["list"], capture: .stdout,
+        executable: executableURL, arguments: [], capture: .shortcuts,
         maximumOutputBytes: UInt64(maximumOutputByteCount), timeout: timeout)
     } catch let failure as MacOSSubprocess.Failure {
       switch failure {
       case .timedOut: throw ShortcutsCatalogError.timedOut
       case .outputLimitExceeded: throw ShortcutsCatalogError.outputLimitExceeded
       case .executionFailed: throw ShortcutsCatalogError.executionFailed
+      case .unavailable: throw ShortcutsCatalogError.unavailable
+      case .invalidOutput: throw ShortcutsCatalogError.invalidOutput
       }
     }
     try Task.checkCancellation()
-    guard result.succeeded else { throw ShortcutsCatalogError.executionFailed }
-    guard let output = result.output else { throw ShortcutsCatalogError.invalidOutput }
-    var seen: Set<Data> = []
-    let names = output.components(separatedBy: .newlines).filter { name in
-      !name.isEmpty && seen.insert(Data(name.utf8)).inserted
+    guard result.succeeded, let names = result.shortcutNames else {
+      throw ShortcutsCatalogError.executionFailed
     }
-    return names.sorted {
-      let comparison = $0.localizedCaseInsensitiveCompare($1)
-      guard comparison == .orderedSame else { return comparison == .orderedAscending }
-      if $0 != $1 { return $0 < $1 }
-      return $0.utf8.lexicographicallyPrecedes($1.utf8)
-    }
+    return names
   }
 }
 

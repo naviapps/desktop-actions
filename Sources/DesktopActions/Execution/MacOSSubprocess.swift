@@ -4,12 +4,12 @@ import Foundation
 
 package enum MacOSSubprocess {
   package enum Capture: String, Encodable, Sendable {
-    case none, stdout
+    case none, shortcuts
     case appleScriptError = "apple-script-error"
   }
 
   package enum Failure: Error {
-    case timedOut, outputLimitExceeded, executionFailed
+    case timedOut, outputLimitExceeded, executionFailed, unavailable, invalidOutput
   }
 
   package struct Completion: Sendable {
@@ -19,7 +19,7 @@ package enum MacOSSubprocess {
     }
 
     package let termination: Termination
-    package let output: String?
+    package let shortcutNames: [String]?
     package let errorNumber: Int?
 
     package var succeeded: Bool {
@@ -59,11 +59,14 @@ package enum MacOSSubprocess {
       let termination: Completion.Termination =
         reply.status == .exited ? .exited(status) : .signaled(status)
       return Completion(
-        termination: termination, output: reply.output, errorNumber: reply.errorNumber)
+        termination: termination, shortcutNames: reply.shortcutNames,
+        errorNumber: reply.errorNumber)
     case .cancelled: throw CancellationError()
     case .timedOut: throw Failure.timedOut
     case .outputLimitExceeded: throw Failure.outputLimitExceeded
     case .executionFailed: throw Failure.executionFailed
+    case .unavailable: throw Failure.unavailable
+    case .invalidOutput: throw Failure.invalidOutput
     }
   }
 
@@ -77,15 +80,16 @@ package enum MacOSSubprocess {
 
   private struct Reply: Decodable, Sendable {
     enum Status: String, Decodable, Sendable {
-      case exited, signaled, cancelled
+      case exited, signaled, cancelled, unavailable
       case timedOut = "timed-out"
       case outputLimitExceeded = "output-limit-exceeded"
       case executionFailed = "execution-failed"
+      case invalidOutput = "invalid-output"
     }
 
     let status: Status
     let terminationStatus: Int32?
-    let output: String?
+    let shortcutNames: [String]?
     let errorNumber: Int?
   }
 

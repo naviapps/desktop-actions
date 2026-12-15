@@ -1,4 +1,5 @@
 mod child;
+mod shortcuts;
 
 use child::Child;
 use serde::{Deserialize, Serialize};
@@ -23,7 +24,7 @@ const CANCEL_EVENT: usize = 1;
 #[serde(rename_all = "kebab-case")]
 enum Capture {
     None,
-    Stdout,
+    Shortcuts,
     AppleScriptError,
 }
 
@@ -45,6 +46,7 @@ impl Request {
                 .arguments
                 .iter()
                 .all(|argument| !argument.contains('\0'))
+            && (self.capture != Capture::Shortcuts || self.arguments.is_empty())
             && (self.capture == Capture::None) == (self.maximum_output_bytes == 0)
     }
 }
@@ -58,6 +60,8 @@ enum Status {
     TimedOut,
     OutputLimitExceeded,
     ExecutionFailed,
+    Unavailable,
+    InvalidOutput,
 }
 
 #[derive(Serialize)]
@@ -67,7 +71,7 @@ pub(super) struct Outcome {
     #[serde(skip_serializing_if = "Option::is_none")]
     termination_status: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    output: Option<String>,
+    shortcut_names: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     error_number: Option<i64>,
 }
@@ -77,14 +81,14 @@ impl From<Status> for Outcome {
         Self {
             status,
             termination_status: None,
-            output: None,
+            shortcut_names: None,
             error_number: None,
         }
     }
 }
 
 impl Outcome {
-    fn completed(exit: ExitStatus, capture: Capture, mut bytes: Vec<u8>) -> Self {
+    fn completed(exit: ExitStatus, capture: Capture, bytes: Vec<u8>) -> Self {
         let mut result = if let Some(code) = exit.code() {
             Self {
                 termination_status: Some(code),
@@ -99,17 +103,16 @@ impl Outcome {
             return Status::ExecutionFailed.into();
         };
         match capture {
-            Capture::Stdout if exit.success() => {
-                // Match Foundation's UTF-8 decoder by consuming one leading byte order mark.
-                if bytes.starts_with(b"\xef\xbb\xbf") {
-                    bytes.drain(..3);
-                }
-                result.output = String::from_utf8(bytes).ok();
+            Capture::Shortcuts if exit.success() => {
+                let Some(names) = shortcuts::names(&bytes) else {
+                    return Status::InvalidOutput.into();
+                };
+                result.shortcut_names = Some(names);
             }
             Capture::AppleScriptError if !exit.success() => {
                 result.error_number = apple_script_number(&bytes);
             }
-            Capture::Stdout | Capture::AppleScriptError | Capture::None => {}
+            Capture::Shortcuts | Capture::AppleScriptError | Capture::None => {}
         }
         result
     }
@@ -157,7 +160,7 @@ impl Control {
             .change(CANCEL_EVENT, libc::EVFILT_USER, 0, libc::NOTE_TRIGGER);
     }
 
-    pub(super) fn run(&self, request: Request) -> Option<Outcome> {
+    pub(super) fn run(&self, mut request: Request) -> Option<Outcome> {
         if !request.valid() || self.admitted.swap(true, Ordering::AcqRel) {
             return None;
         }
@@ -169,7 +172,16 @@ impl Control {
         }
         let capture = match request.capture {
             Capture::None => None,
-            Capture::Stdout => Some(libc::STDOUT_FILENO),
+            Capture::Shortcuts => {
+                if !shortcuts::is_executable(&request.executable) {
+                    return Some(Status::Unavailable.into());
+                }
+                request.arguments.push("list".into());
+                if let Some(status) = self.stop_reason(deadline) {
+                    return Some(status.into());
+                }
+                Some(libc::STDOUT_FILENO)
+            }
             Capture::AppleScriptError => Some(libc::STDERR_FILENO),
         };
         let Ok((mut child, pipe)) = Child::spawn(&request.executable, &request.arguments, capture)
@@ -179,7 +191,10 @@ impl Control {
         let result = self
             .collect(&mut child, pipe, &request, deadline)
             .unwrap_or_else(|_| Status::ExecutionFailed.into());
-        if !matches!(result.status, Status::Exited | Status::Signaled) {
+        if !matches!(
+            result.status,
+            Status::Exited | Status::Signaled | Status::InvalidOutput
+        ) {
             self.allow_graceful_shutdown(&mut child);
         }
         // The owner's destructor reaps even if setup, pipe reads or the wait failed.
@@ -426,18 +441,18 @@ mod tests {
                     executable: "/bin/sh".into(),
                     arguments: vec![
                         "-c".into(),
-                        "test ! -e \"/dev/fd/$1\" && printf 'stdio ready'".into(),
+                        "test ! -e \"/dev/fd/$1\" || exit 4; printf 'stdio ready (-1743)' >&2; exit 3".into(),
                         "owned-descriptor-test".into(),
                         unrelated.as_raw_fd().to_string(),
                     ],
-                    capture: Capture::Stdout,
+                    capture: Capture::AppleScriptError,
                     maximum_output_bytes: 32,
                     timeout_nanoseconds: Some(3_000_000_000),
                 })
                 .unwrap();
             assert!(result.status == Status::Exited);
-            assert_eq!(result.termination_status, Some(0));
-            assert_eq!(result.output.as_deref(), Some("stdio ready"));
+            assert_eq!(result.termination_status, Some(3));
+            assert_eq!(result.error_number, Some(-1743));
         };
         thread::scope(|scope| {
             scope.spawn(test_descriptor);
@@ -451,14 +466,14 @@ mod tests {
             .unwrap()
             .run(Request {
                 executable: "/bin/sh".into(),
-                // The fixture leaves a short-lived owned child holding stdout after its shell exits.
+                // The fixture leaves a short-lived owned child holding stderr after its shell exits.
                 arguments: ["-c", "/bin/sleep 0.4 & exit 0"].map(str::to_owned).into(),
-                capture: Capture::Stdout,
+                capture: Capture::AppleScriptError,
                 maximum_output_bytes: 32,
                 timeout_nanoseconds: Some(100_000_000),
             })
             .unwrap();
         assert!(result.status == Status::TimedOut);
-        assert!(result.output.is_none());
+        assert!(result.error_number.is_none());
     }
 }

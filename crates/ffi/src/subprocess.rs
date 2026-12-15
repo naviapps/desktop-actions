@@ -35,6 +35,8 @@ pub unsafe extern "C" fn desktop_actions_macos_subprocess_cancel(
 
 /// Runs one literal absolute executable with inherited environment and working
 /// directory. The request selects a single bounded capture or discards output.
+/// The `shortcuts` capture takes no arguments and runs `list`, returning sorted
+/// `shortcutNames` on success. Captured process output is never returned verbatim.
 /// Cancellation, timeout or capture failure reaps the owned child before returning.
 /// Call on a blocking worker. Returns an owned JSON outcome without command text.
 ///

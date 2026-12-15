@@ -36,6 +36,15 @@ final class ShortcutsCatalogTests: XCTestCase {
       [decomposed, composed].map { Data($0.utf8) })
   }
 
+  func testListingUsesLiteralListArgumentAndFoundationNewlineSet() async throws {
+    let fixture = try makeTemporaryExecutable(
+      "[ \"$#\" -eq 1 ] && [ \"$1\" = list ] || exit 2\n"
+        + "printf 'Alpha\\rBeta\\r\\nDelta\\013Epsilon\\014Gamma\\302\\205Kappa\\342\\200\\250Zeta\\342\\200\\251Alpha\\n'"
+    )
+    let names = try await ShortcutsCatalog(executableURL: fixture).shortcutNames()
+    XCTAssertEqual(names, ["Alpha", "Beta", "Delta", "Epsilon", "Gamma", "Kappa", "Zeta"])
+  }
+
   func testOutputLargerThanPipeBufferIsDrainedBeforeWaitingForExit() async throws {
     let fixture = try makeTemporaryExecutable(
       "/usr/bin/awk 'BEGIN { for (i=0; i<30000; i++) print \"Alpha\"; }'")

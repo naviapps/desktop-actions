@@ -45,4 +45,10 @@ objc2-core-graphics = { version = "=0.3.2", default-features = false, features =
   "CGEventTypes",
   "CGRemoteOperation",
 ] }
+objc2-foundation = { version = "=0.3.2", default-features = false, features = [
+  "NSData",
+  "NSFileManager",
+  "NSObjCRuntime",
+  "NSString",
+] }
 window-management-macos.workspace = true
