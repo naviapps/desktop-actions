@@ -485,7 +485,7 @@ checksum = "3a3b425286980a367278453f3b6d28cdcb134b574e5a35824a6ff5eebad50bb6"
 [[package]]
 name = "window-management"
 version = "0.1.0"
-source = "git+https://github.com/naviapps/window-management.git?rev=a4691d97aec67095a057cfeebc50f2a757b23c56#a4691d97aec67095a057cfeebc50f2a757b23c56"
+source = "git+https://github.com/naviapps/window-management.git?rev=498d208033d808ed8f69c00a316767be76bddcbf#498d208033d808ed8f69c00a316767be76bddcbf"
 dependencies = [
  "num-bigint",
  "serde",
@@ -494,7 +494,7 @@ dependencies = [
 [[package]]
 name = "window-management-windows"
 version = "0.1.0"
-source = "git+https://github.com/naviapps/window-management.git?rev=a4691d97aec67095a057cfeebc50f2a757b23c56#a4691d97aec67095a057cfeebc50f2a757b23c56"
+source = "git+https://github.com/naviapps/window-management.git?rev=498d208033d808ed8f69c00a316767be76bddcbf#498d208033d808ed8f69c00a316767be76bddcbf"
 dependencies = [
  "window-management",
  "windows-sys",
