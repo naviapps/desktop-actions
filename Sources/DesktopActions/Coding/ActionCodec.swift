@@ -23,7 +23,7 @@ extension ActionEnvelope: Codable {
     // Rust already validated the original action with its envelope. Use the caller's
     // decoder to read the nested value, then project it without revalidating it.
     let wire = try container.decode(ActionWireValue.self, forKey: .action)
-    self.action = try ActionRequest(projecting: wire.decode(ActionRequest.Projection.self))
+    self.action = ActionRequest(projecting: try wire.decode(ActionRequest.Projection.self))
   }
 
   func encode(to encoder: Encoder) throws {
@@ -70,7 +70,7 @@ public enum ActionCodec {
 
   /// Decodes the original JSON bytes of a bare action using the shared Rust codec.
   public static func decodeRequest(_ data: Data) throws -> ActionRequest {
-    try ActionRequest(projecting: RustActionJSON.decodeRequest(data))
+    ActionRequest(projecting: try RustActionJSON.decodeRequest(data))
   }
 
   /// Decodes the original JSON bytes of a standalone tagged input using the shared Rust codec.

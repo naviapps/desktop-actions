@@ -68,6 +68,23 @@ final class ActionCodingTests: XCTestCase {
     }
   }
 
+  func testCodingAndPlanningRejectInvalidDraftInput() {
+    let drafts: [ActionRequest] = [
+      .init(kind: .copy, rawInput: .string("unexpected input")),
+      .init(kind: .openURL),
+      .init(kind: .windowPlacement, rawInput: .windowMove(.init(direction: .next))),
+    ]
+    for draft in drafts {
+      XCTAssertThrowsError(try ActionCodec.encode(draft))
+      for platform in [ActionPlatform.macOS, .windows] {
+        XCTAssertFalse(ActionPreflight.isExecutable(draft, on: platform))
+        guard case .invalidInput = draft.plan(for: platform).steps.first?.method else {
+          return XCTFail("Expected an invalid input instruction for \(draft.kind)")
+        }
+      }
+    }
+  }
+
   func testValidationInputRetainsUnnormalizedStringsInABatch() throws {
     let valid = ActionRequest.openURL("  https://example.com  ")
     let blank = ActionRequest.openURL("  ")

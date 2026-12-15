@@ -205,8 +205,12 @@ Codable error comes from native validation, its underlying error is an
 `ActionCodecError`. The original-byte codec exposes that error directly.
 
 Swift `ActionRequest` and `ActionInput` compare and hash text by exact UTF-8 bytes.
-Direct enum cases keep raw whitespace in identity. The `input` property, coding
-and planning apply Rust normalization.
+`ActionRequest` stores an `ActionKind` and a typed optional `rawInput`.
+Its direct initializer and convenience constructors keep draft inputs, including
+raw whitespace, in identity. Use the kind's `makeAction` methods to validate a
+draft before storing it. The `input` property normalizes its value.
+Coding and planning also check that the input matches the kind. To inspect an input, match `request.kind` and
+`request.rawInput`.
 
 ## Windowing
 

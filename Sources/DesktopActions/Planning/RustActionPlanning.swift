@@ -21,7 +21,7 @@ enum RustActionPlanning {
         mode: UInt32(DESKTOP_ACTIONS_INSPECT_ACTION_PLAN))
       return makePlan(report, on: platform)
     } catch let error as ActionCodecError {
-      // Swift enum cases can contain invalid direct input. Preserve the Rust error
+      // Direct requests can contain invalid draft input. Preserve the Rust error
       // as a non-executable failure instruction instead of entering a native effect.
       return .init(
         steps: [.init(method: .invalidInput(error.localizedDescription))], platform: platform)

@@ -2,65 +2,15 @@ import Foundation
 import WindowManagement
 
 extension ActionRequest {
-  /// Decodes through the shared codec, then projects the canonical value into Swift cases.
+  /// Decodes through the shared Rust codec.
   public init(from decoder: Decoder) throws {
     let projection = try ActionWireValue.readNormalizedJSON(
       from: decoder, normalize: RustActionJSON.decodeRequest)
-    try self.init(projecting: projection)
+    self.init(projecting: projection)
   }
 
-  // This switch only projects canonical Rust values into typed Swift cases.
-  // Creation never calls back into the factory or duplicates input-shape policy.
-  init(projecting value: Projection) throws {
-    switch value.kind {
-    case .minimizeFocusedWindow: self = .minimizeFocusedWindow
-    case .toggleFocusedWindowFullScreen: self = .toggleFocusedWindowFullScreen
-    case .closeForegroundWindow: self = .closeForegroundWindow
-    case .copy: self = .copy
-    case .paste: self = .paste
-    case .cut: self = .cut
-    case .undo: self = .undo
-    case .redo: self = .redo
-    case .selectAll: self = .selectAll
-    case .findInApp: self = .findInApp
-    case .hideFrontmostApplication: self = .hideFrontmostApplication
-    case .quitFrontmostApplication: self = .quitFrontmostApplication
-    case .volumeUp: self = .volumeUp
-    case .volumeDown: self = .volumeDown
-    case .toggleAudioMute: self = .toggleAudioMute
-    case .mediaPlayPause: self = .mediaPlayPause
-    case .mediaNext: self = .mediaNext
-    case .mediaPrevious: self = .mediaPrevious
-    case .showWindowOverview: self = .showWindowOverview
-    case .showDesktop: self = .showDesktop
-    case .lockScreen: self = .lockScreen
-    case .sleepSystem: self = .sleepSystem
-    case .switchToNextVirtualDesktop: self = .switchToNextVirtualDesktop
-    case .switchToPreviousVirtualDesktop: self = .switchToPreviousVirtualDesktop
-    case .missionControlAppExpose: self = .missionControlAppExpose
-    case .brightnessUp: self = .brightnessUp
-    case .brightnessDown: self = .brightnessDown
-    case .toggleAppearance: self = .toggleAppearance
-    case .showNotificationCenter: self = .showNotificationCenter
-    case .captureScreenFull: self = .captureScreenFull
-    case .captureScreenSelection: self = .captureScreenSelection
-    case .captureScreenWindow: self = .captureScreenWindow
-    case .keyboardShortcut: self = .keyboardShortcut(try value.stringInput())
-    case .openURL: self = .openURL(try value.stringInput())
-    case .launchApplication: self = .launchApplication(try value.stringInput())
-    case .runShortcut: self = .runShortcut(try value.stringInput())
-    case .openFolder: self = .openFolder(try value.stringInput())
-    case .windowPlacement:
-      guard case .windowPlacement(let request)? = value.input else {
-        throw ActionCodecError.invalidData("Native window placement projection mismatch.")
-      }
-      self = .windowPlacement(request)
-    case .windowMove:
-      guard case .windowMove(let request)? = value.input else {
-        throw ActionCodecError.invalidData("Native window movement projection mismatch.")
-      }
-      self = .windowMove(request)
-    }
+  init(projecting value: Projection) {
+    self.init(kind: value.kind, rawInput: value.input)
   }
 
   /// Encodes the Rust-normalized action through the caller's Codable container.
@@ -98,12 +48,6 @@ extension ActionRequest {
         input = try .windowPlacement(c.decode(WindowPlacementRequest.self, forKey: .input))
       case .windowMove: input = try .windowMove(c.decode(WindowMoveRequest.self, forKey: .input))
       }
-    }
-    func stringInput() throws -> String {
-      guard case .string(let value)? = input else {
-        throw ActionCodecError.invalidData("Native string input projection mismatch.")
-      }
-      return value
     }
     func encode(to encoder: Encoder) throws {
       var c = encoder.container(keyedBy: CodingKeys.self)

@@ -1,95 +1,91 @@
 import WindowManagement
 
-/// A concrete desktop action with any required host-supplied input attached.
+/// A desktop action kind with its host-supplied input.
 ///
-/// Use ``ActionKind`` for catalog and picker surfaces before input is available. Use `ActionRequest`
-/// after the host has enough information to preflight, encode, persist, or execute a concrete
-/// request. Equality and hashing use the action kind and its unnormalized input. String payloads
-/// are trimmed by ``input``, coding, and live execution paths; those boundaries reject empty strings.
-public enum ActionRequest: Codable, Hashable, Sendable {
-  /// Copies the current selection.
-  case copy
-  /// Pastes from the clipboard.
-  case paste
-  /// Cuts the current selection.
-  case cut
-  /// Undoes the last edit action.
-  case undo
-  /// Redoes the last undone edit action.
-  case redo
-  /// Selects all content in the current editing context.
-  case selectAll
-  /// Invokes the current application's conventional Find shortcut.
-  case findInApp
+/// Use ``ActionKind`` for catalog surfaces, and its `makeAction` methods to
+/// construct validated requests. Direct construction preserves drafts and their
+/// exact UTF-8 identity. Coding and planning validate through Rust.
+public struct ActionRequest: Codable, Hashable, Sendable {
+  public let kind: ActionKind
 
-  /// Hides the frontmost application.
-  case hideFrontmostApplication
-  /// Requests graceful termination of the entire frontmost application (macOS only).
-  case quitFrontmostApplication
+  /// The original input, including whitespace and incomplete draft values.
+  public let rawInput: ActionInput?
 
-  /// Raises the output volume.
-  case volumeUp
-  /// Lowers the output volume.
-  case volumeDown
-  /// Toggles output mute.
-  case toggleAudioMute
-  /// Toggles media playback.
-  case mediaPlayPause
-  /// Skips to the next media item.
-  case mediaNext
-  /// Skips to the previous media item.
-  case mediaPrevious
+  /// Creates a request with an unchecked draft value.
+  public init(kind: ActionKind, rawInput: ActionInput? = nil) {
+    self.kind = kind
+    self.rawInput = rawInput
+  }
 
-  /// Sends a host-supplied keyboard shortcut string.
-  case keyboardShortcut(String)
-  /// Opens a host-supplied URL string.
-  case openURL(String)
-  /// Launches an application. macOS accepts a name, bundle identifier or .app path;
-  /// Windows requires an absolute .exe path.
-  case launchApplication(String)
-  /// Runs a host-supplied Shortcuts shortcut name.
-  case runShortcut(String)
-  /// Opens a host-supplied folder path.
-  case openFolder(String)
+  /// The normalized input, or `nil` for missing or blank input.
+  public var input: ActionInput? { rawInput?.normalized }
 
-  /// Shows the window overview: Mission Control on macOS, Task View on Windows.
-  case showWindowOverview
-  /// Shows the desktop.
-  case showDesktop
-  /// Locks the current user session.
-  case lockScreen
-  /// Requests system sleep on supported platforms.
-  case sleepSystem
-  /// Switches to the next existing virtual desktop (a Space on macOS).
-  case switchToNextVirtualDesktop
-  /// Switches to the previous existing virtual desktop (a Space on macOS).
-  case switchToPreviousVirtualDesktop
-  /// Opens Mission Control App Expose for the frontmost application (macOS only).
-  case missionControlAppExpose
-  /// Raises display brightness.
-  case brightnessUp
-  /// Lowers display brightness.
-  case brightnessDown
-  /// Toggles the system appearance.
-  case toggleAppearance
-  /// Shows Notification Center.
-  case showNotificationCenter
-  /// Captures the full screen.
-  case captureScreenFull
-  /// Captures a user-selected screen region.
-  case captureScreenSelection
-  /// Captures a user-selected window.
-  case captureScreenWindow
+  /// Inspects Rust instructions and permission metadata without discovering targets,
+  /// querying permissions, or executing native effects.
+  public func plan(for platform: ActionPlatform) -> ActionPlan {
+    RustActionPlanning.plan(for: self, on: platform)
+  }
+}
 
-  /// Places the focused window using an explicit placement request.
-  case windowPlacement(WindowPlacementRequest)
-  /// Moves the focused window using an explicit display movement request.
-  case windowMove(WindowMoveRequest)
-  /// Minimizes the focused window without closing its application.
-  case minimizeFocusedWindow
-  /// Toggles the focused window's native full-screen state (macOS only).
-  case toggleFocusedWindowFullScreen
-  /// Requests an ordinary close of one foreground window, allowing save prompts or refusal.
-  case closeForegroundWindow
+extension ActionRequest {
+  public static let copy = Self(kind: .copy)
+  public static let paste = Self(kind: .paste)
+  public static let cut = Self(kind: .cut)
+  public static let undo = Self(kind: .undo)
+  public static let redo = Self(kind: .redo)
+  public static let selectAll = Self(kind: .selectAll)
+  public static let findInApp = Self(kind: .findInApp)
+  public static let hideFrontmostApplication = Self(kind: .hideFrontmostApplication)
+  public static let quitFrontmostApplication = Self(kind: .quitFrontmostApplication)
+  public static let volumeUp = Self(kind: .volumeUp)
+  public static let volumeDown = Self(kind: .volumeDown)
+  public static let toggleAudioMute = Self(kind: .toggleAudioMute)
+  public static let mediaPlayPause = Self(kind: .mediaPlayPause)
+  public static let mediaNext = Self(kind: .mediaNext)
+  public static let mediaPrevious = Self(kind: .mediaPrevious)
+  public static let showWindowOverview = Self(kind: .showWindowOverview)
+  public static let showDesktop = Self(kind: .showDesktop)
+  public static let lockScreen = Self(kind: .lockScreen)
+  public static let sleepSystem = Self(kind: .sleepSystem)
+  public static let switchToNextVirtualDesktop = Self(kind: .switchToNextVirtualDesktop)
+  public static let switchToPreviousVirtualDesktop = Self(kind: .switchToPreviousVirtualDesktop)
+  public static let missionControlAppExpose = Self(kind: .missionControlAppExpose)
+  public static let brightnessUp = Self(kind: .brightnessUp)
+  public static let brightnessDown = Self(kind: .brightnessDown)
+  public static let toggleAppearance = Self(kind: .toggleAppearance)
+  public static let showNotificationCenter = Self(kind: .showNotificationCenter)
+  public static let captureScreenFull = Self(kind: .captureScreenFull)
+  public static let captureScreenSelection = Self(kind: .captureScreenSelection)
+  public static let captureScreenWindow = Self(kind: .captureScreenWindow)
+  public static let minimizeFocusedWindow = Self(kind: .minimizeFocusedWindow)
+  public static let toggleFocusedWindowFullScreen = Self(kind: .toggleFocusedWindowFullScreen)
+  public static let closeForegroundWindow = Self(kind: .closeForegroundWindow)
 
+  public static func keyboardShortcut(_ input: String) -> Self {
+    Self(kind: .keyboardShortcut, rawInput: .string(input))
+  }
+
+  public static func openURL(_ input: String) -> Self {
+    Self(kind: .openURL, rawInput: .string(input))
+  }
+
+  public static func launchApplication(_ input: String) -> Self {
+    Self(kind: .launchApplication, rawInput: .string(input))
+  }
+
+  public static func runShortcut(_ input: String) -> Self {
+    Self(kind: .runShortcut, rawInput: .string(input))
+  }
+
+  public static func openFolder(_ input: String) -> Self {
+    Self(kind: .openFolder, rawInput: .string(input))
+  }
+
+  public static func windowPlacement(_ input: WindowPlacementRequest) -> Self {
+    Self(kind: .windowPlacement, rawInput: .windowPlacement(input))
+  }
+
+  public static func windowMove(_ input: WindowMoveRequest) -> Self {
+    Self(kind: .windowMove, rawInput: .windowMove(input))
+  }
 }
