@@ -114,7 +114,7 @@ xcrun clang -std=c17 -mmacosx-version-min=26.0 consumer.c \
   -Xlinker -rpath -Xlinker "$framework_dir" -o consumer
 ```
 
-The C ABI is 16. Keep the header and binary from the same SDK revision. A C client
+The C ABI is 18. Keep the header and binary from the same SDK revision. A C client
 needs neither Rust nor the SDK sources. Use `desktop_actions_inspect` with the
 mode in the header for action plans, catalog previews and permission metadata.
 `desktop_actions_action_is_executable` checks availability without building a
@@ -123,9 +123,11 @@ ordered native prerequisites. On macOS these can be `accessibility`,
 `synthetic-key-events`, `start-system-events`, `automation` and `screen-recording`.
 Pass a sanitized failure to `desktop_actions_error_create` as
 `{"appleScriptFailure":{"appleScriptErrorNumber":-600}}` to classify it in Rust.
-The macOS focused-window
-dispatch takes the run and the claimed step ID after the host's permission and
-authorization checks. Inspection and execution
+The macOS focused-window dispatch takes the run and claimed step ID after
+the host's permission and authorization checks. It stages the native outcome and
+optionally lends the failure text to a diagnostic callback. Copy the message
+before the callback returns. Record the staged outcome with null data and zero
+length, supplying the measured duration. Inspection and execution
 return the same keyboard instructions. A `macos-editing-key` method carries a
 lowercase ASCII `letter` and a `shift` flag. Physical shortcuts use `key-event`
 with an ANSI key code on macOS and `windows-physical-key` with a HID usage on

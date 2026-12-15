@@ -242,8 +242,7 @@ final class ActionExecutorWindowingTests: XCTestCase {
         permissions: .init(ensureControl: { _ in true }),
         log: { level, message in logs.record(level, message) }
       ),
-      dependencies: makeActionExecutorDependencies(
-        makeFocusedWindowController: { LiveFocusedWindowController() })
+      dependencies: makeActionExecutorDependencies(makeFocusedWindowController: nil)
     )
 
     let outcome = try await executor.execute(
@@ -258,5 +257,8 @@ final class ActionExecutorWindowingTests: XCTestCase {
     let diagnostic = "Window screen not found: displayIdentifier(\(UInt64.max))"
     XCTAssertEqual(error.diagnosticMessage, diagnostic)
     XCTAssertTrue(logs.contains(level: .error, message: diagnostic))
+    let attempt = try XCTUnwrap(outcome.attempts.first)
+    XCTAssertEqual(attempt.result, outcome.finalResult)
+    XCTAssertGreaterThanOrEqual(try XCTUnwrap(attempt.durationSeconds), 0)
   }
 }

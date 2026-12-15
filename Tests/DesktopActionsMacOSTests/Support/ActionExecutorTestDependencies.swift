@@ -9,7 +9,7 @@ func makeActionExecutorDependencies(
   systemEventsLauncher: any SystemEventsLaunching = TestSystemEventsLauncher(),
   screenCaptureProcessRunner: any ScreenCaptureProcessRunning = TestScreenCaptureProcessRunner(),
   screenCaptureAccessChecker: any ScreenCaptureAccessChecking = TestScreenCaptureAccessChecker(),
-  makeFocusedWindowController: @escaping @Sendable () -> any FocusedWindowControlling = {
+  makeFocusedWindowController: (@Sendable () -> any FocusedWindowControlling)? = {
     TestFocusedWindowController()
   }
 ) -> ActionExecutorDependencies {

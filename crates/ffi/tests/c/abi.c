@@ -164,7 +164,8 @@ static void action_run_ownership(void) {
     DesktopActionsJson *instruction = desktop_actions_run_next(run);
     assert(desktop_actions_json_view(instruction).code == 0);
     /* Keyboard steps cannot be dispatched by the focused-window adapter. */
-    expect_invalid_input(desktop_actions_macos_perform_focused_window(run, 1));
+    assert(desktop_actions_macos_perform_focused_window(run, 1, NULL, NULL) == 1);
+    assert(desktop_actions_run_record(run, 1, NULL, 0, 0.25, 1) == 1);
     const char *success = "{\"status\":\"success\"}";
     assert(desktop_actions_run_record(run, 1, (const uint8_t *)success, strlen(success), 0.25, 1) ==
            0);

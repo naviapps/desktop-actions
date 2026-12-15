@@ -537,6 +537,16 @@ impl ActionExecution {
         result: ActionResult,
         duration: Option<f64>,
     ) -> Result<(), ExecutionError> {
+        self.record_with(id, duration, || result)
+    }
+
+    /// Takes the result only after accepting the outstanding step ID and duration.
+    pub fn record_with(
+        &mut self,
+        id: u64,
+        duration: Option<f64>,
+        result: impl FnOnce() -> ActionResult,
+    ) -> Result<(), ExecutionError> {
         if self.pending_step_id() != Some(id) {
             return Err(ExecutionError::InvalidStep);
         }
@@ -561,7 +571,7 @@ impl ActionExecution {
                 .map(|hint| hint.permission)
                 .collect(),
             is_fallback,
-            result,
+            result: result(),
             duration_seconds: duration,
         };
         let succeeded = matches!(attempt.result(), ActionResult::Success {});

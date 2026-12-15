@@ -28,6 +28,10 @@ package final class ActionExecutionContext: @unchecked Sendable {
       case notifyAutomationDenied, automationErrorNumber
     }
   }
+  package struct WindowDiagnostic: Sendable {
+    package let isWarning: Bool
+    package let message: String
+  }
   private let owner: OpaquePointer
   package convenience init(action: ActionRequest) {
     do {
@@ -56,29 +60,35 @@ package final class ActionExecutionContext: @unchecked Sendable {
     } catch { preconditionFailure("Native action run sequencing mismatch: \(error)") }
   }
   @MainActor
-  package func performFocusedWindow(_ execution: WindowingExecution, id: UInt64) -> ActionResult {
-    let result: ActionResult
-    do {
-      result = ActionResult(
-        projection: try RustActionJSON.decode(
-          ActionResult.Projection.self,
-          from: desktop_actions_macos_perform_focused_window(owner, id)))
-    } catch {
-      return .failure(.internalError("Focused-window action failed: unexpected error: \(error)"))
-    }
-    guard case .failure(let error) = result, error.code == .notFound else { return result }
-    let screen =
-      if case .placeFocusedWindow(let request) = execution {
-        String(describing: request.display)
-      } else {
-        "containingWindow"
+  package func performFocusedWindow(id: UInt64) -> (
+    result: ActionResult?, diagnostic: WindowDiagnostic?
+  ) {
+    var diagnostic: WindowDiagnostic?
+    let status = withUnsafeMutablePointer(to: &diagnostic) { storage in
+      desktop_actions_macos_perform_focused_window(owner, id, storage) {
+        context, warning, bytes, count in
+        context?.assumingMemoryBound(to: WindowDiagnostic?.self).pointee = .init(
+          isWarning: warning != 0,
+          message: String(decoding: UnsafeBufferPointer(start: bytes, count: count), as: UTF8.self)
+        )
       }
-    return .failure(.notFound("\(error.diagnosticMessage): \(screen)"))
+    }
+    guard status == 0 else {
+      let reason = diagnostic?.message ?? "invalid focused-window instruction"
+      return (.failure(.internalError("Focused-window action failed: \(reason)")), nil)
+    }
+    return (nil, diagnostic)
   }
-  package func record(_ result: ActionResult, id: UInt64, duration: Duration) {
+  /// A nil result records the native outcome already held by this run.
+  package func record(_ result: ActionResult?, id: UInt64, duration: Duration) {
+    let seconds = ActionAttempt.wireSeconds(duration)
+    guard let result else {
+      let status = desktop_actions_run_record(owner, id, nil, 0, seconds, 1)
+      precondition(status == 0, "Native action run rejected its outstanding window outcome")
+      return
+    }
     do {
       let data = try JSONEncoder().encode(result.projection)
-      let seconds = ActionAttempt.wireSeconds(duration)
       let status = data.withUnsafeBytes { bytes in
         desktop_actions_run_record(
           owner, id, bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count, seconds, 1)

@@ -6,7 +6,7 @@ package struct ActionExecutorDependencies: Sendable {
   let systemEventsLauncher: any SystemEventsLaunching
   let screenCaptureProcessRunner: any ScreenCaptureProcessRunning
   let screenCaptureAccessChecker: any ScreenCaptureAccessChecking
-  let makeFocusedWindowController: @Sendable () -> any FocusedWindowControlling
+  let makeFocusedWindowController: (@Sendable () -> any FocusedWindowControlling)?
 
   package init(
     keyEventPoster: any KeyEventPosting,
@@ -16,7 +16,7 @@ package struct ActionExecutorDependencies: Sendable {
     systemEventsLauncher: any SystemEventsLaunching,
     screenCaptureProcessRunner: any ScreenCaptureProcessRunning,
     screenCaptureAccessChecker: any ScreenCaptureAccessChecking,
-    makeFocusedWindowController: @escaping @Sendable () -> any FocusedWindowControlling
+    makeFocusedWindowController: (@Sendable () -> any FocusedWindowControlling)? = nil
   ) {
     self.keyEventPoster = keyEventPoster
     self.workspace = workspace
@@ -38,8 +38,7 @@ extension ActionExecutorDependencies {
       appleScriptExecutor: LiveAppleScriptExecutor(),
       systemEventsLauncher: LiveSystemEventsLauncher.shared,
       screenCaptureProcessRunner: LiveScreenCaptureProcessRunner(),
-      screenCaptureAccessChecker: LiveScreenCaptureAccessChecker(),
-      makeFocusedWindowController: { LiveFocusedWindowController() }
+      screenCaptureAccessChecker: LiveScreenCaptureAccessChecker()
     )
   }
 }

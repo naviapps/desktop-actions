@@ -38,6 +38,7 @@ dependencies = [
  "objc2-foundation",
  "serde",
  "serde_json",
+ "window-management",
  "window-management-macos",
 ]
 
@@ -56,7 +57,7 @@ dependencies = [
 [[package]]
 name = "desktop-applications"
 version = "0.1.0"
-source = "git+https://github.com/naviapps/desktop-applications.git?rev=1f669e79b9bdc31325629afce1680763d5e1b470#1f669e79b9bdc31325629afce1680763d5e1b470"
+source = "git+https://github.com/naviapps/desktop-applications.git?rev=b45c66dd5300c88de0ca17cd0bfcbe10c71abec2#b45c66dd5300c88de0ca17cd0bfcbe10c71abec2"
 dependencies = [
  "serde",
 ]
@@ -64,7 +65,7 @@ dependencies = [
 [[package]]
 name = "desktop-applications-windows"
 version = "0.1.0"
-source = "git+https://github.com/naviapps/desktop-applications.git?rev=1f669e79b9bdc31325629afce1680763d5e1b470#1f669e79b9bdc31325629afce1680763d5e1b470"
+source = "git+https://github.com/naviapps/desktop-applications.git?rev=b45c66dd5300c88de0ca17cd0bfcbe10c71abec2#b45c66dd5300c88de0ca17cd0bfcbe10c71abec2"
 dependencies = [
  "desktop-applications",
  "serde",

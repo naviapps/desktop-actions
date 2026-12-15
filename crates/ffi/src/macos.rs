@@ -1,25 +1,33 @@
-use crate::{
-    DesktopActionsJson, invalid_data,
-    run::{DesktopActionsActionRun, WindowClaimError},
-};
+use crate::run::{DesktopActionsActionRun, WindowClaimError};
 #[cfg(target_os = "macos")]
 use desktop_actions::Method;
 use desktop_actions::{ActionError, ActionResult, ErrorCode, ErrorSpec, Permission};
+use std::ffi::c_void;
+
+/// Borrows a failure message only for this call. A warning has value one.
+pub type DesktopActionsWindowDiagnostic = Option<
+    unsafe extern "C" fn(context: *mut c_void, warning: u32, message: *const u8, length: usize),
+>;
 
 /// Performs the outstanding focused-window instruction once on the macOS main
-/// thread. Returns an owned ActionResult. Wrong, stale or repeated claims fail.
-/// An off-main call or unsupported OS leaves the instruction outstanding.
+/// thread. Zero means the native outcome is ready to record. One means an
+/// invalid, stale, or repeated claim. Two means an off-main call or unsupported
+/// OS, with the instruction still outstanding.
 ///
 /// # Safety
 /// The run must be live. Call after permission and host approval for this step.
-/// Do not record or destroy the run during this synchronous window operation.
+/// The optional callback and context must be valid for this call. Nothing is
+/// retained. The callback runs without the run lock. Do not destroy the run
+/// during this synchronous operation or its callback.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn desktop_actions_macos_perform_focused_window(
     run: *const DesktopActionsActionRun,
     id: u64,
-) -> *mut DesktopActionsJson {
+    context: *mut c_void,
+    diagnostic: DesktopActionsWindowDiagnostic,
+) -> u32 {
     let Some(run) = (unsafe { run.as_ref() }) else {
-        return DesktopActionsJson::invalid();
+        return 1;
     };
     #[cfg(target_os = "macos")]
     let main = objc2::MainThreadMarker::new();
@@ -27,10 +35,25 @@ pub unsafe extern "C" fn desktop_actions_macos_perform_focused_window(
     let can_dispatch = main.is_some();
     #[cfg(not(target_os = "macos"))]
     let can_dispatch = false;
-    let result = match run.take_focused_window(id, can_dispatch) {
-        Err(WindowClaimError::InvalidStep) => return DesktopActionsJson::invalid(),
+    let report = |result: &ActionResult| {
+        if let (Some(diagnostic), ActionResult::Failure { error }) = (diagnostic, result) {
+            let error = error.spec();
+            let message = error.diagnostic_message.as_bytes();
+            unsafe {
+                diagnostic(
+                    context,
+                    u32::from(error.code == ErrorCode::PermissionDenied),
+                    message.as_ptr(),
+                    message.len(),
+                );
+            }
+        }
+    };
+    let method = match run.take_focused_window(id, can_dispatch) {
+        Ok(method) => method,
+        Err(WindowClaimError::InvalidStep) => return 1,
         Err(WindowClaimError::WrongThread { placement }) => {
-            if cfg!(target_os = "macos") {
+            let result = if cfg!(target_os = "macos") {
                 let kind = if placement { "placement" } else { "operation" };
                 windowing_failure(format_args!(
                     "native window {kind} requires the main thread"
@@ -41,14 +64,25 @@ pub unsafe extern "C" fn desktop_actions_macos_perform_focused_window(
                     "This instruction requires macOS.",
                     None,
                 )
-            }
+            };
+            report(&result);
+            return 2;
         }
-        #[cfg(target_os = "macos")]
-        Ok(method) => execute(main.expect("dispatch requires the main thread"), method),
-        #[cfg(not(target_os = "macos"))]
-        Ok(_) => unreachable!("dispatch requires macOS"),
     };
-    DesktopActionsJson::result(serde_json::to_vec(&result).map_err(invalid_data))
+    #[cfg(target_os = "macos")]
+    let result = execute(main.expect("dispatch requires the main thread"), method);
+    #[cfg(not(target_os = "macos"))]
+    let result = {
+        let _ = method;
+        failure(
+            ErrorCode::UnsupportedAction,
+            "This instruction requires macOS.",
+            None,
+        )
+    };
+    report(&result);
+    run.finish_focused_window(result);
+    0
 }
 
 #[cfg(target_os = "macos")]
@@ -80,13 +114,29 @@ fn execute(main: objc2::MainThreadMarker, method: Method) -> ActionResult {
 
 #[cfg(target_os = "macos")]
 fn map_placement_error(error: window_management_macos::WindowPlacementError) -> ActionResult {
+    use window_management::DisplayTarget;
     use window_management_macos::WindowPlacementError;
 
     let (operation, error) = match error {
         WindowPlacementError::ReadFrame(error) => ("readFrame", error),
         WindowPlacementError::SetFrame(error) => ("setFrame", error),
-        WindowPlacementError::DisplayNotFound(_) => {
-            return failure(ErrorCode::NotFound, "Window screen not found", None);
+        WindowPlacementError::DisplayNotFound(target) => {
+            let screen = match target {
+                DisplayTarget::Main {} => "main".into(),
+                DisplayTarget::ContainingWindow {} => "containingWindow".into(),
+                DisplayTarget::Point { x, y } => format!("point(({x:?}, {y:?}))"),
+                DisplayTarget::DisplayIdentifier { display_identifier } => {
+                    format!("displayIdentifier({display_identifier})")
+                }
+                DisplayTarget::OrderedIndex { ordered_index } => {
+                    format!("orderedIndex({ordered_index})")
+                }
+            };
+            return failure(
+                ErrorCode::NotFound,
+                format!("Window screen not found: {screen}"),
+                None,
+            );
         }
     };
     map_accessibility_error(operation, error)
@@ -180,6 +230,7 @@ mod tests {
 
     use crate::run::{
         desktop_actions_run_create, desktop_actions_run_next, desktop_actions_run_record,
+        desktop_actions_run_report,
     };
 
     fn run(steps: &[u8]) -> Box<DesktopActionsActionRun> {
@@ -188,9 +239,30 @@ mod tests {
         unsafe { Box::from_raw(owner) }
     }
 
-    fn dispatch(run: &DesktopActionsActionRun, id: u64) -> Box<DesktopActionsJson> {
+    type Diagnostic = Option<(bool, String)>;
+
+    fn dispatch(run: &DesktopActionsActionRun, id: u64) -> (u32, Diagnostic) {
+        unsafe extern "C" fn copy(
+            context: *mut c_void,
+            warning: u32,
+            message: *const u8,
+            length: usize,
+        ) {
+            let bytes = unsafe { std::slice::from_raw_parts(message, length) };
+            *unsafe { &mut *context.cast::<Diagnostic>() } =
+                Some((warning != 0, String::from_utf8(bytes.to_vec()).unwrap()));
+        }
         // Tests run off the main thread and cannot issue a macOS window request.
-        unsafe { Box::from_raw(desktop_actions_macos_perform_focused_window(run, id)) }
+        let mut diagnostic = None;
+        let status = unsafe {
+            desktop_actions_macos_perform_focused_window(
+                run,
+                id,
+                (&raw mut diagnostic).cast(),
+                Some(copy),
+            )
+        };
+        (status, diagnostic)
     }
 
     fn claim(run: &DesktopActionsActionRun) {
@@ -207,40 +279,46 @@ mod tests {
         let record = |id, duration| unsafe {
             desktop_actions_run_record(&*run, id, skipped.as_ptr(), skipped.len(), duration, 1)
         };
+        let record_native = |id, duration| unsafe {
+            desktop_actions_run_record(&*run, id, std::ptr::null(), 0, duration, 1)
+        };
 
-        assert_eq!(dispatch(&run, 1).code, 1);
+        assert_eq!(dispatch(&run, 1), (1, None));
         claim(&run);
-        assert_eq!(dispatch(&run, 2).code, 1);
+        assert_eq!(dispatch(&run, 2), (1, None));
         assert_eq!(record(1, -1.0), 1);
-        let blocked = dispatch(&run, 1);
-        assert_eq!(blocked.code, 0);
-        assert_eq!(
-            serde_json::from_slice::<ActionResult>(&blocked.data).unwrap(),
-            if cfg!(target_os = "macos") {
-                windowing_failure("native window operation requires the main thread")
-            } else {
-                failure(
-                    ErrorCode::UnsupportedAction,
-                    "This instruction requires macOS.",
-                    None,
-                )
-            },
-        );
+        assert_eq!(record_native(1, 0.0), 1);
+        assert_eq!(dispatch(&run, 1).0, 2);
         // Consume the exact method without invoking a native effect.
         assert!(matches!(
             run.take_focused_window(1, true),
             Ok(desktop_actions::Method::WindowClose {})
         ));
-        assert_eq!(dispatch(&run, 1).code, 1);
-        assert_eq!(record(1, 0.0), 0);
+        assert_eq!(dispatch(&run, 1), (1, None));
+        assert_eq!(record(1, 0.0), 1);
+        assert_eq!(record_native(1, 0.0), 1);
+        run.finish_focused_window(ActionResult::Skipped {
+            skip_reason: desktop_actions::SkipReason::NoFocusedWindow,
+        });
+        assert_eq!(record(1, 0.5), 1);
+        assert_eq!(record_native(2, 0.5), 1);
+        assert_eq!(record_native(1, -1.0), 1);
+        assert_eq!(record_native(1, 0.5), 0);
+        assert_eq!(record_native(1, 0.5), 1);
         claim(&run);
-        assert_eq!(dispatch(&run, 1).code, 1);
-        assert_eq!(dispatch(&run, 2).code, 0);
+        assert_eq!(dispatch(&run, 1), (1, None));
+        assert_eq!(dispatch(&run, 2).0, 2);
         // Recording a host result without dispatching drops the pending method.
         assert_eq!(record(2, 0.0), 0);
-        assert_eq!(dispatch(&run, 2).code, 1);
+        assert_eq!(dispatch(&run, 2), (1, None));
         claim(&run);
-        assert_eq!(dispatch(&run, 3).code, 1);
+        assert_eq!(dispatch(&run, 3), (1, None));
+        assert_eq!(record(3, 0.0), 0);
+        let report = unsafe { Box::from_raw(desktop_actions_run_report(&*run)) };
+        let report: serde_json::Value = serde_json::from_slice(&report.data).unwrap();
+        let first = &report["outcome"]["attempts"][0];
+        assert_eq!(first["durationSeconds"], 0.5);
+        assert_eq!(first["result"]["skipReason"], "no-focused-window");
     }
 
     #[test]
@@ -260,21 +338,21 @@ mod tests {
             let run = run(steps.as_bytes());
             claim(&run);
             for _ in 0..2 {
-                let blocked = dispatch(&run, 1);
-                assert_eq!(blocked.code, 0);
                 assert_eq!(
-                    serde_json::from_slice::<ActionResult>(&blocked.data).unwrap(),
-                    if cfg!(target_os = "macos") {
-                        windowing_failure(format_args!(
-                            "native window {operation} requires the main thread"
+                    dispatch(&run, 1),
+                    (
+                        2,
+                        Some((
+                            false,
+                            if cfg!(target_os = "macos") {
+                                format!(
+                                    "Focused-window action failed: native window {operation} requires the main thread"
+                                )
+                            } else {
+                                "This instruction requires macOS.".into()
+                            }
                         ))
-                    } else {
-                        failure(
-                            ErrorCode::UnsupportedAction,
-                            "This instruction requires macOS.",
-                            None,
-                        )
-                    },
+                    ),
                 );
             }
         }

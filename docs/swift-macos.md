@@ -57,6 +57,8 @@ Foreground-window close, focused-window minimization, full-screen toggling, plac
 display moves also check cancellation on the MainActor before native work.
 Cancellation throws before ordinary failure
 logging or a fallback attempt; it cannot undo a window operation already started.
+The Rust run owns the native window result. Swift delivers the diagnostic and
+measures the attempt before accepting that result into the report.
 
 When a step requires System Events, the adapter starts it without activation
 after any required Accessibility check. It then calls the host's Automation

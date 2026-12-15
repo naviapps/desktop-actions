@@ -10,7 +10,13 @@ pub struct DesktopActionsActionRun(Mutex<Run>);
 
 struct Run {
     execution: ActionExecution,
-    focused_window: Option<Method>,
+    focused_window: Option<FocusedWindow>,
+}
+
+enum FocusedWindow {
+    Ready(Method),
+    Running,
+    Finished(ActionResult),
 }
 
 pub(super) enum WindowClaimError {
@@ -28,10 +34,9 @@ impl DesktopActionsActionRun {
         if run.execution.pending_step_id() != Some(id) {
             return Err(WindowClaimError::InvalidStep);
         }
-        let method = run
-            .focused_window
-            .as_ref()
-            .ok_or(WindowClaimError::InvalidStep)?;
+        let Some(FocusedWindow::Ready(method)) = run.focused_window.as_ref() else {
+            return Err(WindowClaimError::InvalidStep);
+        };
         if !can_dispatch {
             return Err(WindowClaimError::WrongThread {
                 placement: matches!(
@@ -40,10 +45,17 @@ impl DesktopActionsActionRun {
                 ),
             });
         }
-        Ok(run
-            .focused_window
-            .take()
-            .expect("checked outstanding window method"))
+        let Some(FocusedWindow::Ready(method)) = run.focused_window.replace(FocusedWindow::Running)
+        else {
+            unreachable!("checked outstanding window method");
+        };
+        Ok(method)
+    }
+
+    pub(super) fn finish_focused_window(&self, result: ActionResult) {
+        let mut run = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        debug_assert!(matches!(run.focused_window, Some(FocusedWindow::Running)));
+        run.focused_window = Some(FocusedWindow::Finished(result));
     }
 }
 
@@ -127,15 +139,17 @@ pub unsafe extern "C" fn desktop_actions_run_next(
             | Method::WindowMove { .. }
             | Method::WindowClose {}
             | Method::WindowMinimize {}
-            | Method::WindowToggleFullScreen {} => Some(step.method),
+            | Method::WindowToggleFullScreen {} => Some(FocusedWindow::Ready(step.method)),
             _ => None,
         };
     }
     DesktopActionsJson::result(Ok(data))
 }
 /// # Safety
-/// Run and result bytes must be live. Zero means accepted; one means invalid input
-/// or sequence. Failed records leave the outstanding step unchanged.
+/// Run and any supplied result bytes must be live. Supply null data and zero
+/// length to record a finished native window outcome. Otherwise supply a
+/// host-produced ActionResult as JSON. Zero means accepted; one means invalid
+/// input or sequence. Failed records leave the outstanding step unchanged.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn desktop_actions_run_record(
     run: *const DesktopActionsActionRun,
@@ -151,18 +165,37 @@ pub unsafe extern "C" fn desktop_actions_run_record(
     if has_duration > 1 {
         return 1;
     }
-    let Some(bytes) = (unsafe { crate::input_bytes(data, length) }) else {
-        return 1;
-    };
-    let Ok(result) = serde_json::from_slice::<ActionResult>(bytes) else {
-        return 1;
+    let result = if data.is_null() && length == 0 {
+        None
+    } else {
+        let Some(bytes) = (unsafe { crate::input_bytes(data, length) }) else {
+            return 1;
+        };
+        let Ok(result) = serde_json::from_slice::<ActionResult>(bytes) else {
+            return 1;
+        };
+        Some(result)
     };
     let duration = (has_duration == 1).then_some(duration_seconds);
-    let mut run = run.0.lock().unwrap_or_else(|e| e.into_inner());
-    if run.execution.record(id, result, duration).is_err() {
+    let mut guard = run.0.lock().unwrap_or_else(|e| e.into_inner());
+    let Run {
+        execution,
+        focused_window,
+    } = &mut *guard;
+    let recorded = match (focused_window.as_ref(), result) {
+        (Some(FocusedWindow::Finished(_)), None) => execution.record_with(id, duration, || {
+            let Some(FocusedWindow::Finished(result)) = focused_window.take() else {
+                unreachable!("checked native window outcome");
+            };
+            result
+        }),
+        (Some(FocusedWindow::Running | FocusedWindow::Finished(_)), _) | (_, None) => return 1,
+        (_, Some(result)) => execution.record(id, result, duration),
+    };
+    if recorded.is_err() {
         return 1;
     }
-    run.focused_window = None;
+    *focused_window = None;
     0
 }
 /// # Safety

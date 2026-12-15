@@ -73,7 +73,7 @@ public actor ActionExecutor {
       try checkCancellation()
       let start = clock.now
       let failure = try await prerequisiteFailure(next.prerequisites, beforeStep: beforeStep)
-      let result: ActionResult
+      let result: ActionResult?
       if case .macosEditingKey(let letter, let shift) = next.step.method, failure == nil {
         result = try await executeLayoutAwareEditing(
           letter: letter, shift: shift, beforeStep: beforeStep)
@@ -102,7 +102,7 @@ public actor ActionExecutor {
   }
 
   private func execute(_ next: ActionExecutionContext.Next, context: ActionExecutionContext)
-    async throws(CancellationError) -> ActionResult
+    async throws(CancellationError) -> ActionResult?
   {
     try checkCancellation()
     switch next.step.method {
@@ -138,10 +138,7 @@ public actor ActionExecutor {
     case .screenCapture(let arguments):
       return try await executeScreenCapture(arguments: arguments)
     case .windowing(let execution):
-      let id = next.id
-      return try await executeWindowing(execution) {
-        context.performFocusedWindow(execution, id: id)
-      }
+      return try await executeWindowing(execution, context: context, id: next.id)
     }
   }
 

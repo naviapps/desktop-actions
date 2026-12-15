@@ -1,11 +1,19 @@
 import DesktopActions
+import DesktopActionsMacOS
 import Foundation
 import WindowManagement
 import XCTest
 
-@testable import DesktopActionsMacOS
+final class FocusedWindowCancellationTests: XCTestCase {
+  private struct WindowEffect: FocusedWindowControlling {
+    let effect: @MainActor @Sendable (WindowingExecution) -> ActionResult
 
-final class LiveFocusedWindowCancellationTests: XCTestCase {
+    @MainActor
+    func perform(_ execution: WindowingExecution) -> ActionResult {
+      effect(execution)
+    }
+  }
+
   private static let placement = WindowPlacementRequest(placement: .fill, inset: 12)
   private static let move = WindowMoveRequest(
     direction: .previous, preservesRelativePosition: false)
@@ -13,45 +21,6 @@ final class LiveFocusedWindowCancellationTests: XCTestCase {
     .closeForegroundWindow, .minimizeFocusedWindow, .toggleFocusedWindowFullScreen,
     .placeFocusedWindow(placement), .moveFocusedWindow(move),
   ]
-
-  func testUncancelledAdapterForwardsEveryOperationAndRequest() async {
-    let effects = InvocationRecorder()
-    for operation in Self.operations {
-      let controller = LiveFocusedWindowController {
-        XCTAssertEqual($0, operation)
-        effects.record()
-        return .success
-      }
-      _ = await controller.perform(operation) {
-        XCTFail("An injected effect must replace the native dispatch")
-        return .success
-      }
-    }
-
-    XCTAssertEqual(effects.invocationCount, Self.operations.count)
-  }
-
-  func testAlreadyCancelledAdapterSkipsEveryNativeOperation() async {
-    let effects = InvocationRecorder()
-    let controller = LiveFocusedWindowController { _ in
-      effects.record()
-      return .success
-    }
-    let operations = Self.operations
-    let task = Task.detached { @Sendable in
-      withUnsafeCurrentTask { $0?.cancel() }
-      for operation in operations {
-        _ = await controller.perform(operation) {
-          XCTFail("A cancelled controller must not invoke the native dispatch")
-          return .success
-        }
-      }
-    }
-
-    await task.value
-
-    XCTAssertEqual(effects.invocationCount, 0)
-  }
 
   func testCancellationWhileQueuedToMainActorSkipsEffectsLogsAndFallback() async {
     for operation in Self.operations {
@@ -61,7 +30,7 @@ final class LiveFocusedWindowCancellationTests: XCTestCase {
       let reachedController = expectation(description: "Executor reached the controller factory")
       let releaseController = DispatchSemaphore(value: 0)
       let leavingFactory = DispatchSemaphore(value: 0)
-      let controller = LiveFocusedWindowController { _ in
+      let controller = WindowEffect { _ in
         effects.record()
         return .success
       }
@@ -95,7 +64,7 @@ final class LiveFocusedWindowCancellationTests: XCTestCase {
     for operation in Self.operations {
       let logs = InvocationRecorder()
       let keys = TestKeyEventPoster()
-      let controller = LiveFocusedWindowController { _ in
+      let controller = WindowEffect { _ in
         withUnsafeCurrentTask { $0?.cancel() }
         return .failure(.internalError("Window operation failed"))
       }
@@ -115,7 +84,7 @@ final class LiveFocusedWindowCancellationTests: XCTestCase {
     for operation in Self.operations {
       let logs = InvocationRecorder()
       let keys = TestKeyEventPoster()
-      let controller = LiveFocusedWindowController { _ in
+      let controller = WindowEffect { _ in
         .failure(.internalError("Window operation failed"))
       }
       let executor = Self.executor(
