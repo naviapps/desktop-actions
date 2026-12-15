@@ -10,13 +10,13 @@ repository = "https://github.com/naviapps/desktop-actions"
 rust-version = "1.99"
 
 [workspace.dependencies]
-desktop-applications = { git = "https://github.com/naviapps/desktop-applications.git", rev = "359a022b751fc2dee2b1a846d9e11a6b58bf359a" }
-desktop-applications-windows = { git = "https://github.com/naviapps/desktop-applications.git", rev = "359a022b751fc2dee2b1a846d9e11a6b58bf359a" }
+desktop-applications = { git = "https://github.com/naviapps/desktop-applications.git", rev = "1f669e79b9bdc31325629afce1680763d5e1b470" }
+desktop-applications-windows = { git = "https://github.com/naviapps/desktop-applications.git", rev = "1f669e79b9bdc31325629afce1680763d5e1b470" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value", "float_roundtrip"] }
-window-management = { git = "https://github.com/naviapps/window-management.git", rev = "5314ef2fcd7fcb61fd2a16e3951863106fc6d1dd" }
-window-management-macos = { git = "https://github.com/naviapps/window-management.git", rev = "5314ef2fcd7fcb61fd2a16e3951863106fc6d1dd" }
-window-management-windows = { git = "https://github.com/naviapps/window-management.git", rev = "5314ef2fcd7fcb61fd2a16e3951863106fc6d1dd" }
+window-management = { git = "https://github.com/naviapps/window-management.git", rev = "e8039a1fb129069edfc4ae6972c8c042d65c8867" }
+window-management-macos = { git = "https://github.com/naviapps/window-management.git", rev = "e8039a1fb129069edfc4ae6972c8c042d65c8867" }
+window-management-windows = { git = "https://github.com/naviapps/window-management.git", rev = "e8039a1fb129069edfc4ae6972c8c042d65c8867" }
 
 [profile.release]
 lto = "thin"

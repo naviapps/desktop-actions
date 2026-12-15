@@ -15,8 +15,8 @@ png = "=0.18.1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # Keep these revisions aligned with the SDK workspace.
-window-management = { git = "https://github.com/naviapps/window-management.git", rev = "5314ef2fcd7fcb61fd2a16e3951863106fc6d1dd" }
-window-management-windows = { git = "https://github.com/naviapps/window-management.git", rev = "5314ef2fcd7fcb61fd2a16e3951863106fc6d1dd" }
+window-management = { git = "https://github.com/naviapps/window-management.git", rev = "e8039a1fb129069edfc4ae6972c8c042d65c8867" }
+window-management-windows = { git = "https://github.com/naviapps/window-management.git", rev = "e8039a1fb129069edfc4ae6972c8c042d65c8867" }
 windows-sys = { version = "=0.61.2", features = [
   "Wdk_System_SystemServices",
   "Win32_Foundation",
