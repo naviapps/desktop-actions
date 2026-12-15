@@ -73,6 +73,15 @@ public enum ActionCodec {
     ActionRequest(projecting: try RustActionJSON.decodeRequest(data))
   }
 
+  /// Projects a canonical bare action from a host's native response.
+  ///
+  /// Use only for output serialized after validation and normalization by the matching
+  /// Rust Desktop Actions SDK. For original input bytes, use `decodeRequest(_:)`.
+  @_spi(ValidatedNativeProjection)
+  public static func projectNormalizedRequest(from decoder: any Decoder) throws -> ActionRequest {
+    ActionRequest(projecting: try ActionRequest.Projection(from: decoder))
+  }
+
   /// Decodes the original JSON bytes of a standalone tagged input using the shared Rust codec.
   public static func decodeInput(_ data: Data) throws -> ActionInput {
     try ActionInput(projection: RustActionJSON.decodeInput(data))

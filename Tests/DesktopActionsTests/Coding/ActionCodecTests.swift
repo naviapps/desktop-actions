@@ -1,4 +1,5 @@
-import DesktopActions
+@_spi(ValidatedNativeProjection) import DesktopActions
+import WindowManagement
 import XCTest
 
 final class ActionCodecTests: XCTestCase {
@@ -18,6 +19,38 @@ final class ActionCodecTests: XCTestCase {
     let data = try ActionCodec.encode(action)
     let decoded = try ActionCodec.decode(data)
     XCTAssertEqual(decoded, action)
+  }
+
+  func testProjectsNormalizedActionsNestedInAnEnvelope() throws {
+    let text = "/tmp/e\u{0301}"
+    let placement = ActionRequest.windowPlacement(
+      .init(placement: .fill, display: .displayIdentifier(.max), inset: 1.2345678901234567))
+    let move = ActionRequest.windowMove(.init(direction: .next, preservesRelativePosition: false))
+    let cases: [(original: ActionRequest, expected: ActionRequest)] = [
+      (.copy, .copy),
+      (.openFolder(" \(text) "), .openFolder(text)),
+      (placement, placement),
+      (move, move),
+    ]
+
+    for (original, expected) in cases {
+      let canonical = try ActionCodec.encode(original)
+      let projected = try JSONDecoder().decode(ProjectedEnvelope.self, from: canonical)
+      XCTAssertEqual(projected.action, expected)
+      XCTAssertEqual(projected.action, try ActionCodec.decode(canonical))
+    }
+  }
+
+  private struct ProjectedEnvelope: Decodable {
+    let action: ActionRequest
+
+    private enum CodingKeys: String, CodingKey { case action }
+
+    init(from decoder: any Decoder) throws {
+      let container = try decoder.container(keyedBy: CodingKeys.self)
+      action = try ActionCodec.projectNormalizedRequest(
+        from: container.superDecoder(forKey: .action))
+    }
   }
 
   func testOriginalWireCodecsRejectInvalidUTF8WithoutReplacingText() throws {
