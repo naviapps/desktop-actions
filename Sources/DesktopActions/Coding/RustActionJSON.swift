@@ -28,8 +28,9 @@ enum RustActionJSON {
       desktop_actions_action_normalize(bytes, count, 0)
     }
   }
-  static func decodeInput(_ data: Data) throws -> ActionInput.Projection {
+  static func decodeInput(_ data: Data) throws -> ActionInput {
     try decode(ActionInput.Projection.self, from: data, using: desktop_actions_input_normalize)
+      .input
   }
   static func normalizeStringInput(_ value: String) throws -> String {
     try decode(String.self, from: Data(value.utf8), using: desktop_actions_string_input_normalize)

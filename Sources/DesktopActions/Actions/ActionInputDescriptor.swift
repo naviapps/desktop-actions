@@ -31,7 +31,7 @@ public struct ActionInputDescriptor: Equatable, Hashable, Sendable {
   /// or an input-free descriptor declares a parameter.
   public init?(shape: ActionInputShape, parameter: ActionInputParameter? = nil) {
     do {
-      let raw = try Projection(shape: shape, parameter: parameter?.projection())
+      let raw = Projection(shape: shape, parameter: parameter?.projection())
       try self.init(projection: RustActionJSON.normalizeInputMetadata(raw, kind: .descriptor))
     } catch {
       return nil
@@ -52,8 +52,8 @@ public struct ActionInputDescriptor: Equatable, Hashable, Sendable {
     try self.init(projection: Projection(from: decoder))
   }
 
-  private init(projection: Projection) throws {
-    try self.init(
+  private init(projection: Projection) {
+    self.init(
       canonicalShape: projection.shape,
       parameter: projection.parameter.map(ActionInputParameter.init(projection:)))
   }

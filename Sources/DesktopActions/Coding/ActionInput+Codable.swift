@@ -4,9 +4,8 @@ import WindowManagement
 extension ActionInput {
   /// Decodes tagged input through the shared Rust normalization boundary.
   public init(from decoder: Decoder) throws {
-    let projection = try ActionWireValue.readNormalizedJSON(
+    self = try ActionWireValue.readNormalizedJSON(
       from: decoder, normalize: RustActionJSON.decodeInput)
-    try self.init(projection: projection)
   }
 
   /// Encodes only normalized input; blank strings fail in Rust.
@@ -15,26 +14,42 @@ extension ActionInput {
     try ActionWireValue.writeNormalizedJSON(
       raw, value: self, to: encoder, normalize: RustActionJSON.normalizeInput)
   }
-  init(projection: Projection) throws {
-    switch projection.shape {
-    case .string: self = try .string(projection.value.decode(String.self))
-    case .windowPlacement:
-      self = try .windowPlacement(projection.value.decode(WindowPlacementRequest.self))
-    case .windowMove: self = try .windowMove(projection.value.decode(WindowMoveRequest.self))
-    case .none: throw ActionCodecError.invalidData("Input-free actions do not carry ActionInput.")
-    }
-  }
 
   struct Projection: Codable {
-    let shape: ActionInputShape
-    let value: ActionWireValue
+    let input: ActionInput
 
-    init(_ input: ActionInput) throws {
-      shape = input.shape
+    private enum CodingKeys: String, CodingKey { case shape, value }
+
+    init(_ input: ActionInput) {
+      self.input = input
+    }
+
+    init(from decoder: any Decoder) throws {
+      let container = try decoder.container(keyedBy: CodingKeys.self)
+      switch try container.decode(ActionInputShape.self, forKey: .shape) {
+      case .string:
+        input = try .string(container.decode(String.self, forKey: .value))
+      case .windowPlacement:
+        // Keep the established handling of signed zero in window coordinates.
+        let value = try container.decode(ActionWireValue.self, forKey: .value)
+        input = try .windowPlacement(value.decode(WindowPlacementRequest.self))
+      case .windowMove:
+        let value = try container.decode(ActionWireValue.self, forKey: .value)
+        input = try .windowMove(value.decode(WindowMoveRequest.self))
+      case .none:
+        throw ActionCodecError.invalidData("Input-free actions do not carry ActionInput.")
+      }
+    }
+
+    func encode(to encoder: any Encoder) throws {
+      var container = encoder.container(keyedBy: CodingKeys.self)
+      try container.encode(input.shape, forKey: .shape)
       switch input {
-      case .string(let text): value = .string(text)
-      case .windowPlacement(let request): value = try .project(request)
-      case .windowMove(let request): value = try .project(request)
+      case .string(let text): try container.encode(text, forKey: .value)
+      case .windowPlacement(let request):
+        try container.encode(ActionWireValue.project(request), forKey: .value)
+      case .windowMove(let request):
+        try container.encode(ActionWireValue.project(request), forKey: .value)
       }
     }
   }

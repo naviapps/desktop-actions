@@ -84,6 +84,6 @@ public enum ActionCodec {
 
   /// Decodes the original JSON bytes of a standalone tagged input using the shared Rust codec.
   public static func decodeInput(_ data: Data) throws -> ActionInput {
-    try ActionInput(projection: RustActionJSON.decodeInput(data))
+    try RustActionJSON.decodeInput(data)
   }
 }

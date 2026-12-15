@@ -1,4 +1,5 @@
 import DesktopActions
+import WindowManagement
 import XCTest
 
 final class ActionInputCodingTests: XCTestCase {
@@ -18,6 +19,27 @@ final class ActionInputCodingTests: XCTestCase {
       let encoded = try JSONEncoder().encode(input)
       let decoded = try JSONDecoder().decode(ActionInput.self, from: encoded)
       XCTAssertEqual(decoded, expected)
+    }
+  }
+
+  func testTaggedInputPreservesRustTextAndWindowProjection() throws {
+    let text = "e\u{0301} 日本語🙂\u{200B}"
+    let string = Data(#"{"shape":"string","value":"  \#(text)  "}"#.utf8)
+    XCTAssertEqual(try ActionCodec.decodeInput(string), .string(text))
+    XCTAssertEqual(try JSONDecoder().decode(ActionInput.self, from: string), .string(text))
+
+    let placement = Data(
+      #"{"shape":"window-placement","value":{"placement":{"kind":"fill"},"screen":{"kind":"point","x":-0.0,"y":1.2345678901234567}}}"#
+        .utf8)
+    for input in [
+      try ActionCodec.decodeInput(placement),
+      try JSONDecoder().decode(ActionInput.self, from: placement),
+    ] {
+      guard case .windowPlacement(let request) = input, case .point(let point) = request.display
+      else { return XCTFail("Expected a placement with a point display target") }
+      XCTAssertEqual(point.x, 0)
+      XCTAssertEqual(point.x.sign, .plus)
+      XCTAssertEqual(point.y, 1.2345678901234567)
     }
   }
 

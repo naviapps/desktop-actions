@@ -14,7 +14,7 @@ public struct ActionInputParameter: Equatable, Hashable, Sendable {
   /// Returns `nil` when a label is blank or the example carries an invalid value.
   public init?(name: String, description: String, exampleInput: ActionInput) {
     do {
-      let raw = try Projection(
+      let raw = Projection(
         name: name, description: description, exampleInput: .init(exampleInput))
       try self.init(projection: RustActionJSON.normalizeInputMetadata(raw, kind: .parameter))
     } catch {
@@ -40,14 +40,14 @@ public struct ActionInputParameter: Equatable, Hashable, Sendable {
     let exampleInput: ActionInput.Projection
   }
 
-  init(projection: Projection) throws {
+  init(projection: Projection) {
     name = projection.name
     description = projection.description
-    exampleInput = try ActionInput(projection: projection.exampleInput)
+    exampleInput = projection.exampleInput.input
   }
 
-  func projection() throws -> Projection {
-    try .init(name: name, description: description, exampleInput: .init(exampleInput))
+  func projection() -> Projection {
+    .init(name: name, description: description, exampleInput: .init(exampleInput))
   }
 }
 
