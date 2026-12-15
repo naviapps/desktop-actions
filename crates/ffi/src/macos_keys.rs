@@ -1,65 +1,6 @@
-use std::ffi::c_void;
-
-#[cfg(target_os = "macos")]
 mod layout;
 
-/// The key is a macOS virtual key code. Modifiers are the portable plan bits.
-pub const DESKTOP_ACTIONS_MACOS_KEY_PHYSICAL: u32 = 0;
-/// The key is a lowercase ASCII letter. The only optional modifier is Shift.
-pub const DESKTOP_ACTIONS_MACOS_KEY_EDITING: u32 = 1;
-/// The key is a macOS system key code. Modifiers must be zero.
-pub const DESKTOP_ACTIONS_MACOS_KEY_SYSTEM: u32 = 2;
-
-/// A synchronous, same-thread cancellation check. Return 1 to proceed.
-/// The callback must not enter the key posting function.
-pub type DesktopActionsKeyPairCheck = Option<unsafe extern "C" fn(context: *const c_void) -> u8>;
-
-/// Post a prepared macOS key pair under the shared posting lock. Returns 1 if
-/// sent, 2 if an editing layout is unavailable, ambiguous, or changed, or 0 on
-/// cancellation, invalid input or failed posting. Editing requires the main
-/// thread. Rust resolves and rechecks the layout for an editing key, and restores
-/// the prior HID modifier flags on keyboard release.
-///
-/// # Safety
-/// A non-null callback must accept context for this call. No callback or context
-/// is retained. The caller owns permission and focus checks. A null check or
-/// another platform returns 0 without posting.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn desktop_actions_macos_post_key_pair(
-    kind: u32,
-    key: u16,
-    modifiers: u16,
-    context: *const c_void,
-    check: DesktopActionsKeyPairCheck,
-) -> u8 {
-    #[cfg(target_os = "macos")]
-    if let Some(check) = check {
-        use desktop_actions::ModifierFlags;
-
-        let check = || unsafe { check(context) == 1 };
-        return match kind {
-            DESKTOP_ACTIONS_MACOS_KEY_PHYSICAL => {
-                u8::from(native::post_keyboard(key, modifiers, check))
-            }
-            DESKTOP_ACTIONS_MACOS_KEY_EDITING if modifiers & !ModifierFlags::SHIFT == 0 => {
-                let Some(letter) = u8::try_from(key).ok().filter(u8::is_ascii_lowercase) else {
-                    return 0;
-                };
-                native::post_editing_shortcut(letter, modifiers != 0, check)
-            }
-            DESKTOP_ACTIONS_MACOS_KEY_SYSTEM if modifiers == 0 => {
-                u8::from(native::post_system(key, check))
-            }
-            _ => 0,
-        };
-    }
-    #[cfg(not(target_os = "macos"))]
-    let _ = (kind, key, modifiers, context, check);
-    0
-}
-
-#[cfg(target_os = "macos")]
-mod native {
+pub(super) mod native {
     use super::layout::KeyboardLayout;
     use desktop_actions::ModifierFlags;
     use objc2::{MainThreadMarker, rc::Retained, rc::autoreleasepool};
@@ -77,7 +18,13 @@ mod native {
         .union(CGEventFlags::MaskCommand)
         .union(CGEventFlags::MaskHelp)
         .union(CGEventFlags::MaskSecondaryFn);
-    const LAYOUT_UNAVAILABLE: u8 = 2;
+
+    #[derive(Debug, PartialEq, Eq)]
+    pub(crate) enum EditingPost {
+        Posted,
+        LayoutUnavailable,
+        Failed,
+    }
 
     fn hid_modifier_flags() -> CGEventFlags {
         CGEventSource::flags_state(CGEventSourceStateID::HIDSystemState) & MODIFIER_FLAGS
@@ -99,11 +46,14 @@ mod native {
         flags
     }
 
-    pub(super) fn post_keyboard(
+    pub(crate) fn post_keyboard(
         virtual_key: u16,
         modifiers: u16,
         mut check: impl FnMut() -> bool,
     ) -> bool {
+        if !check() {
+            return false;
+        }
         keyboard_pair(
             virtual_key,
             keyboard_flags(modifiers),
@@ -113,22 +63,20 @@ mod native {
         )
     }
 
-    pub(super) fn post_editing_shortcut(
+    pub(crate) fn post_editing_shortcut(
+        main: MainThreadMarker,
         letter: u8,
         shift: bool,
         mut check: impl FnMut() -> bool,
-    ) -> u8 {
-        let Some(main) = MainThreadMarker::new() else {
-            return 0;
-        };
+    ) -> EditingPost {
         if !check() {
-            return 0;
+            return EditingPost::Failed;
         }
         let Some(layout) = KeyboardLayout::capture(main) else {
-            return LAYOUT_UNAVAILABLE;
+            return EditingPost::LayoutUnavailable;
         };
         let Some(key) = layout.resolve(letter, shift) else {
-            return LAYOUT_UNAVAILABLE;
+            return EditingPost::LayoutUnavailable;
         };
         editing_pair(
             key,
@@ -145,7 +93,7 @@ mod native {
         mut check: impl FnMut() -> bool,
         is_current: impl Fn() -> bool,
         post: impl FnMut(&CGEvent),
-    ) -> u8 {
+    ) -> EditingPost {
         let modifiers = ModifierFlags::META | if shift { ModifierFlags::SHIFT } else { 0 };
         let mut stale = false;
         let sent = keyboard_pair(
@@ -163,14 +111,17 @@ mod native {
             },
             post,
         );
-        if stale {
-            LAYOUT_UNAVAILABLE
-        } else {
-            u8::from(sent)
+        match (stale, sent) {
+            (true, _) => EditingPost::LayoutUnavailable,
+            (false, true) => EditingPost::Posted,
+            (false, false) => EditingPost::Failed,
         }
     }
 
-    pub(super) fn post_system(code: u16, mut check: impl FnMut() -> bool) -> bool {
+    pub(crate) fn post_system(code: u16, mut check: impl FnMut() -> bool) -> bool {
+        if !check() {
+            return false;
+        }
         autoreleasepool(|_| {
             post_pair(
                 |down| system_event(code, down),

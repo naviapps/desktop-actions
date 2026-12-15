@@ -10,52 +10,72 @@ pub struct DesktopActionsActionRun(Mutex<Run>);
 
 struct Run {
     execution: ActionExecution,
-    focused_window: Option<FocusedWindow>,
+    native_step: Option<NativeStep>,
 }
 
-enum FocusedWindow {
+enum NativeStep {
     Ready(Method),
     Running,
     Finished(ActionResult),
 }
 
-pub(super) enum WindowClaimError {
+pub(super) enum NativeClaimError {
     InvalidStep,
-    WrongThread { placement: bool },
+    Unavailable(&'static str),
 }
 
 impl DesktopActionsActionRun {
-    pub(super) fn take_focused_window(
+    pub(super) fn take_native_step(
         &self,
         id: u64,
-        can_dispatch: bool,
-    ) -> Result<Method, WindowClaimError> {
+        on_main_thread: Option<bool>,
+        has_check: bool,
+    ) -> Result<Method, NativeClaimError> {
         let mut run = self.0.lock().unwrap_or_else(|e| e.into_inner());
         if run.execution.pending_step_id() != Some(id) {
-            return Err(WindowClaimError::InvalidStep);
+            return Err(NativeClaimError::InvalidStep);
         }
-        let Some(FocusedWindow::Ready(method)) = run.focused_window.as_ref() else {
-            return Err(WindowClaimError::InvalidStep);
+        let Some(NativeStep::Ready(method)) = run.native_step.as_ref() else {
+            return Err(NativeClaimError::InvalidStep);
         };
-        if !can_dispatch {
-            return Err(WindowClaimError::WrongThread {
-                placement: matches!(
-                    method,
-                    Method::WindowPlacement { .. } | Method::WindowMove { .. }
-                ),
-            });
+        if !has_check
+            && matches!(
+                method,
+                Method::KeyEvent { .. } | Method::MacosEditingKey { .. } | Method::SystemKey { .. }
+            )
+        {
+            return Err(NativeClaimError::InvalidStep);
         }
-        let Some(FocusedWindow::Ready(method)) = run.focused_window.replace(FocusedWindow::Running)
-        else {
-            unreachable!("checked outstanding window method");
+        let Some(on_main_thread) = on_main_thread else {
+            return Err(NativeClaimError::Unavailable(
+                "This instruction requires macOS.",
+            ));
+        };
+        if !on_main_thread {
+            let message = match method {
+                Method::KeyEvent { .. } | Method::SystemKey { .. } => None,
+                Method::MacosEditingKey { .. } => {
+                    Some("Native editing shortcut requires the main thread")
+                }
+                Method::WindowPlacement { .. } | Method::WindowMove { .. } => {
+                    Some("native window placement requires the main thread")
+                }
+                _ => Some("native window operation requires the main thread"),
+            };
+            if let Some(message) = message {
+                return Err(NativeClaimError::Unavailable(message));
+            }
+        }
+        let Some(NativeStep::Ready(method)) = run.native_step.replace(NativeStep::Running) else {
+            unreachable!("checked outstanding native method");
         };
         Ok(method)
     }
 
-    pub(super) fn finish_focused_window(&self, result: ActionResult) {
+    pub(super) fn finish_native_step(&self, result: ActionResult) {
         let mut run = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        debug_assert!(matches!(run.focused_window, Some(FocusedWindow::Running)));
-        run.focused_window = Some(FocusedWindow::Finished(result));
+        debug_assert!(matches!(run.native_step, Some(NativeStep::Running)));
+        run.native_step = Some(NativeStep::Finished(result));
     }
 }
 
@@ -98,7 +118,7 @@ pub unsafe extern "C" fn desktop_actions_run_create(
     };
     Box::into_raw(Box::new(DesktopActionsActionRun(Mutex::new(Run {
         execution: run,
-        focused_window: None,
+        native_step: None,
     }))))
 }
 /// Claim a step with the ordered native prerequisites to complete before dispatch.
@@ -134,12 +154,15 @@ pub unsafe extern "C" fn desktop_actions_run_next(
     };
     let data = serde_json::to_vec(&next).expect("native step");
     if run.execution.platform() == desktop_actions::Platform::Macos {
-        run.focused_window = match step.method {
-            Method::WindowPlacement { .. }
+        run.native_step = match step.method {
+            Method::KeyEvent { .. }
+            | Method::MacosEditingKey { .. }
+            | Method::SystemKey { .. }
+            | Method::WindowPlacement { .. }
             | Method::WindowMove { .. }
             | Method::WindowClose {}
             | Method::WindowMinimize {}
-            | Method::WindowToggleFullScreen {} => Some(FocusedWindow::Ready(step.method)),
+            | Method::WindowToggleFullScreen {} => Some(NativeStep::Ready(step.method)),
             _ => None,
         };
     }
@@ -147,7 +170,7 @@ pub unsafe extern "C" fn desktop_actions_run_next(
 }
 /// # Safety
 /// Run and any supplied result bytes must be live. Supply null data and zero
-/// length to record a finished native window outcome. Otherwise supply a
+/// length to record a finished native outcome. Otherwise supply a
 /// host-produced ActionResult as JSON. Zero means accepted; one means invalid
 /// input or sequence. Failed records leave the outstanding step unchanged.
 #[unsafe(no_mangle)]
@@ -180,22 +203,22 @@ pub unsafe extern "C" fn desktop_actions_run_record(
     let mut guard = run.0.lock().unwrap_or_else(|e| e.into_inner());
     let Run {
         execution,
-        focused_window,
+        native_step,
     } = &mut *guard;
-    let recorded = match (focused_window.as_ref(), result) {
-        (Some(FocusedWindow::Finished(_)), None) => execution.record_with(id, duration, || {
-            let Some(FocusedWindow::Finished(result)) = focused_window.take() else {
-                unreachable!("checked native window outcome");
+    let recorded = match (native_step.as_ref(), result) {
+        (Some(NativeStep::Finished(_)), None) => execution.record_with(id, duration, || {
+            let Some(NativeStep::Finished(result)) = native_step.take() else {
+                unreachable!("checked native outcome");
             };
             result
         }),
-        (Some(FocusedWindow::Running | FocusedWindow::Finished(_)), _) | (_, None) => return 1,
+        (Some(NativeStep::Running | NativeStep::Finished(_)), _) | (_, None) => return 1,
         (_, Some(result)) => execution.record(id, result, duration),
     };
     if recorded.is_err() {
         return 1;
     }
-    *focused_window = None;
+    *native_step = None;
     0
 }
 /// # Safety

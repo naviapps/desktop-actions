@@ -28,10 +28,12 @@ package final class ActionExecutionContext: @unchecked Sendable {
       case notifyAutomationDenied, automationErrorNumber
     }
   }
-  package struct WindowDiagnostic: Sendable {
+  package struct NativeDiagnostic: Sendable {
     package let isWarning: Bool
     package let message: String
   }
+  package typealias NativeOutcome = (result: ActionResult?, diagnostic: NativeDiagnostic?)
+
   private let owner: OpaquePointer
   package convenience init(action: ActionRequest) {
     do {
@@ -59,23 +61,23 @@ package final class ActionExecutionContext: @unchecked Sendable {
         Next?.self, from: desktop_actions_run_next(owner))
     } catch { preconditionFailure("Native action run sequencing mismatch: \(error)") }
   }
-  @MainActor
-  package func performFocusedWindow(id: UInt64) -> (
-    result: ActionResult?, diagnostic: WindowDiagnostic?
-  ) {
-    var diagnostic: WindowDiagnostic?
+  package func performNativeStep(id: UInt64) -> NativeOutcome {
+    var diagnostic: NativeDiagnostic?
     let status = withUnsafeMutablePointer(to: &diagnostic) { storage in
-      desktop_actions_macos_perform_focused_window(owner, id, storage) {
+      // Both callbacks are synchronous on this thread. Copy the diagnostic before returning.
+      desktop_actions_macos_perform_step(owner, id, storage, { _ in Task.isCancelled ? 0 : 1 }) {
         context, warning, bytes, count in
-        context?.assumingMemoryBound(to: WindowDiagnostic?.self).pointee = .init(
+        context?.assumingMemoryBound(to: NativeDiagnostic?.self).pointee = .init(
           isWarning: warning != 0,
           message: String(decoding: UnsafeBufferPointer(start: bytes, count: count), as: UTF8.self)
         )
       }
     }
     guard status == 0 else {
-      let reason = diagnostic?.message ?? "invalid focused-window instruction"
-      return (.failure(.internalError("Focused-window action failed: \(reason)")), nil)
+      let reason =
+        diagnostic?.message
+        ?? (status == 1 ? "invalid native instruction" : "native dispatch is unavailable")
+      return (.failure(.internalError("Native action step failed: \(reason)")), nil)
     }
     return (nil, diagnostic)
   }
@@ -84,7 +86,7 @@ package final class ActionExecutionContext: @unchecked Sendable {
     let seconds = ActionAttempt.wireSeconds(duration)
     guard let result else {
       let status = desktop_actions_run_record(owner, id, nil, 0, seconds, 1)
-      precondition(status == 0, "Native action run rejected its outstanding window outcome")
+      precondition(status == 0, "Native action run rejected its staged outcome")
       return
     }
     do {

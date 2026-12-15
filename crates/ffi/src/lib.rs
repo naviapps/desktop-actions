@@ -1,5 +1,6 @@
 //! C ABI for desktop action value and bounded execution reducers.
 mod macos;
+#[cfg(target_os = "macos")]
 mod macos_keys;
 mod result;
 mod run;
@@ -9,14 +10,10 @@ use desktop_actions::{
     ActionInput, ActionKind, ActionRequest, CodecError, CodecErrorCode, ExecutionPool,
     InputDescriptor, InputParameter, Plan, Platform, Step, Terminal, catalog,
 };
-pub use macos_keys::{
-    DESKTOP_ACTIONS_MACOS_KEY_EDITING, DESKTOP_ACTIONS_MACOS_KEY_PHYSICAL,
-    DESKTOP_ACTIONS_MACOS_KEY_SYSTEM,
-};
 use std::sync::Mutex;
 
 /// Native ABI version shared by the C header and its consumers.
-pub const DESKTOP_ACTIONS_ABI_VERSION: u32 = 18u32;
+pub const DESKTOP_ACTIONS_ABI_VERSION: u32 = 19u32;
 
 pub const DESKTOP_ACTIONS_INSPECT_ACTION_PLAN: u32 = 0;
 pub const DESKTOP_ACTIONS_INSPECT_KIND_PLAN: u32 = 1;

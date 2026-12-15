@@ -52,19 +52,20 @@ final class ActionExecutorEditingKeyboardTests: XCTestCase {
   }
 
   func testEditingFailureNeverFallsBackToAPhysicalShortcut() async throws {
-    let failures: [(MacOSKeyEvents.EditingOutcome, ActionErrorCode)] = [
-      (.unavailableLayout, .unsupportedAction),
-      (.postingFailed, .internalError),
+    let failures: [(ActionError, ActionExecutorConfiguration.LogLevel)] = [
+      (
+        .unsupportedAction(
+          "The current keyboard layout cannot safely perform this editing action."), .warning
+      ),
+      (.internalError("Failed to post key stroke event"), .error),
     ]
-    for (outcome, code) in failures {
-      let poster = TestKeyEventPoster(editingOutcome: outcome)
-      let report = try await makeExecutor(poster: poster).execute(.redo)
+    for (error, level) in failures {
+      let poster = TestKeyEventPoster(editingResult: .failure(error))
+      let logs = LogRecorder()
+      let report = try await makeExecutor(poster: poster, logs: logs).execute(.redo)
 
-      guard case .failure(let error) = report.finalResult else {
-        XCTFail("Expected an editing failure")
-        continue
-      }
-      XCTAssertEqual(error.code, code)
+      XCTAssertEqual(report.finalResult, .failure(error))
+      XCTAssertTrue(logs.contains(level: level, message: error.diagnosticMessage))
       XCTAssertEqual(report.attempts.count, 1)
       XCTAssertFalse(report.didAttemptFallback)
       XCTAssertEqual(poster.editingRequests.map(\.letter), [0x7A])
@@ -132,10 +133,12 @@ final class ActionExecutorEditingKeyboardTests: XCTestCase {
   }
 
   private func makeExecutor(
-    poster: TestKeyEventPoster, accessibility: Bool = true
+    poster: TestKeyEventPoster, accessibility: Bool = true, logs: LogRecorder? = nil
   ) -> ActionExecutor {
     ActionExecutor(
-      configuration: .init(permissions: .init(ensureControl: { _ in accessibility })),
+      configuration: .init(
+        permissions: .init(ensureControl: { _ in accessibility }),
+        log: { level, message in logs?.record(level, message) }),
       dependencies: makeActionExecutorDependencies(keyEventPoster: poster))
   }
 }

@@ -1,5 +1,5 @@
 package struct ActionExecutorDependencies: Sendable {
-  let keyEventPoster: any KeyEventPosting
+  let keyEventPoster: (any KeyEventPosting)?
   let workspace: any WorkspaceControlling
   let frontmostApplicationController: any FrontmostApplicationControlling
   let appleScriptExecutor: any AppleScriptExecuting
@@ -9,7 +9,7 @@ package struct ActionExecutorDependencies: Sendable {
   let makeFocusedWindowController: (@Sendable () -> any FocusedWindowControlling)?
 
   package init(
-    keyEventPoster: any KeyEventPosting,
+    keyEventPoster: (any KeyEventPosting)?,
     workspace: any WorkspaceControlling,
     frontmostApplicationController: any FrontmostApplicationControlling,
     appleScriptExecutor: any AppleScriptExecuting,
@@ -32,7 +32,7 @@ package struct ActionExecutorDependencies: Sendable {
 extension ActionExecutorDependencies {
   static var live: Self {
     .init(
-      keyEventPoster: LiveKeyEventPoster(),
+      keyEventPoster: nil,
       workspace: LiveWorkspace(),
       frontmostApplicationController: LiveFrontmostApplicationController(),
       appleScriptExecutor: LiveAppleScriptExecutor(),

@@ -114,7 +114,7 @@ xcrun clang -std=c17 -mmacosx-version-min=26.0 consumer.c \
   -Xlinker -rpath -Xlinker "$framework_dir" -o consumer
 ```
 
-The C ABI is 18. Keep the header and binary from the same SDK revision. A C client
+The C ABI is 19. Keep the header and binary from the same SDK revision. A C client
 needs neither Rust nor the SDK sources. Use `desktop_actions_inspect` with the
 mode in the header for action plans, catalog previews and permission metadata.
 `desktop_actions_action_is_executable` checks availability without building a
@@ -123,20 +123,17 @@ ordered native prerequisites. On macOS these can be `accessibility`,
 `synthetic-key-events`, `start-system-events`, `automation` and `screen-recording`.
 Pass a sanitized failure to `desktop_actions_error_create` as
 `{"appleScriptFailure":{"appleScriptErrorNumber":-600}}` to classify it in Rust.
-The macOS focused-window dispatch takes the run and claimed step ID after
-the host's permission and authorization checks. It stages the native outcome and
-optionally lends the failure text to a diagnostic callback. Copy the message
+After permission and authorization checks, call `desktop_actions_macos_perform_step`
+with the run and claimed step ID for focused-window and keyboard instructions.
+Use the main thread for focused windows and layout-aware editing. The synchronous
+keyboard check returns one to proceed. The native dispatcher takes operands from
+the run and stages the outcome on a return of zero. Copy any diagnostic message
 before the callback returns. Record the staged outcome with null data and zero
-length, supplying the measured duration. Inspection and execution
-return the same keyboard instructions. A `macos-editing-key` method carries a
-lowercase ASCII `letter` and a `shift` flag. Physical shortcuts use `key-event`
-with an ANSI key code on macOS and `windows-physical-key` with a HID usage on
-Windows. Media controls use `system-key` with the target platform's key code.
-Call `desktop_actions_macos_post_key_pair` with the key kind from the header and
-the plan's portable modifier bits. Editing uses a lowercase ASCII letter with
-the optional Shift bit (`2`) on the macOS main thread. The caller checks
-permission and focus first. The result distinguishes a sent pair, an unavailable
-editing layout and a failed or cancelled post. Copy each
+length, supplying the measured duration. An unavailable editing layout is reported
+as an unsupported action. Inspection and execution expose the same instructions.
+Physical shortcuts use `key-event` with an ANSI key code on macOS and
+`windows-physical-key` with a HID usage on Windows. Media controls use `system-key`
+with the target platform's key code. Copy each
 `desktop_actions_json_view` result before calling
 `desktop_actions_json_destroy` on its owner if the bytes are needed afterward.
 

@@ -1,6 +1,19 @@
 import DesktopActions
 
 extension ActionExecutor {
+  func checkedNativeStepResult(
+    _ outcome: ActionExecutionContext.NativeOutcome,
+    warningCode: ActionErrorCode = .permissionDenied
+  ) throws(CancellationError) -> ActionResult? {
+    try checkCancellation()
+    if let diagnostic = outcome.diagnostic {
+      configuration.log(diagnostic.isWarning ? .warning : .error, diagnostic.message)
+    } else if case .failure(let error) = outcome.result {
+      return failureResult(error, logLevel: error.code == warningCode ? .warning : .error)
+    }
+    return outcome.result
+  }
+
   func invalidInputResult(_ message: String) -> ActionResult {
     failureResult(.invalidInput(message), logLevel: .warning)
   }

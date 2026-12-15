@@ -76,7 +76,7 @@ public actor ActionExecutor {
       let result: ActionResult?
       if case .macosEditingKey(let letter, let shift) = next.step.method, failure == nil {
         result = try await executeLayoutAwareEditing(
-          letter: letter, shift: shift, beforeStep: beforeStep)
+          letter: letter, shift: shift, beforeStep: beforeStep, context: context, id: next.id)
       } else {
         try await checkBeforeStep(beforeStep)
         if let failure {
@@ -109,13 +109,13 @@ public actor ActionExecutor {
     case .invalidInput(let message):
       return invalidInputResult(message)
     case .keyEvent(let event):
-      let posted = dependencies.keyEventPoster.postKeyStroke(event)
-      try checkCancellation()
-      return posted ? .success : internalErrorResult("Failed to post key stroke event")
+      return try checkedNativeStepResult(
+        dependencies.keyEventPoster.map { ($0.postKeyStroke(event), nil) }
+          ?? context.performNativeStep(id: next.id))
     case .systemKey(let code):
-      let posted = dependencies.keyEventPoster.postSystemKey(code)
-      try checkCancellation()
-      return posted ? .success : internalErrorResult("Failed to post system key event")
+      return try checkedNativeStepResult(
+        dependencies.keyEventPoster.map { ($0.postSystemKey(code), nil) }
+          ?? context.performNativeStep(id: next.id))
     case .macosEditingKey:
       return invalidInputResult("Unexpected prepared keyboard instruction")
     case .appleScript(let source, _, _):

@@ -10,7 +10,7 @@
 
 enum { RESPONSE_CAPACITY = 1024, V1_ENVELOPE = 1, MACOS = 0 };
 
-static uint8_t reject_key_pair(const void *context) {
+static uint8_t cancel_native_step(const void *context) {
     assert(context != NULL && *(const unsigned *)context == 73);
     return 0;
 }
@@ -26,24 +26,26 @@ static void copy_success(DesktopActionsJson *owner, char *response) {
 }
 
 int main(void) {
-    _Static_assert(DESKTOP_ACTIONS_ABI_VERSION == 18U, "The installed header must declare ABI 18");
+    _Static_assert(DESKTOP_ACTIONS_ABI_VERSION == 19U, "The installed header must declare ABI 19");
     assert(desktop_actions_abi_version() == DESKTOP_ACTIONS_ABI_VERSION);
-    const unsigned marker = 73;
-    assert(desktop_actions_macos_post_key_pair(DESKTOP_ACTIONS_MACOS_KEY_PHYSICAL, 12, 0,
-                                              &marker, reject_key_pair) == 0);
-    assert(desktop_actions_macos_post_key_pair(DESKTOP_ACTIONS_MACOS_KEY_SYSTEM, 16, 0,
-                                              NULL, NULL) == 0);
-    assert(desktop_actions_macos_post_key_pair(DESKTOP_ACTIONS_MACOS_KEY_EDITING, 'z', 0,
-                                              NULL, NULL) == 0);
-    assert(desktop_actions_macos_post_key_pair(DESKTOP_ACTIONS_MACOS_KEY_EDITING, 'z', 2,
-                                              &marker, reject_key_pair) == 0);
-    assert(desktop_actions_macos_post_key_pair(DESKTOP_ACTIONS_MACOS_KEY_SYSTEM, 16, 2,
-                                              NULL, reject_key_pair) == 0);
-    assert(desktop_actions_macos_post_key_pair(DESKTOP_ACTIONS_MACOS_KEY_EDITING, 'Z', 0,
-                                              NULL, reject_key_pair) == 0);
-    assert(desktop_actions_macos_post_key_pair(UINT32_MAX, 12, 0, NULL, reject_key_pair) == 0);
 
     char response[RESPONSE_CAPACITY];
+    unsigned marker = 73;
+    const char keyboard[] = "{\"kind\":\"action.editing.copy\"}";
+    DesktopActionsActionRun *run =
+        desktop_actions_run_create((const uint8_t *)keyboard, sizeof keyboard - 1, MACOS, 0);
+    assert(run != NULL);
+    assert(desktop_actions_macos_perform_step(run, 1, &marker, cancel_native_step, NULL) == 1);
+    copy_success(desktop_actions_run_next(run), response);
+    assert(strstr(response, "\"kind\":\"macos-editing-key\"") != NULL);
+    assert(desktop_actions_macos_perform_step(run, 1, NULL, NULL, NULL) == 1);
+    assert(desktop_actions_macos_perform_step(run, 1, &marker, cancel_native_step, NULL) == 0);
+    assert(desktop_actions_macos_perform_step(run, 1, &marker, cancel_native_step, NULL) == 1);
+    assert(desktop_actions_run_record(run, 1, NULL, 0, 0.0, 1) == 0);
+    copy_success(desktop_actions_run_report(run), response);
+    assert(strstr(response, "Failed to post key stroke event") != NULL);
+    desktop_actions_run_destroy(run);
+
     const char input[] =
         "{ \"action\": { \"input\": { \"inset\": 12.5, \"area\": \"visible\","
         " \"screen\": { \"kind\": \"main\" }, \"placement\": { \"kind\": \"fill\" } },"

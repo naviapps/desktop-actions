@@ -163,8 +163,7 @@ static void action_run_ownership(void) {
     assert(run);
     DesktopActionsJson *instruction = desktop_actions_run_next(run);
     assert(desktop_actions_json_view(instruction).code == 0);
-    /* Keyboard steps cannot be dispatched by the focused-window adapter. */
-    assert(desktop_actions_macos_perform_focused_window(run, 1, NULL, NULL) == 1);
+    assert(desktop_actions_macos_perform_step(run, 1, NULL, NULL, NULL) == 1);
     assert(desktop_actions_run_record(run, 1, NULL, 0, 0.25, 1) == 1);
     const char *success = "{\"status\":\"success\"}";
     assert(desktop_actions_run_record(run, 1, (const uint8_t *)success, strlen(success), 0.25, 1) ==
@@ -230,33 +229,97 @@ static void action_run_ownership(void) {
     desktop_actions_run_destroy(empty);
 }
 
+struct CancelledKeyboardDispatch {
+    DesktopActionsActionRun *run;
+    const char *message;
+    unsigned *checks;
+    unsigned diagnostics;
+};
+
+static uint8_t cancel_keyboard_dispatch(const void *context) {
+    const struct CancelledKeyboardDispatch *dispatch = context;
+    ++*dispatch->checks;
+    expect_invalid_input(desktop_actions_run_next(dispatch->run));
+    assert(desktop_actions_run_record(dispatch->run, 1, NULL, 0, 0.0, 0) == 1);
+    return 0;
+}
+
+static void keyboard_dispatch_diagnostic(void *context, uint32_t warning,
+                                         const uint8_t *message, size_t length) {
+    struct CancelledKeyboardDispatch *dispatch = context;
+    assert(warning == 0 && length == strlen(dispatch->message));
+    assert(memcmp(message, dispatch->message, length) == 0);
+    ++dispatch->diagnostics;
+}
+
 static void keyboard_dispatch_contract(void) {
     const struct {
         const char *input;
         uint32_t platform;
         uint32_t kind;
         const char *method;
+        const char *posting_failure;
     } cases[] = {
         {"{\"kind\":\"action.editing.redo\"}", 0, 0,
-         "\"kind\":\"macos-editing-key\",\"letter\":122,\"shift\":true"},
+         "\"kind\":\"macos-editing-key\",\"letter\":122,\"shift\":true",
+         "Failed to post key stroke event"},
         {"{\"kind\":\"action.keyboard.shortcut\",\"input\":\"ctrl+page-down\"}", 0, 0,
-         "\"kind\":\"key-event\",\"keyCode\":121,\"modifiers\":8"},
+         "\"kind\":\"key-event\",\"keyCode\":121,\"modifiers\":8", "Failed to post key stroke event"},
         {"{\"kind\":\"action.keyboard.shortcut\",\"input\":\"ctrl+page-down\"}", 1, 0,
-         "\"kind\":\"windows-physical-key\",\"usage\":78,\"modifiers\":8"},
-        {"{\"kind\":\"action.media.play-pause\"}", 0, 0, "\"kind\":\"system-key\",\"code\":16"},
-        {"{\"kind\":\"action.media.play-pause\"}", 1, 0, "\"kind\":\"system-key\",\"code\":179"},
+         "\"kind\":\"windows-physical-key\",\"usage\":78,\"modifiers\":8", NULL},
+        {"{\"kind\":\"action.media.play-pause\"}", 0, 0, "\"kind\":\"system-key\",\"code\":16",
+         "Failed to post system key event"},
+        {"{\"kind\":\"action.media.play-pause\"}", 1, 0, "\"kind\":\"system-key\",\"code\":179", NULL},
         {"[{\"method\":{\"kind\":\"keyboard-shortcut\",\"value\":\"cmd+shift+z\"}"
          "}]",
-         0, 1, "\"kind\":\"key-event\",\"keyCode\":6,\"modifiers\":3"},
+         0, 1, "\"kind\":\"key-event\",\"keyCode\":6,\"modifiers\":3", "Failed to post key stroke event"},
     };
     for (size_t index = 0; index < sizeof(cases) / sizeof(cases[0]); ++index) {
         const char *input = cases[index].input;
         DesktopActionsActionRun *run = desktop_actions_run_create(
             (const uint8_t *)input, strlen(input), cases[index].platform, cases[index].kind);
         assert(run);
+        assert(desktop_actions_macos_perform_step(run, 1, NULL, NULL, NULL) == 1);
         char *instruction = take_json_text(desktop_actions_run_next(run), NULL);
         assert(strstr(instruction, cases[index].method));
         free(instruction);
+
+        unsigned checks = 0;
+        struct CancelledKeyboardDispatch dispatch = {run, cases[index].posting_failure, &checks, 0};
+        assert(desktop_actions_macos_perform_step(run, 2, &dispatch, cancel_keyboard_dispatch,
+                                                  NULL) == 1);
+        assert(desktop_actions_macos_perform_step(run, 1, NULL, NULL, NULL) == 1);
+        assert(checks == 0 && dispatch.diagnostics == 0);
+#ifdef __APPLE__
+        if (cases[index].platform == 0) {
+            assert(desktop_actions_macos_perform_step(run, 1, &dispatch, cancel_keyboard_dispatch,
+                                                      keyboard_dispatch_diagnostic) == 0);
+            assert(checks == 1 && dispatch.diagnostics == 1);
+            assert(desktop_actions_macos_perform_step(run, 1, &dispatch, cancel_keyboard_dispatch,
+                                                      keyboard_dispatch_diagnostic) == 1);
+            assert(checks == 1 && dispatch.diagnostics == 1);
+            const char *success = "{\"status\":\"success\"}";
+            assert(desktop_actions_run_record(run, 1, (const uint8_t *)success, strlen(success),
+                                               0.0, 0) == 1);
+            assert(desktop_actions_run_record(run, 2, NULL, 0, 0.0, 1) == 1);
+            assert(desktop_actions_run_record(run, 1, NULL, 0, -1.0, 1) == 1);
+            assert(desktop_actions_run_record(run, 1, NULL, 0, 0.25, 1) == 0);
+            char *report = take_json_text(desktop_actions_run_report(run), NULL);
+            assert(strstr(report, "\"code\":\"internal-error\""));
+            assert(strstr(report, dispatch.message));
+            free(report);
+        } else {
+            assert(desktop_actions_macos_perform_step(run, 1, &dispatch, cancel_keyboard_dispatch,
+                                                      keyboard_dispatch_diagnostic) == 1);
+            assert(checks == 0 && dispatch.diagnostics == 0);
+        }
+#else
+        const uint32_t expected = cases[index].platform == 0 ? 2 : 1;
+        dispatch.message = "This instruction requires macOS.";
+        assert(desktop_actions_macos_perform_step(run, 1, &dispatch, cancel_keyboard_dispatch,
+                                                  keyboard_dispatch_diagnostic) == expected);
+        assert(checks == 0 && dispatch.diagnostics == (expected == 2 ? 1u : 0u));
+#endif
         desktop_actions_run_destroy(run);
     }
 }
@@ -401,6 +464,7 @@ static void subprocess_control(void) {
 
 int main(void) {
     ordered_sequences();
+    _Static_assert(DESKTOP_ACTIONS_ABI_VERSION == 19u, "The generated header must declare ABI 19");
     assert(desktop_actions_abi_version() == DESKTOP_ACTIONS_ABI_VERSION);
     assert(sizeof(DesktopActionsJsonView) == 32 && offsetof(DesktopActionsJsonView, data) == 16);
     DesktopActionsJson *catalog = desktop_actions_catalog();

@@ -1,30 +1,40 @@
-use crate::run::{DesktopActionsActionRun, WindowClaimError};
+#[cfg(target_os = "macos")]
+use crate::macos_keys::native::{EditingPost, post_editing_shortcut, post_keyboard, post_system};
+use crate::run::{DesktopActionsActionRun, NativeClaimError};
 #[cfg(target_os = "macos")]
 use desktop_actions::Method;
 use desktop_actions::{ActionError, ActionResult, ErrorCode, ErrorSpec, Permission};
 use std::ffi::c_void;
 
+/// A same-thread cancellation check for keyboard dispatch. Return 1 to proceed.
+/// The check must not dispatch another key step because it can hold the posting lock.
+pub type DesktopActionsCancellationCheck =
+    Option<unsafe extern "C" fn(context: *const c_void) -> u8>;
+
 /// Borrows a failure message only for this call. A warning has value one.
-pub type DesktopActionsWindowDiagnostic = Option<
+pub type DesktopActionsNativeDiagnostic = Option<
     unsafe extern "C" fn(context: *mut c_void, warning: u32, message: *const u8, length: usize),
 >;
 
-/// Performs the outstanding focused-window instruction once on the macOS main
-/// thread. Zero means the native outcome is ready to record. One means an
-/// invalid, stale, or repeated claim. Two means an off-main call or unsupported
-/// OS, with the instruction still outstanding.
+/// Performs the outstanding macOS keyboard or focused-window instruction once.
+/// Editing keys and focused-window instructions require the main thread.
+/// Keyboard steps require a check. A rejecting check stages a posting failure.
+/// Zero means the native outcome is ready to record. One means an invalid,
+/// stale, or repeated claim. Two means the OS is unsupported or the step
+/// requires the main thread, with the instruction still outstanding.
 ///
 /// # Safety
 /// The run must be live. Call after permission and host approval for this step.
-/// The optional callback and context must be valid for this call. Nothing is
-/// retained. The callback runs without the run lock. Do not destroy the run
-/// during this synchronous operation or its callback.
+/// Supplied callbacks and context must be valid for this call. Nothing is
+/// retained. Callbacks run without the run lock. Do not destroy the run during
+/// this synchronous operation or its callbacks.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn desktop_actions_macos_perform_focused_window(
+pub unsafe extern "C" fn desktop_actions_macos_perform_step(
     run: *const DesktopActionsActionRun,
     id: u64,
     context: *mut c_void,
-    diagnostic: DesktopActionsWindowDiagnostic,
+    check: DesktopActionsCancellationCheck,
+    diagnostic: DesktopActionsNativeDiagnostic,
 ) -> u32 {
     let Some(run) = (unsafe { run.as_ref() }) else {
         return 1;
@@ -32,45 +42,26 @@ pub unsafe extern "C" fn desktop_actions_macos_perform_focused_window(
     #[cfg(target_os = "macos")]
     let main = objc2::MainThreadMarker::new();
     #[cfg(target_os = "macos")]
-    let can_dispatch = main.is_some();
+    let on_main_thread = Some(main.is_some());
     #[cfg(not(target_os = "macos"))]
-    let can_dispatch = false;
-    let report = |result: &ActionResult| {
-        if let (Some(diagnostic), ActionResult::Failure { error }) = (diagnostic, result) {
-            let error = error.spec();
-            let message = error.diagnostic_message.as_bytes();
-            unsafe {
-                diagnostic(
-                    context,
-                    u32::from(error.code == ErrorCode::PermissionDenied),
-                    message.as_ptr(),
-                    message.len(),
-                );
-            }
+    let on_main_thread = None;
+    let report = |warning: bool, message: &str| {
+        if let Some(diagnostic) = diagnostic {
+            unsafe { diagnostic(context, u32::from(warning), message.as_ptr(), message.len()) };
         }
     };
-    let method = match run.take_focused_window(id, can_dispatch) {
+    let method = match run.take_native_step(id, on_main_thread, check.is_some()) {
         Ok(method) => method,
-        Err(WindowClaimError::InvalidStep) => return 1,
-        Err(WindowClaimError::WrongThread { placement }) => {
-            let result = if cfg!(target_os = "macos") {
-                let kind = if placement { "placement" } else { "operation" };
-                windowing_failure(format_args!(
-                    "native window {kind} requires the main thread"
-                ))
-            } else {
-                failure(
-                    ErrorCode::UnsupportedAction,
-                    "This instruction requires macOS.",
-                    None,
-                )
-            };
-            report(&result);
+        Err(NativeClaimError::InvalidStep) => return 1,
+        Err(NativeClaimError::Unavailable(message)) => {
+            report(false, message);
             return 2;
         }
     };
     #[cfg(target_os = "macos")]
-    let result = execute(main.expect("dispatch requires the main thread"), method);
+    let result = execute(main, method, || {
+        check.is_some_and(|check| unsafe { check(context.cast_const()) == 1 })
+    });
     #[cfg(not(target_os = "macos"))]
     let result = {
         let _ = method;
@@ -80,13 +71,62 @@ pub unsafe extern "C" fn desktop_actions_macos_perform_focused_window(
             None,
         )
     };
-    report(&result);
-    run.finish_focused_window(result);
+    if let ActionResult::Failure { error } = &result {
+        let error = error.spec();
+        report(
+            matches!(
+                error.code,
+                ErrorCode::PermissionDenied | ErrorCode::UnsupportedAction
+            ),
+            &error.diagnostic_message,
+        );
+    }
+    run.finish_native_step(result);
     0
 }
 
 #[cfg(target_os = "macos")]
-fn execute(main: objc2::MainThreadMarker, method: Method) -> ActionResult {
+fn execute(
+    main: Option<objc2::MainThreadMarker>,
+    method: Method,
+    check: impl FnMut() -> bool,
+) -> ActionResult {
+    const KEY_POST_FAILURE: &str = "Failed to post key stroke event";
+    let require_main = || main.expect("dispatch requires the main thread");
+    match method {
+        Method::KeyEvent {
+            key_code,
+            modifiers,
+        } => posting_result(post_keyboard(key_code, modifiers, check), KEY_POST_FAILURE),
+        Method::SystemKey { code } => {
+            posting_result(post_system(code, check), "Failed to post system key event")
+        }
+        Method::MacosEditingKey { letter, shift } => {
+            match post_editing_shortcut(require_main(), letter, shift, check) {
+                EditingPost::Posted => ActionResult::success(),
+                EditingPost::LayoutUnavailable => failure(
+                    ErrorCode::UnsupportedAction,
+                    "The current keyboard layout cannot safely perform this editing action.",
+                    None,
+                ),
+                EditingPost::Failed => failure(ErrorCode::InternalError, KEY_POST_FAILURE, None),
+            }
+        }
+        _ => execute_window(require_main(), method),
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn posting_result(posted: bool, message: &str) -> ActionResult {
+    if posted {
+        ActionResult::success()
+    } else {
+        failure(ErrorCode::InternalError, message, None)
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn execute_window(main: objc2::MainThreadMarker, method: Method) -> ActionResult {
     use FocusedWindowCommand::{Close, Minimize, ToggleFullScreen};
     use window_management_macos::{
         DisplayFallback, FocusedWindowCommand, move_focused_window, perform_focused_window_command,
@@ -174,6 +214,7 @@ fn map_accessibility_error(
     }
 }
 
+#[cfg(target_os = "macos")]
 fn windowing_failure(reason: impl std::fmt::Display) -> ActionResult {
     failure(
         ErrorCode::InternalError,
@@ -195,7 +236,7 @@ fn failure(
             apple_script_error_number: None,
             native_code: None,
         })
-        .expect("valid focused-window error"),
+        .expect("valid native action error"),
     )
 }
 
@@ -242,6 +283,10 @@ mod tests {
     type Diagnostic = Option<(bool, String)>;
 
     fn dispatch(run: &DesktopActionsActionRun, id: u64) -> (u32, Diagnostic) {
+        unsafe extern "C" fn reject(_: *const c_void) -> u8 {
+            0
+        }
+
         unsafe extern "C" fn copy(
             context: *mut c_void,
             warning: u32,
@@ -255,10 +300,11 @@ mod tests {
         // Tests run off the main thread and cannot issue a macOS window request.
         let mut diagnostic = None;
         let status = unsafe {
-            desktop_actions_macos_perform_focused_window(
+            desktop_actions_macos_perform_step(
                 run,
                 id,
                 (&raw mut diagnostic).cast(),
+                Some(reject),
                 Some(copy),
             )
         };
@@ -291,13 +337,13 @@ mod tests {
         assert_eq!(dispatch(&run, 1).0, 2);
         // Consume the exact method without invoking a native effect.
         assert!(matches!(
-            run.take_focused_window(1, true),
+            run.take_native_step(1, Some(true), false),
             Ok(desktop_actions::Method::WindowClose {})
         ));
         assert_eq!(dispatch(&run, 1), (1, None));
         assert_eq!(record(1, 0.0), 1);
         assert_eq!(record_native(1, 0.0), 1);
-        run.finish_focused_window(ActionResult::Skipped {
+        run.finish_native_step(ActionResult::Skipped {
             skip_reason: desktop_actions::SkipReason::NoFocusedWindow,
         });
         assert_eq!(record(1, 0.5), 1);
@@ -322,16 +368,23 @@ mod tests {
     }
 
     #[test]
-    fn prepared_window_commands_remain_claimed_when_dispatch_cannot_run() {
-        for (method, operation) in [
-            (r#"{"kind":"window-toggle-full-screen"}"#, "operation"),
+    fn prepared_main_thread_methods_remain_claimed_when_dispatch_cannot_run() {
+        for (method, reason) in [
+            (
+                r#"{"kind":"window-toggle-full-screen"}"#,
+                "native window operation requires the main thread",
+            ),
             (
                 r#"{"kind":"window-placement","request":{"placement":{"kind":"fill"}}}"#,
-                "placement",
+                "native window placement requires the main thread",
             ),
             (
                 r#"{"kind":"window-move","request":{"direction":"next"}}"#,
-                "placement",
+                "native window placement requires the main thread",
+            ),
+            (
+                r#"{"kind":"macos-editing-key","letter":99,"shift":false}"#,
+                "Native editing shortcut requires the main thread",
             ),
         ] {
             let steps = format!(r#"[{{"method":{method}}}]"#);
@@ -345,9 +398,7 @@ mod tests {
                         Some((
                             false,
                             if cfg!(target_os = "macos") {
-                                format!(
-                                    "Focused-window action failed: native window {operation} requires the main thread"
-                                )
+                                reason.into()
                             } else {
                                 "This instruction requires macOS.".into()
                             }

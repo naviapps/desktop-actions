@@ -8,26 +8,26 @@ final class TestKeyEventPoster: KeyEventPosting, @unchecked Sendable {
   private var systemKeys: [UInt16] = []
   private var editing: [(letter: UInt16, shift: Bool)] = []
   private let result: Bool
-  private let editingOutcome: MacOSKeyEvents.EditingOutcome
+  private let editingResult: ActionResult
 
-  init(result: Bool = true, editingOutcome: MacOSKeyEvents.EditingOutcome = .posted) {
+  init(result: Bool = true, editingResult: ActionResult = .success) {
     self.result = result
-    self.editingOutcome = editingOutcome
+    self.editingResult = editingResult
   }
 
-  func postKeyStroke(_ stroke: ActionKeyStroke) -> Bool {
+  func postKeyStroke(_ stroke: ActionKeyStroke) -> ActionResult {
     lock.withLock {
       events.append(stroke)
     }
-    return result
+    return result ? .success : .failure(.internalError("Failed to post key stroke event"))
   }
 
   @MainActor
-  func postEditingKey(letter: UInt16, shift: Bool) -> MacOSKeyEvents.EditingOutcome {
+  func postEditingKey(letter: UInt16, shift: Bool) -> ActionResult {
     lock.withLock {
       editing.append((letter, shift))
     }
-    return editingOutcome
+    return editingResult
   }
 
   var editingRequests: [(letter: UInt16, shift: Bool)] { lock.withLock { editing } }
@@ -38,9 +38,9 @@ final class TestKeyEventPoster: KeyEventPosting, @unchecked Sendable {
     }
   }
 
-  func postSystemKey(_ code: UInt16) -> Bool {
+  func postSystemKey(_ code: UInt16) -> ActionResult {
     lock.withLock { systemKeys.append(code) }
-    return result
+    return result ? .success : .failure(.internalError("Failed to post system key event"))
   }
 
   var postedSystemKeys: [UInt16] { lock.withLock { systemKeys } }

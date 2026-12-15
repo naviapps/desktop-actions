@@ -129,9 +129,9 @@ fn allocation_or_guard_failure_posts_neither_edge() {
 #[test]
 fn editing_pair_distinguishes_stale_layout_from_cancellation() {
     for (current, cancelled, expected) in [
-        (false, false, LAYOUT_UNAVAILABLE),
-        (true, true, 0),
-        (true, false, 1),
+        (false, false, EditingPost::LayoutUnavailable),
+        (true, true, EditingPost::Failed),
+        (true, false, EditingPost::Posted),
     ] {
         let trace = RefCell::new(Vec::new());
         let checks = Cell::new(0);
@@ -167,9 +167,11 @@ fn editing_pair_distinguishes_stale_layout_from_cancellation() {
         );
         assert_eq!(result, expected);
         match expected {
-            LAYOUT_UNAVAILABLE => assert_eq!(*trace.borrow(), ["check", "layout"]),
-            0 => assert_eq!(*trace.borrow(), ["check", "layout", "check"]),
-            _ => assert_eq!(*trace.borrow(), ["check", "layout", "check", "down", "up"]),
+            EditingPost::LayoutUnavailable => assert_eq!(*trace.borrow(), ["check", "layout"]),
+            EditingPost::Failed => assert_eq!(*trace.borrow(), ["check", "layout", "check"]),
+            EditingPost::Posted => {
+                assert_eq!(*trace.borrow(), ["check", "layout", "check", "down", "up"])
+            }
         }
     }
 }
