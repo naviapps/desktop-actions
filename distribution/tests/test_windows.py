@@ -215,6 +215,9 @@ class DesktopFixtureTests(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
 
+    def test_committed_fixture_uses_the_sdk_dependency_revisions(self):
+        windows_sdk.verify_fixture_pins(windows_sdk.ROOT)
+
     def test_builds_and_stages_both_locked_x64_fixtures(self):
         executables = {
             "host": "desktop_acceptance.exe",
