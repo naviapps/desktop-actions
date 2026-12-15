@@ -114,7 +114,8 @@ final class ActionExecutorFallbackTests: XCTestCase {
     XCTAssertTrue(outcome.didAttemptFallback)
     XCTAssertEqual(
       outcome.attempts.first?.result, .failure(.internalError("System Events is not running")))
-    XCTAssertEqual(keys.postedEvents.count, 1)
+    let fallback = try XCTUnwrap(ActionRequest.showDesktop.plan(for: .macOS).steps.last)
+    XCTAssertEqual(keys.postedEvents.map { ActionMethod.keyEvent($0) }, [fallback.method])
     XCTAssertEqual(automationChecks.invocationCount, 0)
   }
 

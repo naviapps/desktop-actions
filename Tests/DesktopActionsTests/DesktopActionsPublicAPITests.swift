@@ -59,13 +59,18 @@ final class DesktopActionsPublicAPITests: XCTestCase {
     XCTAssertEqual(capabilities.retryBehavior, .safe)
   }
 
-  func testNativePlanStepsRoundTripThroughTheSwiftProjection() throws {
+  func testNativePlanStepsRoundTripAndPermissionsMatchKindPreview() throws {
     for kind in ActionKind.allCases {
       let request = try XCTUnwrap(
         kind.inputDescriptor.exampleInput.flatMap { kind.makeAction(input: $0) }
           ?? kind.makeAction(), kind.identifier)
       for platform in ActionPlatform.allCases {
-        for step in request.plan(for: platform).steps {
+        let plan = request.plan(for: platform)
+        let preview = ActionPreflight.inspectKind(kind, on: platform)
+        XCTAssertEqual(
+          plan.permissionRequirements, preview.permissionRequirements,
+          "\(kind.identifier) on \(platform)")
+        for step in plan.steps {
           try assertCodableHashableSendable(ActionStep.self, step)
         }
       }
