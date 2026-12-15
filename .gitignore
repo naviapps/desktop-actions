@@ -18,10 +18,6 @@ xcuserdata/
 /Artifacts/
 /crates/ffi/include/desktop_actions.h
 /crates/ffi/module.modulemap
-/bindings/dotnet/**/bin/
-/bindings/dotnet/**/obj/
-/fixtures/acceptance/windows/host/bin/
-/fixtures/acceptance/windows/host/obj/
 /fixtures/acceptance/windows/host/target/
 /fixtures/acceptance/windows/target-app/target/
 
