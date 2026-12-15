@@ -10,6 +10,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from sdk_tooling import windows_rust_acceptance
+
 from distribution import sources
 from distribution import verify_windows as windows_sdk
 
@@ -295,13 +297,13 @@ class DesktopFixtureTests(unittest.TestCase):
 
     def test_hosted_output_matches_the_distribution_upload_path(self):
         self.assertEqual(
-            windows_sdk.acceptance_output(
+            windows_rust_acceptance.acceptance_output(
                 self.root, {"RUNNER_TEMP": str(self.root), "VM_RUNNER_ARTIFACTS_DIR": "/elsewhere"}
             ),
             self.root / "sdk-acceptance",
         )
         with self.assertRaisesRegex(ValueError, "absolute runner temporary directory"):
-            windows_sdk.acceptance_output(self.root, {"RUNNER_TEMP": "relative"})
+            windows_rust_acceptance.acceptance_output(self.root, {"RUNNER_TEMP": "relative"})
 
     def test_rust_acceptance_attests_x64_executables_and_rechecks_original_inputs(self):
         commit = "1" * 40
@@ -372,12 +374,12 @@ class DesktopFixtureTests(unittest.TestCase):
 
         with (
             patch.object(
-                windows_sdk, "acceptance_source", return_value=(commit, fingerprint)
+                windows_rust_acceptance, "acceptance_source", return_value=(commit, fingerprint)
             ) as identity,
             patch.object(windows_sdk, "snapshot", side_effect=checkout),
             patch.object(windows_sdk, "verify_snapshot", return_value=commit),
             patch.object(
-                windows_sdk,
+                windows_rust_acceptance,
                 "support_inputs",
                 side_effect=[support, support, support, support, support, {"input": "changed"}],
             ),
@@ -386,7 +388,9 @@ class DesktopFixtureTests(unittest.TestCase):
                 windows_sdk, "verify_window_management_source", return_value=dependency
             ) as verify_dependency,
             patch.object(windows_sdk.windows, "host_architecture", return_value="arm64"),
-            patch.object(windows_sdk.platform, "platform", return_value="Windows-fixture"),
+            patch.object(
+                windows_rust_acceptance.platform, "platform", return_value="Windows-fixture"
+            ),
             patch.object(
                 windows_sdk.windows,
                 "native_msvc_environment",
@@ -394,7 +398,7 @@ class DesktopFixtureTests(unittest.TestCase):
             ) as msvc,
             patch.object(subprocess, "run", side_effect=run),
             patch.object(windows_sdk, "build_desktop_fixtures", side_effect=build_fixtures),
-            patch.object(windows_sdk, "mkdtemp", side_effect=output_directory),
+            patch.object(windows_rust_acceptance, "mkdtemp", side_effect=output_directory),
         ):
             windows_sdk.accept(self.root, environment)
             windows_sdk.accept(self.root, environment, desktop=True)

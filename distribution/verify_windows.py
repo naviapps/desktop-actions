@@ -4,19 +4,17 @@
 import argparse
 import json
 import os
-import platform
-import subprocess
 import sys
 import tomllib
+from functools import partial
 from pathlib import Path
-from tempfile import mkdtemp
 
-from sdk_tooling import artifacts, windows
+from sdk_tooling import artifacts, windows, windows_rust_acceptance
 from sdk_tooling import vm_environment as vm
-from sdk_tooling.adapters import git, support_inputs
+from sdk_tooling.adapters import git
 from sdk_tooling.cargo import locked_git_checkouts
 from sdk_tooling.distribution import ordinary_file
-from sdk_tooling.windows_delivery import RID, TARGET, acceptance_source, locked_fetch_args
+from sdk_tooling.windows_delivery import TARGET, locked_fetch_args
 from sdk_tooling.workspaces import temporary_workspace
 
 from distribution.sources import (
@@ -141,68 +139,31 @@ def run_desktop(executable, evidence, run):
     return report
 
 
-def acceptance_output(root, environment):
-    if (runner_temp := environment.get("RUNNER_TEMP")) is not None:
-        temporary = Path(runner_temp)
-        if not temporary.is_absolute() or not temporary.is_dir():
-            raise ValueError("Set RUNNER_TEMP to an absolute runner temporary directory")
-        return temporary / "sdk-acceptance"
-    return vm.artifacts_dir(environment) or root / ".native-build"
-
-
 def accept(root, environment, *, desktop=False):
     if desktop and environment.get("GITHUB_ACTIONS") == "true":
         raise ValueError("Desktop effects require an owned interactive Windows desktop")
 
-    def source_identity():
-        return acceptance_source(
-            root, match_actions=True, environment=environment, require_fingerprint=False
-        )
-
-    commit, fingerprint = source_identity()
+    acceptance = windows_rust_acceptance.RustAcceptance(root, environment, disable_incremental=True)
+    commit = acceptance.commit
     verify_snapshot(root, commit)
-    tool_inputs = support_inputs(root)
-    output_parent = acceptance_output(root, environment)
-    if output_parent.is_symlink() or output_parent.is_junction():
-        raise ValueError("Windows acceptance output requires its own directory")
-    output_parent = output_parent.resolve()
-    host = windows.host_architecture()
-    env, _ = windows.native_msvc_environment(host, environment, target_architecture="x64")
-    # Native x64 and Windows x64 emulation run the selected Rust tests directly.
-    env.pop("CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUNNER", None)
-    env.update(CARGO_INCREMENTAL="0", RUSTUP_AUTO_INSTALL="0")
 
     with temporary_workspace(None, prefix="desktop-x64-") as work:
         source = work.resolve() / "actions"
         snapshot(root, commit, source)
         verify_fixture_pins(source)
 
-        def run(*command, cwd=source):
-            subprocess.run(command, cwd=cwd, env=env, check=True)
+        acceptance.fetch(cwd=source)
+        dependency = verify_window_management_source(source, acceptance.env)
+        acceptance.check("--workspace", cwd=source)
 
-        run(*locked_fetch_args(notice_targets=()))
-        dependency = verify_window_management_source(source, env)
-        workspace = ("--workspace", "--target", TARGET, "--locked", "--offline")
-        run("cargo", "clippy", *workspace, "--all-targets", "--", "-D", "warnings")
-        run("cargo", "test", *workspace)
-
-        output_parent.mkdir(parents=True, exist_ok=True)
-        output = Path(mkdtemp(dir=output_parent, prefix="desktop-actions-windows-")).resolve()
-        vm.set_value(env, vm.Variable.ARTIFACTS_DIR, output)
+        output = acceptance.output("desktop-actions-windows-")
+        vm.set_value(acceptance.env, vm.Variable.ARTIFACTS_DIR, output)
         candidate = source.parent / "consumer"
         candidate.mkdir()
+        run = partial(acceptance.run, cwd=source)
         executables = build_desktop_fixtures(source, candidate, run)
         inventory = artifacts.hashes(executables, candidate)
         receipt = {
-            "source": commit,
-            "workspaceFingerprint": fingerprint,
-            "target": TARGET,
-            "runtime": RID,
-            "hostArchitecture": host,
-            "supportInputs": tool_inputs,
-            "os": platform.platform(),
-            "run": env.get("GITHUB_RUN_ID"),
-            "attempt": env.get("GITHUB_RUN_ATTEMPT"),
             "windowManagementSource": dependency,
             "desktopExecutables": inventory,
         }
@@ -213,10 +174,11 @@ def accept(root, environment, *, desktop=False):
                 raise ValueError("Rust desktop fixture binaries changed during acceptance")
         verify_snapshot(source, commit)
         verify_snapshot(root, commit)
-        if source_identity() != (commit, fingerprint) or support_inputs(root) != tool_inputs:
-            raise ValueError("Desktop Actions sources or tools changed during Windows acceptance")
-        artifacts.write_json(output / ACCEPTANCE_RECEIPT, receipt)
-        print(f"Windows x64 Desktop Actions Rust acceptance passed on {host}.")
+        acceptance.verify_source(
+            "Desktop Actions sources or tools changed during Windows acceptance"
+        )
+        acceptance.write_receipt(output / ACCEPTANCE_RECEIPT, receipt)
+        print(f"Windows x64 Desktop Actions Rust acceptance passed on {acceptance.host}.")
         print(f"Accepted Windows artifacts: {output}")
 
 
