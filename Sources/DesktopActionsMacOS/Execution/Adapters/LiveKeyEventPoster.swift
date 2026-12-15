@@ -1,9 +1,8 @@
-import ApplicationServices
 import DesktopActions
 
 struct LiveKeyEventPoster: KeyEventPosting {
-  func postKeyStroke(virtualKey: CGKeyCode, flags: CGEventFlags) -> Bool {
-    MacOSKeyEvents.postKeyStroke(virtualKey, flags: flags.rawValue) { !Task.isCancelled }
+  func postKeyStroke(_ stroke: ActionKeyStroke) -> Bool {
+    MacOSKeyEvents.postKeyStroke(stroke) { !Task.isCancelled }
   }
 
   @MainActor

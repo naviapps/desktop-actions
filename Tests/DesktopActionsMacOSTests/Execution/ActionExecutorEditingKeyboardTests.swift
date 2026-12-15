@@ -1,4 +1,3 @@
-import ApplicationServices
 import DesktopActions
 import DesktopActionsMacOS
 import XCTest
@@ -23,8 +22,8 @@ final class ActionExecutorEditingKeyboardTests: XCTestCase {
       let executor = makeExecutor(poster: poster)
       let guardCalls = InvocationRecorder()
       let modifiers: ActionModifiers = shift ? [.command, .shift] : [.command]
-      let flags: CGEventFlags = shift ? [.maskCommand, .maskShift] : .maskCommand
-      let physicalMethod = ActionMethod.keyEvent(.init(virtualKeyCode: key, modifiers: modifiers))
+      let stroke = ActionKeyStroke(virtualKeyCode: key, modifiers: modifiers)
+      let physicalMethod = ActionMethod.keyEvent(stroke)
 
       XCTAssertEqual(
         ActionPreflight.plan(for: request).steps.map(\.method),
@@ -47,8 +46,7 @@ final class ActionExecutorEditingKeyboardTests: XCTestCase {
       XCTAssertEqual(raw.finalResult, .success, shortcut)
       XCTAssertEqual(poster.editingRequests.map(\.letter), [letter], shortcut)
       XCTAssertEqual(poster.editingRequests.map(\.shift), [shift], shortcut)
-      XCTAssertEqual(poster.postedEvents.map(\.virtualKey), [key, key], shortcut)
-      XCTAssertEqual(poster.postedEvents.map(\.flags), [flags, flags], shortcut)
+      XCTAssertEqual(poster.postedEvents, [stroke, stroke], shortcut)
       XCTAssertTrue(poster.postedSystemKeys.isEmpty)
     }
   }

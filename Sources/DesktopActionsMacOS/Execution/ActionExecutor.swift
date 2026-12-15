@@ -109,7 +109,9 @@ public actor ActionExecutor {
     case .invalidInput(let message):
       return invalidInputResult(message)
     case .keyEvent(let event):
-      return try executeKeyEvent(event)
+      let posted = dependencies.keyEventPoster.postKeyStroke(event)
+      try checkCancellation()
+      return posted ? .success : internalErrorResult("Failed to post key stroke event")
     case .systemKey(let code):
       let posted = dependencies.keyEventPoster.postSystemKey(code)
       try checkCancellation()

@@ -3,96 +3,65 @@ use std::ffi::c_void;
 #[cfg(target_os = "macos")]
 mod layout;
 
-/// A synchronous, same-thread check after both events are ready and the posting
-/// lock is held. When recheck_layout is 1, check cancellation and any selected
-/// keyboard layout. When it is 0, only check cancellation. Return 1 to proceed.
-/// The callback must not enter either posting function.
-pub type DesktopActionsKeyPairCheck =
-    Option<unsafe extern "C" fn(context: *const c_void, recheck_layout: u8) -> u8>;
+/// The key is a macOS virtual key code. Modifiers are the portable plan bits.
+pub const DESKTOP_ACTIONS_MACOS_KEY_PHYSICAL: u32 = 0;
+/// The key is a lowercase ASCII letter. The only optional modifier is Shift.
+pub const DESKTOP_ACTIONS_MACOS_KEY_EDITING: u32 = 1;
+/// The key is a macOS system key code. Modifiers must be zero.
+pub const DESKTOP_ACTIONS_MACOS_KEY_SYSTEM: u32 = 2;
 
-/// Post a macOS keyboard down/up pair, restoring the current HID modifier flags
-/// on key up. Returns 1 if both events were sent, 0 otherwise.
+/// A synchronous, same-thread cancellation check. Return 1 to proceed.
+/// The callback must not enter the key posting function.
+pub type DesktopActionsKeyPairCheck = Option<unsafe extern "C" fn(context: *const c_void) -> u8>;
+
+/// Post a prepared macOS key pair under the shared posting lock. Returns 1 if
+/// sent, 2 if an editing layout is unavailable, ambiguous, or changed, or 0 on
+/// cancellation, invalid input or failed posting. Editing requires the main
+/// thread. Rust resolves and rechecks the layout for an editing key, and restores
+/// the prior HID modifier flags on keyboard release.
 ///
 /// # Safety
 /// A non-null callback must accept context for this call. No callback or context
-/// is retained. The caller owns permission checks. A null check or a platform
-/// other than macOS returns 0 without posting.
+/// is retained. The caller owns permission and focus checks. A null check or
+/// another platform returns 0 without posting.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn desktop_actions_macos_post_key_stroke(
-    virtual_key: u16,
-    flags: u64,
+pub unsafe extern "C" fn desktop_actions_macos_post_key_pair(
+    kind: u32,
+    key: u16,
+    modifiers: u16,
     context: *const c_void,
     check: DesktopActionsKeyPairCheck,
 ) -> u8 {
     #[cfg(target_os = "macos")]
     if let Some(check) = check {
-        return u8::from(native::post_keyboard(
-            virtual_key,
-            flags,
-            |recheck_layout| unsafe { check(context, u8::from(recheck_layout)) == 1 },
-        ));
-    }
-    #[cfg(not(target_os = "macos"))]
-    let _ = (virtual_key, flags, context, check);
-    0
-}
+        use desktop_actions::ModifierFlags;
 
-/// Post a logical macOS Command shortcut for a lowercase ASCII letter, optionally
-/// with Shift. Returns 1 if both events were sent, 2 if the current keyboard layout
-/// is unavailable, ambiguous, or changed before posting, and 0 otherwise.
-///
-/// # Safety
-/// The caller owns permission and focus checks. The callback must accept `context`
-/// synchronously and must not enter another posting function. It only needs to check
-/// cancellation (`recheck_layout` is always 0). Nothing is posted off the macOS main
-/// thread, with a null callback, or when `shift` is outside 0 and 1.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn desktop_actions_macos_post_editing_shortcut(
-    letter: u16,
-    shift: u8,
-    context: *const c_void,
-    check: DesktopActionsKeyPairCheck,
-) -> u8 {
-    #[cfg(target_os = "macos")]
-    if let (Some(check), Ok(letter), 0..=1) = (check, u8::try_from(letter), shift)
-        && letter.is_ascii_lowercase()
-    {
-        return native::post_editing_shortcut(letter, shift == 1, || unsafe {
-            check(context, 0) == 1
-        });
+        let check = || unsafe { check(context) == 1 };
+        return match kind {
+            DESKTOP_ACTIONS_MACOS_KEY_PHYSICAL => {
+                u8::from(native::post_keyboard(key, modifiers, check))
+            }
+            DESKTOP_ACTIONS_MACOS_KEY_EDITING if modifiers & !ModifierFlags::SHIFT == 0 => {
+                let Some(letter) = u8::try_from(key).ok().filter(u8::is_ascii_lowercase) else {
+                    return 0;
+                };
+                native::post_editing_shortcut(letter, modifiers != 0, check)
+            }
+            DESKTOP_ACTIONS_MACOS_KEY_SYSTEM if modifiers == 0 => {
+                u8::from(native::post_system(key, check))
+            }
+            _ => 0,
+        };
     }
     #[cfg(not(target_os = "macos"))]
-    let _ = (letter, shift, context, check);
-    0
-}
-
-/// Post a macOS consumer key down/up pair under the same lock as keyboard
-/// events. Returns 1 if both events were sent, 0 otherwise.
-///
-/// # Safety
-/// A non-null callback must accept context for this call. No callback or context
-/// is retained. The caller owns permission checks. A null check or a platform
-/// other than macOS returns 0 without posting.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn desktop_actions_macos_post_system_key(
-    code: u16,
-    context: *const c_void,
-    check: DesktopActionsKeyPairCheck,
-) -> u8 {
-    #[cfg(target_os = "macos")]
-    if let Some(check) = check {
-        return u8::from(native::post_system(code, || unsafe {
-            check(context, 0) == 1
-        }));
-    }
-    #[cfg(not(target_os = "macos"))]
-    let _ = (code, context, check);
+    let _ = (kind, key, modifiers, context, check);
     0
 }
 
 #[cfg(target_os = "macos")]
 mod native {
     use super::layout::KeyboardLayout;
+    use desktop_actions::ModifierFlags;
     use objc2::{MainThreadMarker, rc::Retained, rc::autoreleasepool};
     use objc2_app_kit::{NSEvent, NSEventModifierFlags, NSEventType};
     use objc2_core_graphics::{
@@ -114,16 +83,32 @@ mod native {
         CGEventSource::flags_state(CGEventSourceStateID::HIDSystemState) & MODIFIER_FLAGS
     }
 
+    fn keyboard_flags(modifiers: u16) -> CGEventFlags {
+        let mut flags = CGEventFlags::empty();
+        for (bit, flag) in [
+            (ModifierFlags::META, CGEventFlags::MaskCommand),
+            (ModifierFlags::SHIFT, CGEventFlags::MaskShift),
+            (ModifierFlags::ALT, CGEventFlags::MaskAlternate),
+            (ModifierFlags::CONTROL, CGEventFlags::MaskControl),
+            (ModifierFlags::FUNCTION, CGEventFlags::MaskSecondaryFn),
+        ] {
+            if modifiers & bit != 0 {
+                flags.insert(flag);
+            }
+        }
+        flags
+    }
+
     pub(super) fn post_keyboard(
         virtual_key: u16,
-        flags: u64,
-        check: impl FnMut(bool) -> bool,
+        modifiers: u16,
+        mut check: impl FnMut() -> bool,
     ) -> bool {
         keyboard_pair(
             virtual_key,
-            CGEventFlags(flags),
+            keyboard_flags(modifiers),
             hid_modifier_flags,
-            check,
+            |_| check(),
             post_to_hid,
         )
     }
@@ -161,15 +146,11 @@ mod native {
         is_current: impl Fn() -> bool,
         post: impl FnMut(&CGEvent),
     ) -> u8 {
-        let flags = if shift {
-            CGEventFlags::MaskCommand | CGEventFlags::MaskShift
-        } else {
-            CGEventFlags::MaskCommand
-        };
+        let modifiers = ModifierFlags::META | if shift { ModifierFlags::SHIFT } else { 0 };
         let mut stale = false;
         let sent = keyboard_pair(
             key,
-            flags,
+            keyboard_flags(modifiers),
             hid_modifier_flags,
             |verify_layout| {
                 if !check() {

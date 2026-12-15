@@ -7,6 +7,24 @@ use std::thread;
 use std::time::Duration;
 
 #[test]
+fn portable_modifiers_map_to_native_key_down_flags() {
+    for (modifier, flag) in [
+        (ModifierFlags::META, CGEventFlags::MaskCommand),
+        (ModifierFlags::SHIFT, CGEventFlags::MaskShift),
+        (ModifierFlags::ALT, CGEventFlags::MaskAlternate),
+        (ModifierFlags::CONTROL, CGEventFlags::MaskControl),
+        (ModifierFlags::FUNCTION, CGEventFlags::MaskSecondaryFn),
+    ] {
+        assert_eq!(keyboard_flags(modifier), flag);
+    }
+    assert_eq!(
+        keyboard_flags(u16::MAX) & !MODIFIER_FLAGS,
+        CGEventFlags::empty()
+    );
+    assert_eq!(keyboard_flags(u16::MAX << 5), CGEventFlags::empty());
+}
+
+#[test]
 fn keyboard_up_restores_live_modifiers_from_before_down() {
     let held = CGEventFlags::MaskShift | CGEventFlags::MaskAlphaShift;
     let shortcut = CGEventFlags::MaskCommand | CGEventFlags::MaskAlternate;

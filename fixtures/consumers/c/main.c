@@ -10,15 +10,8 @@
 
 enum { RESPONSE_CAPACITY = 1024, V1_ENVELOPE = 1, MACOS = 0 };
 
-static uint8_t reject_key_pair(const void *context, uint8_t recheck_layout) {
+static uint8_t reject_key_pair(const void *context) {
     assert(context != NULL && *(const unsigned *)context == 73);
-    assert(recheck_layout == 1);
-    return 0;
-}
-
-static uint8_t cancel_editing_shortcut(const void *context, uint8_t recheck_layout) {
-    assert(context != NULL && *(const unsigned *)context == 73);
-    assert(recheck_layout == 0);
     return 0;
 }
 
@@ -33,13 +26,22 @@ static void copy_success(DesktopActionsJson *owner, char *response) {
 }
 
 int main(void) {
-    _Static_assert(DESKTOP_ACTIONS_ABI_VERSION == 15U, "The installed header must declare ABI 15");
+    _Static_assert(DESKTOP_ACTIONS_ABI_VERSION == 16U, "The installed header must declare ABI 16");
     assert(desktop_actions_abi_version() == DESKTOP_ACTIONS_ABI_VERSION);
     const unsigned marker = 73;
-    assert(desktop_actions_macos_post_key_stroke(12, 0, &marker, reject_key_pair) == 0);
-    assert(desktop_actions_macos_post_system_key(16, NULL, NULL) == 0);
-    assert(desktop_actions_macos_post_editing_shortcut('z', 0, NULL, NULL) == 0);
-    assert(desktop_actions_macos_post_editing_shortcut('z', 0, &marker, cancel_editing_shortcut) == 0);
+    assert(desktop_actions_macos_post_key_pair(DESKTOP_ACTIONS_MACOS_KEY_PHYSICAL, 12, 0,
+                                              &marker, reject_key_pair) == 0);
+    assert(desktop_actions_macos_post_key_pair(DESKTOP_ACTIONS_MACOS_KEY_SYSTEM, 16, 0,
+                                              NULL, NULL) == 0);
+    assert(desktop_actions_macos_post_key_pair(DESKTOP_ACTIONS_MACOS_KEY_EDITING, 'z', 0,
+                                              NULL, NULL) == 0);
+    assert(desktop_actions_macos_post_key_pair(DESKTOP_ACTIONS_MACOS_KEY_EDITING, 'z', 2,
+                                              &marker, reject_key_pair) == 0);
+    assert(desktop_actions_macos_post_key_pair(DESKTOP_ACTIONS_MACOS_KEY_SYSTEM, 16, 2,
+                                              NULL, reject_key_pair) == 0);
+    assert(desktop_actions_macos_post_key_pair(DESKTOP_ACTIONS_MACOS_KEY_EDITING, 'Z', 0,
+                                              NULL, reject_key_pair) == 0);
+    assert(desktop_actions_macos_post_key_pair(UINT32_MAX, 12, 0, NULL, reject_key_pair) == 0);
 
     char response[RESPONSE_CAPACITY];
     const char input[] =

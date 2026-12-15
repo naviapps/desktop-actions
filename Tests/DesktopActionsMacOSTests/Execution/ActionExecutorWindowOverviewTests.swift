@@ -1,4 +1,3 @@
-import ApplicationServices
 import DesktopActions
 import DesktopActionsMacOS
 import XCTest
@@ -55,8 +54,6 @@ final class ActionExecutorWindowOverviewTests: XCTestCase {
 
     XCTAssertEqual(outcome.finalResult, .success)
     XCTAssertEqual(outcome.attempts.count, 2)
-    XCTAssertEqual(keys.postedEvents.count, 1)
-    XCTAssertEqual(keys.postedEvents.first?.virtualKey, 126)
-    XCTAssertEqual(keys.postedEvents.first?.flags, .maskControl)
+    XCTAssertEqual(keys.postedEvents, [.init(virtualKeyCode: 126, modifiers: .control)])
   }
 }

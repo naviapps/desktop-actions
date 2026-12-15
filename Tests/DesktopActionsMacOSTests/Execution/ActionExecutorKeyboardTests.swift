@@ -1,4 +1,3 @@
-import ApplicationServices
 import DesktopActions
 import DesktopActionsMacOS
 import XCTest
@@ -39,11 +38,11 @@ final class ActionExecutorKeyboardTests: XCTestCase {
 
     let outcome = try await executor.execute(.keyboardShortcut("cmd shift z"))
     XCTAssertEqual(outcome.finalResult, .success)
-    XCTAssertEqual(keyEventPoster.postedEvents.map(\.virtualKey), [6])
-    XCTAssertEqual(keyEventPoster.postedEvents.map(\.flags), [[.maskCommand, .maskShift]])
+    XCTAssertEqual(
+      keyEventPoster.postedEvents, [.init(virtualKeyCode: 6, modifiers: [.meta, .shift])])
   }
 
-  func testKeyEventPostsModifierFlags() async throws {
+  func testKeyEventPostsPortableModifiers() async throws {
     let keyEventPoster = TestKeyEventPoster()
     let dependencies = makeActionExecutorDependencies(keyEventPoster: keyEventPoster)
     let executor = ActionExecutor(
@@ -65,10 +64,9 @@ final class ActionExecutorKeyboardTests: XCTestCase {
 
     let outcome = try await executor.execute(plan: plan)
     XCTAssertEqual(outcome.finalResult, .success)
-    XCTAssertEqual(keyEventPoster.postedEvents.map(\.virtualKey), [120])
     XCTAssertEqual(
-      keyEventPoster.postedEvents.map(\.flags),
-      [[.maskCommand, .maskShift, .maskAlternate, .maskControl, .maskSecondaryFn]]
+      keyEventPoster.postedEvents,
+      [.init(virtualKeyCode: 120, modifiers: [.meta, .shift, .alt, .control, .function])]
     )
   }
 

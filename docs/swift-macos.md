@@ -103,7 +103,8 @@ the posting lock before sending the pair. A missing, ambiguous or changed
 mapping returns an unsupported-action failure and posts nothing. The plan's
 `macosEditingKey` instruction identifies the logical letter and Shift state.
 Rust resolves explicit physical shortcuts to `keyEvent` instructions with ANSI
-key codes. The target app decides how to handle the shortcut.
+key codes and translates portable modifiers at the posting boundary. The
+target app decides how to handle the shortcut.
 
 Rust owns the `osascript`, `screencapture` and `shortcuts list` child processes.
 Swift awaits a blocking worker and forwards task cancellation. Rust bounds the

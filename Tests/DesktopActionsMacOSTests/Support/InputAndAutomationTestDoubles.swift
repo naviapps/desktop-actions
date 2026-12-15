@@ -1,11 +1,10 @@
-import ApplicationServices
 import DesktopActions
 import DesktopActionsMacOS
 import Foundation
 
 final class TestKeyEventPoster: KeyEventPosting, @unchecked Sendable {
   private let lock = NSLock()
-  private var events: [(virtualKey: CGKeyCode, flags: CGEventFlags)] = []
+  private var events: [ActionKeyStroke] = []
   private var systemKeys: [UInt16] = []
   private var editing: [(letter: UInt16, shift: Bool)] = []
   private let result: Bool
@@ -16,9 +15,9 @@ final class TestKeyEventPoster: KeyEventPosting, @unchecked Sendable {
     self.editingOutcome = editingOutcome
   }
 
-  func postKeyStroke(virtualKey: CGKeyCode, flags: CGEventFlags) -> Bool {
+  func postKeyStroke(_ stroke: ActionKeyStroke) -> Bool {
     lock.withLock {
-      events.append((virtualKey, flags))
+      events.append(stroke)
     }
     return result
   }
@@ -33,7 +32,7 @@ final class TestKeyEventPoster: KeyEventPosting, @unchecked Sendable {
 
   var editingRequests: [(letter: UInt16, shift: Bool)] { lock.withLock { editing } }
 
-  var postedEvents: [(virtualKey: CGKeyCode, flags: CGEventFlags)] {
+  var postedEvents: [ActionKeyStroke] {
     lock.withLock {
       events
     }

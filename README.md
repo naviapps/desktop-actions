@@ -114,7 +114,7 @@ xcrun clang -std=c17 -mmacosx-version-min=26.0 consumer.c \
   -Xlinker -rpath -Xlinker "$framework_dir" -o consumer
 ```
 
-The C ABI is 15. Keep the header and binary from the same SDK revision. A C client
+The C ABI is 16. Keep the header and binary from the same SDK revision. A C client
 needs neither Rust nor the SDK sources. Use `desktop_actions_inspect` with the
 mode in the header for action plans, catalog previews and permission metadata.
 `desktop_actions_action_is_executable` checks availability without building a
@@ -130,10 +130,11 @@ return the same keyboard instructions. A `macos-editing-key` method carries a
 lowercase ASCII `letter` and a `shift` flag. Physical shortcuts use `key-event`
 with an ANSI key code on macOS and `windows-physical-key` with a HID usage on
 Windows. Media controls use `system-key` with the target platform's key code.
-On the macOS main thread, `desktop_actions_macos_post_editing_shortcut` resolves the letter in
-the current layout after the caller checks its permission and focus. Its
-return value distinguishes a sent pair, an unavailable layout and a failed
-or cancelled post. Copy each
+Call `desktop_actions_macos_post_key_pair` with the key kind from the header and
+the plan's portable modifier bits. Editing uses a lowercase ASCII letter with
+the optional Shift bit (`2`) on the macOS main thread. The caller checks
+permission and focus first. The result distinguishes a sent pair, an unavailable
+editing layout and a failed or cancelled post. Copy each
 `desktop_actions_json_view` result before calling
 `desktop_actions_json_destroy` on its owner if the bytes are needed afterward.
 
