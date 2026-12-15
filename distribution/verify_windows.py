@@ -6,15 +6,15 @@ import json
 import os
 import sys
 import tomllib
-from functools import partial
 from pathlib import Path
 
-from sdk_tooling import artifacts, windows, windows_rust_acceptance
+from sdk_tooling import artifacts
 from sdk_tooling import vm_environment as vm
 from sdk_tooling.adapters import git
 from sdk_tooling.cargo import locked_git_checkouts
 from sdk_tooling.distribution import ordinary_file
-from sdk_tooling.windows_delivery import TARGET, locked_fetch_args
+from sdk_tooling.windows_delivery import TARGET
+from sdk_tooling.windows_rust_acceptance import FixtureInventory, RustAcceptance, fixture_executable
 from sdk_tooling.workspaces import temporary_workspace
 
 from distribution.sources import (
@@ -98,7 +98,7 @@ def verify_fixture_pins(root):
                 )
 
 
-def build_desktop_fixtures(root, candidate, run):
+def build_desktop_fixtures(root, candidate, acceptance):
     target = root / "target"
     executables = []
     for fixture, name in (
@@ -106,25 +106,12 @@ def build_desktop_fixtures(root, candidate, run):
         ("target-app", "test_owned_input_target"),
     ):
         manifest = root / FIXTURES / fixture / "Cargo.toml"
-        run(*locked_fetch_args(notice_targets=()), "--manifest-path", manifest)
-        run(
-            "cargo",
-            "build",
-            "--locked",
-            "--offline",
-            "--release",
-            "--target",
-            TARGET,
-            "--manifest-path",
-            manifest,
-            "--target-dir",
-            target,
-            "--bin",
-            name,
+        acceptance.fetch("--manifest-path", manifest, cwd=root)
+        acceptance.build(
+            "--release", "--manifest-path", manifest, "--bin", name, target_dir=target, cwd=root
         )
         filename = name + ".exe"
-        executable = target / TARGET / "release" / filename
-        windows.require_pe_machine(executable, "x64")
+        executable = fixture_executable(target / TARGET / "release", filename)
         executables.append(artifacts.stage_native(executable, candidate / filename))
     return tuple(executables)
 
@@ -143,7 +130,7 @@ def accept(root, environment, *, desktop=False):
     if desktop and environment.get("GITHUB_ACTIONS") == "true":
         raise ValueError("Desktop effects require an owned interactive Windows desktop")
 
-    acceptance = windows_rust_acceptance.RustAcceptance(root, environment, disable_incremental=True)
+    acceptance = RustAcceptance(root, environment, disable_incremental=True)
     commit = acceptance.commit
     verify_snapshot(root, commit)
 
@@ -160,18 +147,16 @@ def accept(root, environment, *, desktop=False):
         vm.set_value(acceptance.env, vm.Variable.ARTIFACTS_DIR, output)
         candidate = source.parent / "consumer"
         candidate.mkdir()
-        run = partial(acceptance.run, cwd=source)
-        executables = build_desktop_fixtures(source, candidate, run)
-        inventory = artifacts.hashes(executables, candidate)
+        executables = build_desktop_fixtures(source, candidate, acceptance)
+        inventory = FixtureInventory(candidate, executables)
         receipt = {
             "windowManagementSource": dependency,
-            "desktopExecutables": inventory,
+            "desktopExecutables": inventory.hashes,
         }
         if desktop:
-            report = run_desktop(executables[0], output, run)
+            report = run_desktop(executables[0], output, acceptance.run)
             receipt["desktopReportSha256"] = artifacts.file_sha256(report)
-            if artifacts.hashes(executables, candidate) != inventory:
-                raise ValueError("Rust desktop fixture binaries changed during acceptance")
+            inventory.verify_unchanged("Rust desktop fixture binaries changed during acceptance")
         verify_snapshot(source, commit)
         verify_snapshot(root, commit)
         acceptance.verify_source(

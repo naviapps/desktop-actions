@@ -219,17 +219,20 @@ class DesktopFixtureTests(unittest.TestCase):
         windows_sdk.verify_fixture_pins(windows_sdk.ROOT)
 
     def test_builds_and_stages_both_locked_x64_fixtures(self):
+        with patch.object(windows_rust_acceptance.RustAcceptance, "__init__", return_value=None):
+            acceptance = windows_rust_acceptance.RustAcceptance(self.root, {})
         executables = {
             "host": "desktop_acceptance.exe",
             "target-app": "test_owned_input_target.exe",
         }
         for machine in (0x8664, 0xAA64):
-            with self.subTest(target_machine=hex(machine)):
+            with self.subTest(target_machine=hex(machine)), patch.object(acceptance, "run") as run:
                 candidate = self.root / hex(machine)
                 candidate.mkdir()
                 commands = {name: [] for name in executables}
 
-                def cargo(*command):
+                def cargo(*command, cwd):
+                    self.assertEqual(cwd, self.root)
                     arguments = list(map(str, command))
                     tool, operation = arguments[:2]
                     self.assertEqual(tool, "cargo")
@@ -243,9 +246,12 @@ class DesktopFixtureTests(unittest.TestCase):
                     commands[project].append(operation)
                     if operation == "build":
                         self.assertIn("--offline", arguments)
+                        self.assertIn("--release", arguments)
+                        self.assertEqual(
+                            arguments[arguments.index("--bin") + 1] + ".exe", executables[project]
+                        )
                         target = Path(arguments[arguments.index("--target-dir") + 1])
-                        profile = "release" if "--release" in arguments else "debug"
-                        output = target / windows_sdk.TARGET / profile / executables[project]
+                        output = target / windows_sdk.TARGET / "release" / executables[project]
                         output.parent.mkdir(parents=True, exist_ok=True)
                         dos = bytearray(64)
                         dos[:2] = b"MZ"
@@ -253,11 +259,14 @@ class DesktopFixtureTests(unittest.TestCase):
                         platform = machine if project == "target-app" else 0x8664
                         output.write_bytes(dos + b"PE\0\0" + struct.pack("<H", platform))
 
+                run.side_effect = cargo
                 if machine == 0xAA64:
                     with self.assertRaisesRegex(ValueError, "target-native x64 PE image"):
-                        windows_sdk.build_desktop_fixtures(self.root, candidate, cargo)
+                        windows_sdk.build_desktop_fixtures(self.root, candidate, acceptance)
                 else:
-                    host, target = windows_sdk.build_desktop_fixtures(self.root, candidate, cargo)
+                    host, target = windows_sdk.build_desktop_fixtures(
+                        self.root, candidate, acceptance
+                    )
                     self.assertEqual((host.name, target.name), tuple(executables.values()))
                     self.assertEqual(host.parent, target.parent)
                     self.assertTrue(host.parent.is_relative_to(candidate))
@@ -334,7 +343,7 @@ class DesktopFixtureTests(unittest.TestCase):
             self.assertEqual(revision, commit)
             clone.mkdir()
 
-        def build_fixtures(root, candidate, _run):
+        def build_fixtures(root, candidate, _acceptance):
             self.assertEqual(root.name, "actions")
             self.assertEqual(candidate.parent, root.parent)
             self.assertFalse(any(candidate.iterdir()))
@@ -390,12 +399,14 @@ class DesktopFixtureTests(unittest.TestCase):
             patch.object(
                 windows_sdk, "verify_window_management_source", return_value=dependency
             ) as verify_dependency,
-            patch.object(windows_sdk.windows, "host_architecture", return_value="arm64"),
+            patch.object(
+                windows_rust_acceptance.windows, "host_architecture", return_value="arm64"
+            ),
             patch.object(
                 windows_rust_acceptance.platform, "platform", return_value="Windows-fixture"
             ),
             patch.object(
-                windows_sdk.windows,
+                windows_rust_acceptance.windows,
                 "native_msvc_environment",
                 side_effect=lambda *_args, **_kwargs: (dict(environment, PATH="msvc"), None),
             ) as msvc,
