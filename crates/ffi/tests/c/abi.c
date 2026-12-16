@@ -260,6 +260,83 @@ static void action_run_ownership(void) {
     desktop_actions_run_destroy(empty);
 }
 
+static void expect_terminal_macos_step(DesktopActionsMacosRunStep step,
+                                       DesktopActionsMacosDispatch dispatch) {
+    assert(step.dispatch == dispatch && step.id == 0 && step.step == NULL);
+    for (size_t index = 0; index < sizeof(step.prerequisites) / sizeof(step.prerequisites[0]);
+         ++index) {
+        assert(step.prerequisites[index] == DESKTOP_ACTIONS_MACOS_PREREQUISITE_NONE);
+    }
+}
+
+static void typed_macos_run(void) {
+    expect_terminal_macos_step(desktop_actions_macos_run_next(NULL, 0),
+                               DESKTOP_ACTIONS_MACOS_DISPATCH_INVALID);
+
+    const char *mixed = "{\"kind\":\"action.system.show-desktop\"}";
+    const char *denied = "{\"status\":\"failure\",\"error\":{\"code\":\"permission-denied\","
+                         "\"diagnosticMessage\":\"Denied\",\"permission\":\"accessibility\"}}";
+    const char *success = "{\"status\":\"success\"}";
+    DesktopActionsActionRun *run =
+        desktop_actions_run_create((const uint8_t *)mixed, strlen(mixed), 0, 0);
+    assert(run);
+    expect_terminal_macos_step(desktop_actions_macos_run_next(run, 2),
+                               DESKTOP_ACTIONS_MACOS_DISPATCH_INVALID);
+
+    DesktopActionsMacosRunStep primary = desktop_actions_macos_run_next(run, 0);
+    assert(primary.id == 1 && primary.dispatch == DESKTOP_ACTIONS_MACOS_DISPATCH_SUBPROCESS);
+    assert(primary.step == NULL);
+    assert(primary.prerequisites[0] == DESKTOP_ACTIONS_MACOS_PREREQUISITE_ACCESSIBILITY);
+    assert(primary.prerequisites[1] == DESKTOP_ACTIONS_MACOS_PREREQUISITE_START_SYSTEM_EVENTS);
+    assert(primary.prerequisites[2] == DESKTOP_ACTIONS_MACOS_PREREQUISITE_AUTOMATION);
+    expect_invalid_input(desktop_actions_run_next(run));
+    assert(desktop_actions_run_record(run, primary.id, (const uint8_t *)denied, strlen(denied), 0,
+                                     0) == 0);
+
+    DesktopActionsMacosRunStep fallback = desktop_actions_macos_run_next(run, 1);
+    assert(fallback.id == 2 && fallback.dispatch == DESKTOP_ACTIONS_MACOS_DISPATCH_NATIVE);
+    assert(fallback.prerequisites[0] == DESKTOP_ACTIONS_MACOS_PREREQUISITE_ACCESSIBILITY);
+    assert(fallback.prerequisites[1] == DESKTOP_ACTIONS_MACOS_PREREQUISITE_NONE);
+    assert(fallback.prerequisites[2] == DESKTOP_ACTIONS_MACOS_PREREQUISITE_NONE);
+    expect_terminal_macos_step(desktop_actions_macos_run_next(run, 0),
+                               DESKTOP_ACTIONS_MACOS_DISPATCH_INVALID);
+    assert(desktop_actions_run_record(run, fallback.id, (const uint8_t *)success, strlen(success),
+                                     0, 0) == 0);
+    expect_terminal_macos_step(desktop_actions_macos_run_next(run, 1),
+                               DESKTOP_ACTIONS_MACOS_DISPATCH_FINISHED);
+    desktop_actions_run_destroy(run);
+    char *detail = take_json_text(fallback.step, NULL);
+    assert(strncmp(detail, "{\"method\":", strlen("{\"method\":")) == 0);
+    assert(strstr(detail, "\"kind\":\"key-event\"") && strstr(detail, "\"isFallback\":true"));
+    free(detail);
+
+    const char *invalid = "{\"kind\":\"not-an-action\"}";
+    run = desktop_actions_run_create((const uint8_t *)invalid, strlen(invalid), 0, 0);
+    assert(run);
+    DesktopActionsMacosRunStep host = desktop_actions_macos_run_next(run, 0);
+    assert(host.id == 1 && host.dispatch == DESKTOP_ACTIONS_MACOS_DISPATCH_HOST);
+    desktop_actions_run_destroy(run);
+    detail = take_json_text(host.step, NULL);
+    assert(strstr(detail, "\"kind\":\"invalid-input\""));
+    free(detail);
+
+    const char *copy = "{\"kind\":\"action.editing.copy\"}";
+    for (uint32_t target = 0; target < 2; ++target) {
+        run = desktop_actions_run_create((const uint8_t *)copy, strlen(copy), target, 0);
+        assert(run);
+        if (target == 1) {
+            expect_terminal_macos_step(desktop_actions_macos_run_next(run, 0),
+                                       DESKTOP_ACTIONS_MACOS_DISPATCH_INVALID);
+        }
+        char *legacy = take_json_text(desktop_actions_run_next(run), NULL);
+        assert(strstr(legacy, "\"id\":1"));
+        free(legacy);
+        expect_terminal_macos_step(desktop_actions_macos_run_next(run, 0),
+                                   DESKTOP_ACTIONS_MACOS_DISPATCH_INVALID);
+        desktop_actions_run_destroy(run);
+    }
+}
+
 struct CancelledKeyboardDispatch {
     DesktopActionsActionRun *run;
     const char *message;
@@ -601,7 +678,11 @@ static void subprocess_step_contract(void) {
 
 int main(void) {
     ordered_sequences();
-    _Static_assert(DESKTOP_ACTIONS_ABI_VERSION == 22u, "The generated header must declare ABI 22");
+    _Static_assert(DESKTOP_ACTIONS_ABI_VERSION == 23u, "The generated header must declare ABI 23");
+    _Static_assert(sizeof(DesktopActionsMacosRunStep) == 32 &&
+                       offsetof(DesktopActionsMacosRunStep, prerequisites) == 12 &&
+                       offsetof(DesktopActionsMacosRunStep, step) == 24,
+                   "The typed macOS step layout must agree with Rust");
     assert(desktop_actions_abi_version() == DESKTOP_ACTIONS_ABI_VERSION);
     assert(sizeof(DesktopActionsJsonView) == 32 && offsetof(DesktopActionsJsonView, data) == 16);
     DesktopActionsJson *catalog = desktop_actions_catalog();
@@ -614,6 +695,7 @@ int main(void) {
     planning();
     semantic_editing_contract();
     action_run_ownership();
+    typed_macos_run();
     keyboard_dispatch_contract();
     application_launch_contract();
     system_events_launch_contract();

@@ -69,25 +69,21 @@ public actor ActionExecutor {
   ) async throws(CancellationError) -> ActionExecutionReport {
     try checkCancellation()
     let clock = ContinuousClock()
-    while let next = context.next() {
+    let includeStep = dependencies.needsStepDetails
+    while let next = context.next(includeStep: includeStep) {
       try checkCancellation()
       let start = clock.now
       let failure = try await prerequisiteFailure(next.prerequisites, beforeStep: beforeStep)
       let result: ActionResult?
-      if case .macosEditingKey(let letter, let shift) = next.step.method, failure == nil {
-        result = try await executeLayoutAwareEditing(
-          letter: letter, shift: shift, beforeStep: beforeStep, context: context, id: next.id)
-      } else {
+      if let failure {
         try await checkBeforeStep(beforeStep)
-        if let failure {
-          if case .failure(let error) = failure, error.permission == .screenRecording {
-            await configuration.permissions.onScreenRecordingRequired()
-            try await checkBeforeStep(beforeStep)
-          }
-          result = failure
-        } else {
-          result = try await execute(next, context: context)
+        if case .failure(let error) = failure, error.permission == .screenRecording {
+          await configuration.permissions.onScreenRecordingRequired()
+          try await checkBeforeStep(beforeStep)
         }
+        result = failure
+      } else {
+        result = try await execute(next, context: context, beforeStep: beforeStep)
       }
       try checkCancellation()
       context.record(result, id: next.id, duration: clock.now - start)
@@ -101,57 +97,75 @@ public actor ActionExecutor {
     return report.outcome
   }
 
-  private func execute(_ next: ActionExecutionContext.Next, context: ActionExecutionContext)
-    async throws(CancellationError) -> ActionResult?
-  {
-    try checkCancellation()
-    switch next.step.method {
-    case .invalidInput(let message):
-      return invalidInputResult(message)
-    case .keyEvent(let event):
-      return try checkedNativeStepResult(
-        dependencies.keyEventPoster.map { ($0.postKeyStroke(event), nil) }
-          ?? context.performNativeStep(id: next.id))
-    case .systemKey(let code):
-      return try checkedNativeStepResult(
-        dependencies.keyEventPoster.map { ($0.postSystemKey(code), nil) }
-          ?? context.performNativeStep(id: next.id))
-    case .macosEditingKey:
-      return invalidInputResult("Unexpected prepared keyboard instruction")
-    case .appleScript(let source, _, _):
-      if let executor = dependencies.appleScriptExecutor {
-        return try await runAppleScript(source, using: executor)
+  private func execute(
+    _ next: ActionExecutionContext.Next, context: ActionExecutionContext,
+    beforeStep: (@Sendable () async -> Bool)?
+  ) async throws(CancellationError) -> ActionResult? {
+    if next.dispatch != .editing {
+      try await checkBeforeStep(beforeStep)
+      try checkCancellation()
+      if let method = next.step?.method, let result = try await executeOverride(method) {
+        return result
       }
-      return try checkedNativeStepResult(await context.performSubprocessStep(id: next.id))
-    case .openURL, .openFolder, .runShortcut:
-      let outcome = try await Self.performMainThreadStep(context: context, id: next.id)
-      return try checkedNativeStepResult(outcome)
-    case .launchApplication(let value):
-      if let workspace = dependencies.workspace {
-        return try checkedNativeStepResult(
-          (try await workspace.launchApplication(value), nil), warningCode: .invalidInput)
+    }
+    switch next.dispatch {
+    case .host:
+      switch next.step?.method {
+      case .invalidInput(let message):
+        return invalidInputResult(message)
+      case .lockSession, .toggleDesktop, .windowsPhysicalKey:
+        return failureResult(
+          .unsupportedAction("This instruction requires Windows."), logLevel: .warning)
+      default:
+        preconditionFailure("Unexpected host action instruction")
       }
-      return try checkedNativeStepResult(await context.performApplicationLaunch(id: next.id))
-    case .hideFrontmostApplication, .terminateFrontmostApplication:
-      if let controller = dependencies.frontmostApplicationController {
-        let result =
-          next.step.method == .hideFrontmostApplication
-          ? await controller.hideFrontmostApplication()
-          : await controller.terminateFrontmostApplication()
-        return try checkedNativeStepResult((result, nil))
-      }
+    case .native:
+      return try checkedNativeStepResult(context.performNativeStep(id: next.id))
+    case .mainThread:
       return try checkedNativeStepResult(
         await Self.performMainThreadStep(context: context, id: next.id))
-    case .lockSession, .toggleDesktop, .windowsPhysicalKey:
-      return failureResult(
-        .unsupportedAction("This instruction requires Windows."), logLevel: .warning)
-    case .screenCapture(let arguments):
-      if let runner = dependencies.screenCaptureProcessRunner {
-        return try await executeScreenCapture(arguments: arguments, using: runner)
-      }
+    case .editing:
+      return try await executeLayoutAwareEditing(
+        step: next.step, beforeStep: beforeStep, context: context, id: next.id)
+    case .subprocess:
       return try checkedNativeStepResult(await context.performSubprocessStep(id: next.id))
+    case .applicationLaunch:
+      return try checkedNativeStepResult(await context.performApplicationLaunch(id: next.id))
+    }
+  }
+
+  private func executeOverride(_ method: ActionMethod) async throws(CancellationError)
+    -> ActionResult?
+  {
+    switch method {
+    case .keyEvent(let event):
+      guard let poster = dependencies.keyEventPoster else { return nil }
+      return try checkedNativeStepResult((poster.postKeyStroke(event), nil))
+    case .systemKey(let code):
+      guard let poster = dependencies.keyEventPoster else { return nil }
+      return try checkedNativeStepResult((poster.postSystemKey(code), nil))
+    case .appleScript(let source, _, _):
+      guard let executor = dependencies.appleScriptExecutor else { return nil }
+      return try await runAppleScript(source, using: executor)
+    case .launchApplication(let value):
+      guard let workspace = dependencies.workspace else { return nil }
+      return try checkedNativeStepResult(
+        (try await workspace.launchApplication(value), nil), warningCode: .invalidInput)
+    case .hideFrontmostApplication, .terminateFrontmostApplication:
+      guard let controller = dependencies.frontmostApplicationController else { return nil }
+      let result =
+        method == .hideFrontmostApplication
+        ? await controller.hideFrontmostApplication()
+        : await controller.terminateFrontmostApplication()
+      return try checkedNativeStepResult((result, nil))
+    case .screenCapture(let arguments):
+      guard let runner = dependencies.screenCaptureProcessRunner else { return nil }
+      return try await executeScreenCapture(arguments: arguments, using: runner)
     case .windowing(let execution):
-      return try await executeWindowing(execution, context: context, id: next.id)
+      guard let makeController = dependencies.makeFocusedWindowController else { return nil }
+      return try await executeWindowing(execution, using: makeController)
+    default:
+      return nil
     }
   }
 

@@ -8,6 +8,12 @@ package struct ActionExecutorDependencies: Sendable {
   let screenCaptureAccessChecker: any ScreenCaptureAccessChecking
   let makeFocusedWindowController: (@Sendable () -> any FocusedWindowControlling)?
 
+  var needsStepDetails: Bool {
+    keyEventPoster != nil || workspace != nil || frontmostApplicationController != nil
+      || appleScriptExecutor != nil || screenCaptureProcessRunner != nil
+      || makeFocusedWindowController != nil
+  }
+
   package init(
     keyEventPoster: (any KeyEventPosting)?,
     workspace: (any WorkspaceControlling)?,

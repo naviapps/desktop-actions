@@ -1,6 +1,7 @@
 use crate::DesktopActionsJson;
 use desktop_actions::{
-    ActionExecution, ActionRequest, ActionResult, MacosPrerequisite, Method, Step,
+    ActionExecution, ActionRequest, ActionResult, ExecutionError, MacosPrerequisite, Method,
+    Platform, Step,
 };
 use serde::Serialize;
 #[cfg(any(target_os = "macos", test))]
@@ -26,25 +27,154 @@ pub(super) enum NativeClaimError {
     Unavailable(&'static str),
 }
 
-fn is_subprocess_step(method: &Method) -> bool {
-    matches!(
-        method,
-        Method::AppleScript { .. } | Method::ScreenCapture { .. }
-    )
+/// Selects the handler for a claimed macOS instruction.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DesktopActionsMacosDispatch {
+    Invalid = 0,
+    Finished = 1,
+    Host = 2,
+    Native = 3,
+    MainThread = 4,
+    Editing = 5,
+    Subprocess = 6,
+    ApplicationLaunch = 7,
 }
 
-fn is_workspace_step(method: &Method) -> bool {
-    matches!(
-        method,
-        Method::OpenUrl { .. } | Method::OpenFolder { .. } | Method::RunShortcut { .. }
-    )
+/// Native preparation operations in the order supplied by the action run.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DesktopActionsMacosPrerequisite {
+    None = 0,
+    Accessibility = 1,
+    SyntheticKeyEvents = 2,
+    StartSystemEvents = 3,
+    Automation = 4,
+    ScreenRecording = 5,
 }
 
-fn is_frontmost_step(method: &Method) -> bool {
-    matches!(
-        method,
-        Method::HideFrontmostApplication {} | Method::TerminateFrontmostApplication {}
-    )
+impl From<MacosPrerequisite> for DesktopActionsMacosPrerequisite {
+    fn from(value: MacosPrerequisite) -> Self {
+        match value {
+            MacosPrerequisite::Accessibility => Self::Accessibility,
+            MacosPrerequisite::SyntheticKeyEvents => Self::SyntheticKeyEvents,
+            MacosPrerequisite::StartSystemEvents => Self::StartSystemEvents,
+            MacosPrerequisite::Automation => Self::Automation,
+            MacosPrerequisite::ScreenRecording => Self::ScreenRecording,
+        }
+    }
+}
+
+/// A claimed step ID, handler, ordered prerequisites padded with None, and optional Step JSON.
+/// Release a non-null step with desktop_actions_json_destroy. It is independent of the run.
+#[repr(C)]
+pub struct DesktopActionsMacosRunStep {
+    pub id: u64,
+    pub dispatch: DesktopActionsMacosDispatch,
+    pub prerequisites: [DesktopActionsMacosPrerequisite; 3],
+    pub step: *mut DesktopActionsJson,
+}
+
+impl DesktopActionsMacosRunStep {
+    fn new(dispatch: DesktopActionsMacosDispatch) -> Self {
+        Self {
+            id: 0,
+            dispatch,
+            prerequisites: [DesktopActionsMacosPrerequisite::None; 3],
+            step: std::ptr::null_mut(),
+        }
+    }
+}
+
+struct MacosRoute {
+    dispatch: DesktopActionsMacosDispatch,
+    requires_check: bool,
+    main_thread_error: Option<&'static str>,
+}
+
+impl MacosRoute {
+    fn for_method(method: &Method) -> Self {
+        use DesktopActionsMacosDispatch::{
+            ApplicationLaunch, Editing, Host, MainThread, Native, Subprocess,
+        };
+
+        let (dispatch, requires_check, main_thread_error) = match method {
+            Method::KeyEvent { .. } | Method::SystemKey { .. } => (Native, true, None),
+            Method::MacosEditingKey { .. } => (
+                Editing,
+                true,
+                Some("Native editing shortcut requires the main thread"),
+            ),
+            Method::OpenUrl { .. } | Method::OpenFolder { .. } | Method::RunShortcut { .. } => (
+                MainThread,
+                true,
+                Some("native workspace operation requires the main thread"),
+            ),
+            Method::HideFrontmostApplication {} | Method::TerminateFrontmostApplication {} => (
+                MainThread,
+                true,
+                Some("native application control requires the main thread"),
+            ),
+            Method::WindowPlacement { .. } | Method::WindowMove { .. } => (
+                MainThread,
+                false,
+                Some("native window placement requires the main thread"),
+            ),
+            Method::WindowClose {}
+            | Method::WindowMinimize {}
+            | Method::WindowToggleFullScreen {} => (
+                MainThread,
+                false,
+                Some("native window operation requires the main thread"),
+            ),
+            Method::AppleScript { .. } | Method::ScreenCapture { .. } => (Subprocess, false, None),
+            Method::LaunchApplication { .. } => (
+                ApplicationLaunch,
+                false,
+                Some("native application launch requires the main thread"),
+            ),
+            Method::InvalidInput { .. }
+            | Method::WindowsPhysicalKey { .. }
+            | Method::KeyboardShortcut { .. }
+            | Method::LockSession {}
+            | Method::ToggleDesktop {} => (Host, false, None),
+        };
+        Self {
+            dispatch,
+            requires_check,
+            main_thread_error,
+        }
+    }
+
+    fn validate_thread(&self, on_main_thread: Option<bool>) -> Result<(), NativeClaimError> {
+        match (on_main_thread, self.main_thread_error) {
+            (None, _) => Err(NativeClaimError::Unavailable(
+                "This instruction requires macOS.",
+            )),
+            (Some(false), Some(message)) => Err(NativeClaimError::Unavailable(message)),
+            (Some(_), _) => Ok(()),
+        }
+    }
+}
+
+impl Run {
+    fn claim_next<T>(
+        &mut self,
+        prepare: impl FnOnce(&ActionExecution, u64, &Step, DesktopActionsMacosDispatch) -> T,
+    ) -> Result<Option<T>, ExecutionError> {
+        let Some((id, step)) = self.execution.next_step()? else {
+            return Ok(None);
+        };
+        let dispatch = if self.execution.platform() == Platform::Macos {
+            MacosRoute::for_method(&step.method).dispatch
+        } else {
+            DesktopActionsMacosDispatch::Host
+        };
+        let result = prepare(&self.execution, id, &step, dispatch);
+        self.native_step = (dispatch != DesktopActionsMacosDispatch::Host)
+            .then_some(NativeStep::Ready(step.method));
+        Ok(Some(result))
+    }
 }
 
 #[cfg(any(target_os = "macos", test))]
@@ -70,53 +200,21 @@ impl DesktopActionsActionRun {
         has_check: bool,
     ) -> Result<Method, NativeClaimError> {
         self.claim_native_step(id, |method| {
-            let requires_check = is_workspace_step(method)
-                || is_frontmost_step(method)
-                || matches!(
-                    method,
-                    Method::KeyEvent { .. }
-                        | Method::MacosEditingKey { .. }
-                        | Method::SystemKey { .. }
-                );
-            if is_subprocess_step(method)
-                || matches!(method, Method::LaunchApplication { .. })
-                || (requires_check && !has_check)
+            use DesktopActionsMacosDispatch::{Editing, MainThread, Native};
+
+            let route = MacosRoute::for_method(method);
+            if !matches!(route.dispatch, Native | MainThread | Editing)
+                || (route.requires_check && !has_check)
             {
                 return Err(NativeClaimError::InvalidStep);
             }
-            let Some(on_main_thread) = on_main_thread else {
-                return Err(NativeClaimError::Unavailable(
-                    "This instruction requires macOS.",
-                ));
-            };
-            if !on_main_thread {
-                let message = match method {
-                    Method::KeyEvent { .. } | Method::SystemKey { .. } => None,
-                    Method::MacosEditingKey { .. } => {
-                        Some("Native editing shortcut requires the main thread")
-                    }
-                    Method::WindowPlacement { .. } | Method::WindowMove { .. } => {
-                        Some("native window placement requires the main thread")
-                    }
-                    method if is_workspace_step(method) => {
-                        Some("native workspace operation requires the main thread")
-                    }
-                    method if is_frontmost_step(method) => {
-                        Some("native application control requires the main thread")
-                    }
-                    _ => Some("native window operation requires the main thread"),
-                };
-                if let Some(message) = message {
-                    return Err(NativeClaimError::Unavailable(message));
-                }
-            }
-            Ok(())
+            route.validate_thread(on_main_thread)
         })
     }
 
     pub(super) fn take_subprocess_step(&self, id: u64) -> Result<Method, NativeClaimError> {
         self.claim_native_step(id, |method| {
-            if !is_subprocess_step(method) {
+            if MacosRoute::for_method(method).dispatch != DesktopActionsMacosDispatch::Subprocess {
                 return Err(NativeClaimError::InvalidStep);
             }
             if !cfg!(target_os = "macos") {
@@ -134,18 +232,11 @@ impl DesktopActionsActionRun {
         on_main_thread: Option<bool>,
     ) -> Result<Method, NativeClaimError> {
         self.claim_native_step(id, |method| {
-            if !matches!(method, Method::LaunchApplication { .. }) {
+            let route = MacosRoute::for_method(method);
+            if route.dispatch != DesktopActionsMacosDispatch::ApplicationLaunch {
                 return Err(NativeClaimError::InvalidStep);
             }
-            match on_main_thread {
-                Some(true) => Ok(()),
-                Some(false) => Err(NativeClaimError::Unavailable(
-                    "native application launch requires the main thread",
-                )),
-                None => Err(NativeClaimError::Unavailable(
-                    "This instruction requires macOS.",
-                )),
-            }
+            route.validate_thread(on_main_thread)
         })
     }
 
@@ -264,38 +355,64 @@ pub unsafe extern "C" fn desktop_actions_run_next(
         prerequisites: Vec<MacosPrerequisite>,
     }
     let mut run = run.0.lock().unwrap_or_else(|e| e.into_inner());
-    let Ok(step) = run.execution.next_step() else {
-        return DesktopActionsJson::invalid();
-    };
-    let Some((id, step)) = step else {
-        return DesktopActionsJson::result(Ok(b"null".to_vec()));
-    };
-    let next = Next {
-        id,
-        step: &step,
-        prerequisites: run.execution.macos_prerequisites(&step).collect(),
-    };
-    let data = serde_json::to_vec(&next).expect("native step");
-    if run.execution.platform() == desktop_actions::Platform::Macos {
-        let native = is_subprocess_step(&step.method)
-            || is_workspace_step(&step.method)
-            || is_frontmost_step(&step.method)
-            || matches!(
-                step.method,
-                Method::LaunchApplication { .. }
-                    | Method::KeyEvent { .. }
-                    | Method::MacosEditingKey { .. }
-                    | Method::SystemKey { .. }
-                    | Method::WindowPlacement { .. }
-                    | Method::WindowMove { .. }
-                    | Method::WindowClose {}
-                    | Method::WindowMinimize {}
-                    | Method::WindowToggleFullScreen {}
-            );
-        run.native_step = native.then_some(NativeStep::Ready(step.method));
+    match run.claim_next(|execution, id, step, _| {
+        serde_json::to_vec(&Next {
+            id,
+            step,
+            prerequisites: execution.macos_prerequisites(step).collect(),
+        })
+        .expect("native step")
+    }) {
+        Ok(Some(data)) => DesktopActionsJson::result(Ok(data)),
+        Ok(None) => DesktopActionsJson::result(Ok(b"null".to_vec())),
+        Err(_) => DesktopActionsJson::invalid(),
     }
-    DesktopActionsJson::result(Ok(data))
 }
+
+/// Claim a macOS step. Set include_step to 1 to receive standalone Step JSON
+/// for every claimed step, or 0 to receive JSON only for Host steps. Finished
+/// and Invalid have zero ID, no prerequisites and null step. Invalid leaves
+/// the run unchanged.
+///
+/// # Safety
+/// Run must be null or live. Release any non-null returned step exactly once.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn desktop_actions_macos_run_next(
+    run: *const DesktopActionsActionRun,
+    include_step: u32,
+) -> DesktopActionsMacosRunStep {
+    use DesktopActionsMacosDispatch::{Finished, Host, Invalid};
+
+    let Some(run) = (unsafe { run.as_ref() }) else {
+        return DesktopActionsMacosRunStep::new(Invalid);
+    };
+    if include_step > 1 {
+        return DesktopActionsMacosRunStep::new(Invalid);
+    }
+    let mut run = run.0.lock().unwrap_or_else(|e| e.into_inner());
+    if run.execution.platform() != Platform::Macos {
+        return DesktopActionsMacosRunStep::new(Invalid);
+    }
+    match run.claim_next(|execution, id, step, dispatch| {
+        let mut claimed = DesktopActionsMacosRunStep::new(dispatch);
+        claimed.id = id;
+        for (index, prerequisite) in execution.macos_prerequisites(step).enumerate() {
+            *claimed
+                .prerequisites
+                .get_mut(index)
+                .expect("macOS prerequisites fit in the C ABI") = prerequisite.into();
+        }
+        if include_step == 1 || dispatch == Host {
+            claimed.step = DesktopActionsJson::result(Ok(serde_json::to_vec(step).expect("step")));
+        }
+        claimed
+    }) {
+        Ok(Some(step)) => step,
+        Ok(None) => DesktopActionsMacosRunStep::new(Finished),
+        Err(_) => DesktopActionsMacosRunStep::new(Invalid),
+    }
+}
+
 /// # Safety
 /// Run and any supplied result bytes must be live. Supply null data and zero
 /// length to record a finished native outcome. Otherwise supply a
@@ -385,5 +502,87 @@ pub unsafe extern "C" fn desktop_actions_run_report(
 pub unsafe extern "C" fn desktop_actions_run_destroy(run: *mut DesktopActionsActionRun) {
     if !run.is_null() {
         drop(unsafe { Box::from_raw(run) });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn run(step: &str) -> Box<DesktopActionsActionRun> {
+        let input = format!(r#"[{{"method":{step}}}]"#);
+        let run = unsafe { desktop_actions_run_create(input.as_ptr(), input.len(), 0, 1) };
+        assert!(!run.is_null());
+        unsafe { Box::from_raw(run) }
+    }
+
+    #[test]
+    fn typed_claim_routes_normalized_native_methods_without_a_json_owner() {
+        use DesktopActionsMacosDispatch::{
+            ApplicationLaunch, Editing, MainThread, Native, Subprocess,
+        };
+        use DesktopActionsMacosPrerequisite::{
+            Accessibility, None, ScreenRecording, SyntheticKeyEvents,
+        };
+
+        for (method, dispatch, prerequisite) in [
+            (
+                r#"{"kind":"keyboard-shortcut","value":"cmd+c"}"#,
+                Native,
+                SyntheticKeyEvents,
+            ),
+            (
+                r#"{"kind":"macos-editing-key","letter":99,"shift":false}"#,
+                Editing,
+                SyntheticKeyEvents,
+            ),
+            (r#"{"kind":"window-close"}"#, MainThread, Accessibility),
+            (
+                r#"{"kind":"screen-capture","arguments":[]}"#,
+                Subprocess,
+                ScreenRecording,
+            ),
+            (
+                r#"{"kind":"launch-application","value":"Example"}"#,
+                ApplicationLaunch,
+                None,
+            ),
+        ] {
+            let run = run(method);
+            let claimed = unsafe { desktop_actions_macos_run_next(&*run, 0) };
+            assert_eq!(claimed.id, 1, "{method}");
+            assert_eq!(claimed.dispatch, dispatch, "{method}");
+            assert_eq!(
+                claimed.prerequisites,
+                [prerequisite, None, None],
+                "{method}"
+            );
+            assert!(claimed.step.is_null(), "{method}");
+        }
+    }
+
+    #[test]
+    fn typed_claim_keeps_the_normalized_native_operand_until_dispatch() {
+        let run = run(r#"{"kind":"open-folder","value":"  /fixture  "}"#);
+        let claimed = unsafe { desktop_actions_macos_run_next(&*run, 0) };
+        assert_eq!(claimed.dispatch, DesktopActionsMacosDispatch::MainThread);
+        assert!(claimed.step.is_null());
+        assert!(matches!(
+            run.take_native_step(claimed.id, Some(false), true),
+            Err(NativeClaimError::Unavailable(
+                "native workspace operation requires the main thread"
+            ))
+        ));
+        assert!(matches!(
+            run.take_native_step(claimed.id, Some(true), true),
+            Ok(Method::OpenFolder { value }) if value == "/fixture"
+        ));
+        run.finish_native_step(claimed.id, ActionResult::success());
+        assert_eq!(
+            unsafe { desktop_actions_run_record(&*run, claimed.id, std::ptr::null(), 0, 0.0, 0) },
+            0
+        );
+        let terminal = unsafe { desktop_actions_macos_run_next(&*run, 0) };
+        assert_eq!(terminal.dispatch, DesktopActionsMacosDispatch::Finished);
     }
 }

@@ -4,9 +4,9 @@ Execute DesktopActions actions using live macOS integrations.
 
 ## Overview
 
-`DesktopActionsMacOS` provides the package's default live executor for host apps. It translates
-`DesktopActions` actions into AppKit, Core Graphics, AppleScript, Shortcuts URL, screen capture, and
-the Rust Window Management adapter.
+`DesktopActionsMacOS` provides the live executor for host apps. Rust keeps the
+operands and native outcomes of each claimed step. Swift coordinates host
+approval, permission checks, scheduling, cancellation, and diagnostics.
 
 The main entry point is `ActionExecutor`:
 

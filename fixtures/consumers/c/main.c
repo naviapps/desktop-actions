@@ -26,7 +26,7 @@ static void copy_success(DesktopActionsJson *owner, char *response) {
 }
 
 int main(void) {
-    _Static_assert(DESKTOP_ACTIONS_ABI_VERSION == 22U, "The installed header must declare ABI 22");
+    _Static_assert(DESKTOP_ACTIONS_ABI_VERSION == 23U, "The installed header must declare ABI 23");
     assert(desktop_actions_abi_version() == DESKTOP_ACTIONS_ABI_VERSION);
 
     char response[RESPONSE_CAPACITY];
@@ -36,12 +36,15 @@ int main(void) {
         desktop_actions_run_create((const uint8_t *)keyboard, sizeof keyboard - 1, MACOS, 0);
     assert(run != NULL);
     assert(desktop_actions_macos_perform_step(run, 1, &marker, cancel_native_step, NULL) == 1);
-    copy_success(desktop_actions_run_next(run), response);
-    assert(strstr(response, "\"kind\":\"macos-editing-key\"") != NULL);
-    assert(desktop_actions_macos_perform_step(run, 1, NULL, NULL, NULL) == 1);
-    assert(desktop_actions_macos_perform_step(run, 1, &marker, cancel_native_step, NULL) == 0);
-    assert(desktop_actions_macos_perform_step(run, 1, &marker, cancel_native_step, NULL) == 1);
-    assert(desktop_actions_run_record(run, 1, NULL, 0, 0.0, 1) == 0);
+    DesktopActionsMacosRunStep step = desktop_actions_macos_run_next(run, 0);
+    assert(step.id != 0 && step.dispatch == DESKTOP_ACTIONS_MACOS_DISPATCH_EDITING);
+    assert(step.prerequisites[0] == DESKTOP_ACTIONS_MACOS_PREREQUISITE_SYNTHETIC_KEY_EVENTS);
+    assert(step.prerequisites[1] == DESKTOP_ACTIONS_MACOS_PREREQUISITE_NONE);
+    assert(step.step == NULL);
+    assert(desktop_actions_macos_perform_step(run, step.id, NULL, NULL, NULL) == 1);
+    assert(desktop_actions_macos_perform_step(run, step.id, &marker, cancel_native_step, NULL) == 0);
+    assert(desktop_actions_macos_perform_step(run, step.id, &marker, cancel_native_step, NULL) == 1);
+    assert(desktop_actions_run_record(run, step.id, NULL, 0, 0.0, 1) == 0);
     copy_success(desktop_actions_run_report(run), response);
     assert(strstr(response, "Failed to post key stroke event") != NULL);
     desktop_actions_run_destroy(run);

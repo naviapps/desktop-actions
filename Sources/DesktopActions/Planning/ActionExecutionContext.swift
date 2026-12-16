@@ -4,24 +4,48 @@ import Synchronization
 
 /// The Rust mutex protects reducer state; Swift owns only this native lifetime.
 package final class ActionExecutionContext: @unchecked Sendable {
-  package enum Prerequisite: String, Decodable {
-    case accessibility
-    case syntheticKeyEvents = "synthetic-key-events"
-    case startSystemEvents = "start-system-events"
-    case automation
-    case screenRecording = "screen-recording"
+  package enum Dispatch {
+    case host, native, mainThread, editing, subprocess, applicationLaunch
+
+    fileprivate init?(_ dispatch: DesktopActionsMacosDispatch) {
+      switch dispatch {
+      case DESKTOP_ACTIONS_MACOS_DISPATCH_FINISHED: return nil
+      case DESKTOP_ACTIONS_MACOS_DISPATCH_HOST: self = .host
+      case DESKTOP_ACTIONS_MACOS_DISPATCH_NATIVE: self = .native
+      case DESKTOP_ACTIONS_MACOS_DISPATCH_MAIN_THREAD: self = .mainThread
+      case DESKTOP_ACTIONS_MACOS_DISPATCH_EDITING: self = .editing
+      case DESKTOP_ACTIONS_MACOS_DISPATCH_SUBPROCESS: self = .subprocess
+      case DESKTOP_ACTIONS_MACOS_DISPATCH_APPLICATION_LAUNCH: self = .applicationLaunch
+      default: preconditionFailure("Invalid macOS action run dispatch")
+      }
+    }
   }
 
-  package struct Next: Decodable {
-    package let id: UInt64
-    private let nativeStep: ActionStep.Projection
-    package var step: ActionStep { nativeStep.step }
-    package let prerequisites: [Prerequisite]
+  package enum Prerequisite {
+    case accessibility
+    case syntheticKeyEvents
+    case startSystemEvents
+    case automation
+    case screenRecording
 
-    private enum CodingKeys: String, CodingKey {
-      case id, prerequisites
-      case nativeStep = "step"
+    fileprivate init?(_ prerequisite: DesktopActionsMacosPrerequisite) {
+      switch prerequisite {
+      case DESKTOP_ACTIONS_MACOS_PREREQUISITE_NONE: return nil
+      case DESKTOP_ACTIONS_MACOS_PREREQUISITE_ACCESSIBILITY: self = .accessibility
+      case DESKTOP_ACTIONS_MACOS_PREREQUISITE_SYNTHETIC_KEY_EVENTS: self = .syntheticKeyEvents
+      case DESKTOP_ACTIONS_MACOS_PREREQUISITE_START_SYSTEM_EVENTS: self = .startSystemEvents
+      case DESKTOP_ACTIONS_MACOS_PREREQUISITE_AUTOMATION: self = .automation
+      case DESKTOP_ACTIONS_MACOS_PREREQUISITE_SCREEN_RECORDING: self = .screenRecording
+      default: preconditionFailure("Invalid macOS action run prerequisite")
+      }
     }
+  }
+
+  package struct Next {
+    package let id: UInt64
+    package let dispatch: Dispatch
+    package let prerequisites: [Prerequisite]
+    package let step: ActionStep?
   }
   package struct Report: Decodable {
     // The reducer already validated each attempt and produced the final result.
@@ -53,6 +77,9 @@ package final class ActionExecutionContext: @unchecked Sendable {
     }
   }
   private init(data: Data, kind: UInt32) throws {
+    guard desktop_actions_abi_version() == DESKTOP_ACTIONS_ABI_VERSION else {
+      throw ActionCodecError.invalidData("Unsupported native DesktopActions ABI.")
+    }
     guard
       let value = data.withUnsafeBytes({ bytes in
         desktop_actions_run_create(
@@ -62,10 +89,19 @@ package final class ActionExecutionContext: @unchecked Sendable {
     owner = value
   }
   deinit { desktop_actions_run_destroy(owner) }
-  package func next() -> Next? {
+  package func next(includeStep: Bool = false) -> Next? {
+    let native = desktop_actions_macos_run_next(owner, includeStep ? 1 : 0)
+    guard let dispatch = Dispatch(native.dispatch) else { return nil }
+    let (first, second, third) = native.prerequisites
     do {
-      return try RustActionJSON.decode(
-        Next?.self, from: desktop_actions_run_next(owner))
+      let step = try native.step.map {
+        try RustActionJSON.decode(ActionStep.Projection.self, from: $0).step
+      }
+      precondition(
+        step != nil || (!includeStep && dispatch != .host), "Missing macOS action run step")
+      return .init(
+        id: native.id, dispatch: dispatch,
+        prerequisites: [first, second, third].compactMap(Prerequisite.init), step: step)
     } catch { preconditionFailure("Native action run sequencing mismatch: \(error)") }
   }
   package func performNativeStep(id: UInt64) -> NativeOutcome {

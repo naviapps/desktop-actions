@@ -8,3 +8,7 @@ sys_includes = ["stdint.h", "stddef.h"]
 usize_is_size_t = true
 documentation_style = "c99"
 line_endings = "LF"
+
+[enum]
+prefix_with_name = true
+rename_variants = "ScreamingSnakeCase"

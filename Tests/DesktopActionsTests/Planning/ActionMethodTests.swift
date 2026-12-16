@@ -27,17 +27,18 @@ final class ActionMethodTests: XCTestCase {
       .screenCapture(arguments: ["-x", composed]))
   }
 
-  func testPrerequisitesAreDerivedFromExecutionSemantics() {
+  func testRunDispatchAndPrerequisitesAreDerivedFromExecutionSemantics() throws {
     let expectations:
-      [(method: ActionMethod, prerequisites: [ActionExecutionContext.Prerequisite])] = [
-        (.keyEvent(virtualKeyCode: 1), [.syntheticKeyEvents]),
-        (.macosEditingKey(letter: 0x61, shift: false), [.syntheticKeyEvents]),
+      [(ActionMethod, ActionExecutionContext.Dispatch, [ActionExecutionContext.Prerequisite])] = [
+        (.keyEvent(virtualKeyCode: 1), .native, [.syntheticKeyEvents]),
+        (.macosEditingKey(letter: 0x61, shift: false), .editing, [.syntheticKeyEvents]),
         (
           .appleScript(
             source: "tell app",
             launchesSystemEvents: false,
             usesAccessibility: false
           ),
+          .subprocess,
           [.automation]
         ),
         (
@@ -46,29 +47,29 @@ final class ActionMethodTests: XCTestCase {
             launchesSystemEvents: true,
             usesAccessibility: true
           ),
+          .subprocess,
           [.accessibility, .startSystemEvents, .automation]
         ),
-        (.openURL("https://example.com"), []),
-        (.openFolder("/Applications"), []),
-        (.launchApplication("Safari"), []),
-        (.runShortcut("Morning Routine"), []),
-        (.hideFrontmostApplication, []),
-        (.terminateFrontmostApplication, []),
-        (.windowing(.closeForegroundWindow), [.accessibility]),
-        (.screenCapture(arguments: ["-x"]), [.screenRecording]),
-        (
-          .windowing(.moveFocusedWindow(.init(direction: .next))),
-          [.accessibility]
-        ),
+        (.openURL("https://example.com"), .mainThread, []),
+        (.openFolder("/Applications"), .mainThread, []),
+        (.launchApplication("Safari"), .applicationLaunch, []),
+        (.runShortcut("Morning Routine"), .mainThread, []),
+        (.hideFrontmostApplication, .mainThread, []),
+        (.terminateFrontmostApplication, .mainThread, []),
+        (.windowing(.closeForegroundWindow), .mainThread, [.accessibility]),
+        (.screenCapture(arguments: ["-x"]), .subprocess, [.screenRecording]),
+        (.windowing(.moveFocusedWindow(.init(direction: .next))), .mainThread, [.accessibility]),
+        (.invalidInput("Invalid input"), .host, []),
       ]
 
-    for expectation in expectations {
-      let context = ActionExecutionContext(plan: .init(steps: [.init(method: expectation.method)]))
+    for (method, dispatch, prerequisites) in expectations {
+      let step = ActionStep(method: method)
+      let context = ActionExecutionContext(plan: .init(steps: [step]))
+      let next = try XCTUnwrap(context.next(), "Missing prepared step for \(method)")
+      XCTAssertEqual(next.dispatch, dispatch, "Unexpected dispatch for \(method)")
+      XCTAssertEqual(next.prerequisites, prerequisites, "Unexpected preparation for \(method)")
       XCTAssertEqual(
-        context.next()?.prerequisites,
-        expectation.prerequisites,
-        "Unexpected preparation for \(expectation.method)"
-      )
+        next.step, dispatch == .host ? step : nil, "Unexpected projection for \(method)")
     }
   }
 

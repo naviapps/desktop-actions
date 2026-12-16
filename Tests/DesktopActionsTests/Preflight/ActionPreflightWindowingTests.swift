@@ -39,7 +39,10 @@ final class ActionPreflightWindowingTests: XCTestCase {
     let plan = action.plan(for: .macOS)
     let actionRun = ActionExecutionContext(action: action)
     let planRun = ActionExecutionContext(plan: plan)
-    for step in [plan.steps.first, actionRun.next()?.step, planRun.next()?.step] {
+    for step in [
+      plan.steps.first, actionRun.next(includeStep: true)?.step,
+      planRun.next(includeStep: true)?.step,
+    ] {
       guard case .windowing(.placeFocusedWindow(let request)) = step?.method,
         case .point(let point) = request.display
       else {

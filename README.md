@@ -114,13 +114,23 @@ xcrun clang -std=c17 -mmacosx-version-min=26.0 consumer.c \
   -Xlinker -rpath -Xlinker "$framework_dir" -o consumer
 ```
 
-The C ABI is 22. Keep the header and binary from the same SDK revision. A C client
+The C ABI is 23. Keep the header and binary from the same SDK revision. A C client
 needs neither Rust nor the SDK sources. Use `desktop_actions_inspect` with the
 mode in the header for action plans, catalog previews and permission metadata.
 `desktop_actions_action_is_executable` checks availability without building a
-plan or returning JSON. `desktop_actions_run_next` returns the claimed step and its
-ordered native prerequisites. On macOS these can be `accessibility`,
-`synthetic-key-events`, `start-system-events`, `automation` and `screen-recording`.
+plan or returning JSON. For a run targeting macOS, `desktop_actions_macos_run_next`
+returns the claimed ID, dispatch handler and ordered native prerequisites, with
+unused slots set to `DESKTOP_ACTIONS_MACOS_PREREQUISITE_NONE`. The prerequisites
+can require Accessibility, synthetic key events, starting System Events,
+Automation or Screen Recording. Set `include_step` to 0 for native dispatch
+without serializing the operands. Host steps always include standalone Step JSON,
+and setting `include_step` to 1 includes that JSON for native steps as well.
+Destroy a non-null `step` with `desktop_actions_json_destroy`. Its bytes remain
+available after destroying the run. `Finished` and `Invalid` return ID zero
+and a null step. `desktop_actions_run_next` continues to return the full JSON
+envelope with the ID, step and prerequisites. Both functions share one pending
+step, which must be recorded before claiming another.
+
 For `start-system-events`, the C adapter provides main-thread running status and a
 nonactivating open of the system bundle. Hosts own waiting and cancellation.
 Pass a sanitized failure to `desktop_actions_error_create` as
