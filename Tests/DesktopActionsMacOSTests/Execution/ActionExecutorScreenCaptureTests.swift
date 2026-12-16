@@ -6,7 +6,6 @@ final class ActionExecutorScreenCaptureTests: XCTestCase {
   func testScreenCaptureCallsRecoveryHookWhenAccessCheckFails() async throws {
     let logs = LogRecorder()
     let tracker = ScreenRecordingTracker()
-    let processRunner = TestScreenCaptureProcessRunner()
     let executor = ActionExecutor(
       configuration: ActionExecutorConfiguration(
         permissions: .init(
@@ -16,7 +15,6 @@ final class ActionExecutorScreenCaptureTests: XCTestCase {
         log: { level, message in logs.record(level, message) }
       ),
       dependencies: makeActionExecutorDependencies(
-        screenCaptureProcessRunner: processRunner,
         screenCaptureAccessChecker: TestScreenCaptureAccessChecker(result: false)
       )
     )
@@ -29,7 +27,6 @@ final class ActionExecutorScreenCaptureTests: XCTestCase {
     XCTAssertEqual(error.permission, .screenRecording)
     let requested = await tracker.wasRequested
     XCTAssertTrue(requested)
-    XCTAssertTrue(processRunner.receivedArguments.isEmpty)
     XCTAssertTrue(logs.contains(level: .warning, message: "Permission denied: screen-recording"))
   }
 
@@ -38,11 +35,9 @@ final class ActionExecutorScreenCaptureTests: XCTestCase {
       .captureScreenFull, .captureScreenSelection, .captureScreenWindow,
     ] {
       let recovery = InvocationRecorder()
-      let processRunner = TestScreenCaptureProcessRunner()
       let executor = ActionExecutor(
         configuration: .init(permissions: .init(onScreenRecordingRequired: { recovery.record() })),
         dependencies: makeActionExecutorDependencies(
-          screenCaptureProcessRunner: processRunner,
           screenCaptureAccessChecker: TestScreenCaptureAccessChecker(result: false)))
 
       do {
@@ -50,7 +45,6 @@ final class ActionExecutorScreenCaptureTests: XCTestCase {
         XCTFail("Expected cancellation from the rejected approval")
       } catch {
         XCTAssertEqual(recovery.invocationCount, 0)
-        XCTAssertTrue(processRunner.receivedArguments.isEmpty)
       }
     }
   }
@@ -59,12 +53,10 @@ final class ActionExecutorScreenCaptureTests: XCTestCase {
     for revokeDuringRecovery in [false, true] {
       let tracker = ScreenRecordingTracker()
       let checks = InvocationRecorder()
-      let processRunner = TestScreenCaptureProcessRunner()
       let executor = ActionExecutor(
         configuration: .init(
           permissions: .init(onScreenRecordingRequired: { await tracker.markRequested() })),
         dependencies: makeActionExecutorDependencies(
-          screenCaptureProcessRunner: processRunner,
           screenCaptureAccessChecker: TestScreenCaptureAccessChecker(result: false)))
 
       do {
@@ -87,86 +79,7 @@ final class ActionExecutorScreenCaptureTests: XCTestCase {
       let requested = await tracker.wasRequested
       XCTAssertTrue(requested)
       XCTAssertEqual(checks.invocationCount, 2)
-      XCTAssertTrue(processRunner.receivedArguments.isEmpty)
     }
-  }
-
-  func testScreenCapturePassesPlannedArgumentsToRunner() async throws {
-    let expectations: [(action: ActionRequest, arguments: [String])] = [
-      (.captureScreenFull, ["-p", "-x"]),
-      (.captureScreenSelection, ["-p", "-i"]),
-      (.captureScreenWindow, ["-p", "-i", "-W"]),
-    ]
-
-    for expectation in expectations {
-      let processRunner = TestScreenCaptureProcessRunner()
-      let executor = ActionExecutor(
-        configuration: .init(),
-        dependencies: makeActionExecutorDependencies(screenCaptureProcessRunner: processRunner)
-      )
-
-      let outcome = try await executor.execute(expectation.action)
-
-      XCTAssertEqual(outcome.finalResult, .success)
-      XCTAssertEqual(processRunner.receivedArguments, [expectation.arguments])
-    }
-  }
-
-  func testCancelledScreenCaptureDoesNotLogLateProcessFailure() async throws {
-    let logs = LogRecorder()
-    let executor = ActionExecutor(
-      configuration: .init(log: { level, message in logs.record(level, message) }),
-      dependencies: makeActionExecutorDependencies(
-        screenCaptureProcessRunner: CancelledScreenCaptureRunner()
-      )
-    )
-    let task = Task { try await executor.execute(.captureScreenFull) }
-    do {
-      _ = try await task.value
-      XCTFail("Expected cancellation")
-    } catch is CancellationError {
-      XCTAssertFalse(
-        logs.contains(level: .error, message: "Screen capture failed with termination status 2")
-      )
-    }
-  }
-
-  func testScreenCaptureProcessFailureReturnsScreenCaptureFailed() async throws {
-    let logs = LogRecorder()
-    let executor = ActionExecutor(
-      configuration: .init(log: { level, message in logs.record(level, message) }),
-      dependencies: makeActionExecutorDependencies(
-        screenCaptureProcessRunner: TestScreenCaptureProcessRunner(
-          result: .failure(.init(terminationStatus: 2))
-        )
-      )
-    )
-
-    let outcome = try await executor.execute(.captureScreenFull)
-    guard case .failure(let error) = outcome.finalResult else {
-      return XCTFail("Expected failure, got: \(outcome.finalResult)")
-    }
-    XCTAssertEqual(error.code, .screenCaptureFailed)
-    XCTAssertEqual(error.diagnosticMessage, "Screen capture failed with termination status 2")
-    XCTAssertTrue(
-      logs.contains(level: .error, message: "Screen capture failed with termination status 2")
-    )
-  }
-
-  func testScreenCaptureProcessFailureWithoutStatusReturnsScreenCaptureFailed() async throws {
-    let logs = LogRecorder()
-    let executor = ActionExecutor(
-      configuration: .init(log: { level, message in logs.record(level, message) }),
-      dependencies: makeActionExecutorDependencies(
-        screenCaptureProcessRunner: TestScreenCaptureProcessRunner(
-          result: .failure(.init(terminationStatus: nil))
-        )
-      )
-    )
-
-    let outcome = try await executor.execute(.captureScreenFull)
-    XCTAssertEqual(outcome.finalResult, .failure(.screenCaptureFailed("Screen capture failed")))
-    XCTAssertTrue(logs.contains(level: .error, message: "Screen capture failed"))
   }
 }
 
@@ -179,12 +92,5 @@ private actor ScreenRecordingTracker {
 
   var wasRequested: Bool {
     requested
-  }
-}
-
-private struct CancelledScreenCaptureRunner: ScreenCaptureProcessRunning {
-  func run(arguments _: [String]) async throws {
-    withUnsafeCurrentTask { $0?.cancel() }
-    throw ScreenCaptureProcessFailure(terminationStatus: 2)
   }
 }

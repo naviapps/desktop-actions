@@ -4,14 +4,12 @@ package struct ActionExecutorDependencies: Sendable {
   let frontmostApplicationController: (any FrontmostApplicationControlling)?
   let appleScriptExecutor: (any AppleScriptExecuting)?
   let systemEventsLauncher: any SystemEventsLaunching
-  let screenCaptureProcessRunner: (any ScreenCaptureProcessRunning)?
   let screenCaptureAccessChecker: any ScreenCaptureAccessChecking
   let makeFocusedWindowController: (@Sendable () -> any FocusedWindowControlling)?
 
   var needsStepDetails: Bool {
     keyEventPoster != nil || workspace != nil || frontmostApplicationController != nil
-      || appleScriptExecutor != nil || screenCaptureProcessRunner != nil
-      || makeFocusedWindowController != nil
+      || appleScriptExecutor != nil || makeFocusedWindowController != nil
   }
 
   package init(
@@ -20,7 +18,6 @@ package struct ActionExecutorDependencies: Sendable {
     frontmostApplicationController: (any FrontmostApplicationControlling)?,
     appleScriptExecutor: (any AppleScriptExecuting)?,
     systemEventsLauncher: any SystemEventsLaunching,
-    screenCaptureProcessRunner: (any ScreenCaptureProcessRunning)?,
     screenCaptureAccessChecker: any ScreenCaptureAccessChecking,
     makeFocusedWindowController: (@Sendable () -> any FocusedWindowControlling)? = nil
   ) {
@@ -29,7 +26,6 @@ package struct ActionExecutorDependencies: Sendable {
     self.frontmostApplicationController = frontmostApplicationController
     self.appleScriptExecutor = appleScriptExecutor
     self.systemEventsLauncher = systemEventsLauncher
-    self.screenCaptureProcessRunner = screenCaptureProcessRunner
     self.screenCaptureAccessChecker = screenCaptureAccessChecker
     self.makeFocusedWindowController = makeFocusedWindowController
   }
@@ -43,7 +39,6 @@ extension ActionExecutorDependencies {
       frontmostApplicationController: nil,
       appleScriptExecutor: nil,
       systemEventsLauncher: LiveSystemEventsLauncher.shared,
-      screenCaptureProcessRunner: nil,
       screenCaptureAccessChecker: LiveScreenCaptureAccessChecker()
     )
   }

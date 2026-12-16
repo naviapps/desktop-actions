@@ -158,9 +158,6 @@ public actor ActionExecutor {
         ? await controller.hideFrontmostApplication()
         : await controller.terminateFrontmostApplication()
       return try checkedNativeStepResult((result, nil))
-    case .screenCapture(let arguments):
-      guard let runner = dependencies.screenCaptureProcessRunner else { return nil }
-      return try await executeScreenCapture(arguments: arguments, using: runner)
     case .windowing(let execution):
       guard let makeController = dependencies.makeFocusedWindowController else { return nil }
       return try await executeWindowing(execution, using: makeController)

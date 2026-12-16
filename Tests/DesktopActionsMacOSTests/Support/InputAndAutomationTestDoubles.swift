@@ -76,35 +76,8 @@ actor TestSystemEventsLauncher: SystemEventsLaunching {
   }
 }
 
-final class TestScreenCaptureProcessRunner: ScreenCaptureProcessRunning, @unchecked Sendable {
-  private let lock = NSLock()
-  private var arguments: [[String]] = []
-  private let result: Result<Void, ScreenCaptureProcessFailure>
-
-  init(result: Result<Void, ScreenCaptureProcessFailure> = .success(())) {
-    self.result = result
-  }
-
-  func run(arguments: [String]) async throws {
-    lock.withLock {
-      self.arguments.append(arguments)
-    }
-    try result.get()
-  }
-
-  var receivedArguments: [[String]] {
-    lock.withLock {
-      arguments
-    }
-  }
-}
-
 struct TestScreenCaptureAccessChecker: ScreenCaptureAccessChecking {
   let result: Bool
-
-  init(result: Bool = true) {
-    self.result = result
-  }
 
   func hasAccess() -> Bool {
     result

@@ -40,8 +40,10 @@ final class NativeAppleScriptStepTests: XCTestCase {
   func testCancellationStopsAndReapsOnlyTheOwnedScriptBeforeReturning() async throws {
     let marker = "navi-owned-script-" + UUID().uuidString
     let plan = scriptPlan("set ownedMarker to \"\(marker)\"\ndelay 30")
+    let diagnostics = InvocationRecorder()
+    let executor = ActionExecutor(configuration: .init(log: { _, _ in diagnostics.record() }))
     let task = Task {
-      try await ActionExecutor().execute(plan: plan)
+      try await executor.execute(plan: plan)
     }
     defer { task.cancel() }
     let clock = ContinuousClock()
@@ -63,6 +65,7 @@ final class NativeAppleScriptStepTests: XCTestCase {
       _ = try await task.value
       XCTFail("Expected cancellation")
     } catch is CancellationError {}
+    XCTAssertEqual(diagnostics.invocationCount, 0)
     XCTAssertLessThan(start.duration(to: clock.now), .seconds(2))
     let status = kill(pid, 0)
     let nativeError = errno
