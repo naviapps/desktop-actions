@@ -38,7 +38,12 @@ run = [
 description = "Prepare the macOS framework and the locked Swift SDK dependencies"
 run = [
   { task = "sdk-tooling", args = ["xcframework", "--ensure"] },
-  { task = "sdk-tooling", args = ["python", "-m", "distribution.prepare_dependencies"] },
+  { task = "sdk-tooling", args = [
+    "python",
+    "-m",
+    "distribution.prepare_dependencies",
+    "--shared-cache",
+  ] },
 ]
 
 [tasks.check-bindings]

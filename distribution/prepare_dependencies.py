@@ -1,11 +1,14 @@
 """Prepare the locked native Swift dependencies from source."""
 
+import argparse
 import os
 from pathlib import Path
 
 from sdk_tooling.adapters import git
 from sdk_tooling.artifacts import build_lock
+from sdk_tooling.macos_cache import CACHE_DIRECTORY_ENV, local_cache
 from sdk_tooling.macos_source import MacOSSourceCheckout
+from sdk_tooling.manifest import macos_artifacts
 from sdk_tooling.workspaces import temporary_workspace
 
 from distribution.sources import (
@@ -19,13 +22,24 @@ from distribution.sources import (
 )
 
 
-def prepare_native(checkout, *, environment):
+def prepare_native(checkout, name, revision, *, environment, cache=None):
     producer = MacOSSourceCheckout(checkout, environment=environment)
-    if not (checkout / "Artifacts").is_dir() or not producer.verify(check=False):
+    available = (checkout / "Artifacts").is_dir()
+    if not available and cache is not None:
+        products = [(product.bundle, product.receipt) for product in macos_artifacts(checkout)]
+        if cache.prepare(
+            producer,
+            name,
+            revision,
+            products,
+            verify_source=lambda: verify_snapshot(checkout, revision) == revision,
+        ):
+            return
+    if not available or not producer.verify(check=False):
         producer.prepare()
 
 
-def prepare_dependency(root, name):
+def prepare_dependency(root, name, *, cache=None):
     revision = locked_revision(root, name)
     dependency = root / ".deps" / name
     url = source_url(name)
@@ -44,15 +58,22 @@ def prepare_dependency(root, name):
             snapshot(url, revision, candidate)
             candidate.rename(dependency)
     verify_snapshot(dependency, revision)
-    prepare_native(dependency, environment=os.environ.copy())
+    prepare_native(dependency, name, revision, environment=os.environ.copy(), cache=cache)
     verify_snapshot(dependency, revision)
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--shared-cache", action="store_true", help="Enable the explicit local cache"
+    )
+    args = parser.parse_args()
+    directory = os.environ.get(CACHE_DIRECTORY_ENV) if args.shared_cache else None
+    cache = local_cache(directory) if directory else None
     root = Path(__file__).resolve().parents[1]
     with build_lock(root / ".deps"):
         for name in (DESKTOP_APPLICATIONS, WINDOW_MANAGEMENT):
-            prepare_dependency(root, name)
+            prepare_dependency(root, name, cache=cache)
 
 
 if __name__ == "__main__":

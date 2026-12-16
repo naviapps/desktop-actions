@@ -274,6 +274,9 @@ For local host development, use `DESKTOP_APPLICATIONS_PACKAGE_PATH` and
 The default checkouts reuse verified frameworks without fetching their Cargo
 dependencies. For an absent or stale framework, preparation uses the dependency's
 own pinned Rust toolchain and SDK Tooling producer.
+Set `SDK_MACOS_FRAMEWORK_CACHE` to the absolute path of a private local
+directory to share verified framework builds with other local consumers.
+Local preparation uses the cache when the dependency and build inputs match.
 
 `mise run check` runs the Rust source checks, binding validation, strict Swift tests
 and the standalone Swift consumer. Run `mise run check-bindings` for

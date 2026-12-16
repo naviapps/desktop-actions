@@ -23,7 +23,7 @@ class PrepareNativeDependenciesTests(unittest.TestCase):
                 producer.verify.return_value = verifies
                 environment = {"CARGO_NET_OFFLINE": "true"}
 
-                prepare_native(root, environment=environment)
+                prepare_native(root, "window-management", "a" * 40, environment=environment)
 
                 checkout.assert_called_once_with(root, environment=environment)
                 if exists:

@@ -14,9 +14,9 @@ desktop-applications = { git = "https://github.com/naviapps/desktop-applications
 desktop-applications-windows = { git = "https://github.com/naviapps/desktop-applications.git", rev = "babcfc49da17b9de49655c480422b6a7df72c857" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value", "float_roundtrip"] }
-window-management = { git = "https://github.com/naviapps/window-management.git", rev = "298f9ea742d3f176db7f0ab88af62fdbca47a118" }
-window-management-macos = { git = "https://github.com/naviapps/window-management.git", rev = "298f9ea742d3f176db7f0ab88af62fdbca47a118" }
-window-management-windows = { git = "https://github.com/naviapps/window-management.git", rev = "298f9ea742d3f176db7f0ab88af62fdbca47a118" }
+window-management = { git = "https://github.com/naviapps/window-management.git", rev = "9524cf5ceafe14807a55bd131ae578ff67f66244" }
+window-management-macos = { git = "https://github.com/naviapps/window-management.git", rev = "9524cf5ceafe14807a55bd131ae578ff67f66244" }
+window-management-windows = { git = "https://github.com/naviapps/window-management.git", rev = "9524cf5ceafe14807a55bd131ae578ff67f66244" }
 
 [profile.release]
 lto = "thin"

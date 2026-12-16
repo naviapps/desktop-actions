@@ -41,6 +41,27 @@ final class ActionCodecTests: XCTestCase {
     }
   }
 
+  func testBareWindowRequestsProjectRustDefaultsAndCoordinatePrecision() throws {
+    let placement = Data(
+      #"{"kind":"action.window.placement","input":{"placement":{"kind":"fill"},"screen":{"kind":"point","x":-0.0,"y":1.2345678901234567}}}"#
+        .utf8)
+    let action = try ActionCodec.decodeRequest(placement)
+    guard case .windowPlacement(let request) = action.rawInput,
+      case .point(let point) = request.display
+    else { return XCTFail("Expected a placement with a point display target") }
+    XCTAssertEqual(request.placement, .fill)
+    XCTAssertEqual(request.area, .visible)
+    XCTAssertEqual(request.inset, 0)
+    XCTAssertEqual(point.x, 0)
+    XCTAssertEqual(point.x.sign, .minus)
+    XCTAssertEqual(point.y, 1.2345678901234567)
+
+    let move = Data(#"{"kind":"action.window.move","input":{"direction":"previous"}}"#.utf8)
+    let expected = ActionRequest.windowMove(.init(direction: .previous))
+    XCTAssertEqual(try ActionCodec.decodeRequest(move), expected)
+    XCTAssertEqual(try JSONDecoder().decode(ActionRequest.self, from: move), expected)
+  }
+
   private struct ProjectedEnvelope: Decodable {
     let action: ActionRequest
 
