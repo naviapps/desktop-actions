@@ -6,7 +6,8 @@ import XCTest
 
 final class NativeAppleScriptStepTests: XCTestCase {
   func testOwnedScriptRunsWithoutOpeningApplicationsOrPostingInput() async throws {
-    let report = try await ActionExecutor().execute(plan: scriptPlan("return 1 + 1"))
+    let report = try await ActionExecutor().execute(
+      plan: ActionPlan(steps: [ownedAppleScriptStep("return 1 + 1")]))
     XCTAssertEqual(report.finalResult, .success)
   }
 
@@ -15,15 +16,20 @@ final class NativeAppleScriptStepTests: XCTestCase {
     let cases: [(Int, ActionErrorCode, ActionPermission?)] = [
       (-1743, .permissionDenied, .automation),
       (-600, .appleScriptFailed, nil),
+      (42, .appleScriptFailed, nil),
     ]
     for (number, code, permission) in cases {
       let recovery = AutomationDeniedRecorder()
       let log = LogRecorder()
       let executor = ActionExecutor(
         configuration: .init(
-          permissions: .init(onAutomationDenied: recovery.record), log: log.record))
+          permissions: .init(onAutomationDenied: recovery.record),
+          log: { level, message in
+            XCTAssertFalse(message.contains(secret))
+            log.record(level, message)
+          }))
       let report = try await executor.execute(
-        plan: scriptPlan("error \"\(secret)\" number \(number)"))
+        plan: ActionPlan(steps: [ownedAppleScriptStep("error \"\(secret)\" number \(number)")]))
       guard case .failure(let error) = report.finalResult else {
         return XCTFail("Expected script failure")
       }
@@ -39,7 +45,9 @@ final class NativeAppleScriptStepTests: XCTestCase {
 
   func testCancellationStopsAndReapsOnlyTheOwnedScriptBeforeReturning() async throws {
     let marker = "navi-owned-script-" + UUID().uuidString
-    let plan = scriptPlan("set ownedMarker to \"\(marker)\"\ndelay 30")
+    let plan = ActionPlan(steps: [
+      ownedAppleScriptStep("set ownedMarker to \"\(marker)\"\ndelay 30")
+    ])
     let diagnostics = InvocationRecorder()
     let executor = ActionExecutor(configuration: .init(log: { _, _ in diagnostics.record() }))
     let task = Task {
@@ -72,13 +80,6 @@ final class NativeAppleScriptStepTests: XCTestCase {
     XCTAssertEqual(status, -1)
     XCTAssertEqual(nativeError, ESRCH)
     XCTAssertNil(try process(matching: marker))
-  }
-
-  private func scriptPlan(_ source: String) -> ActionPlan {
-    ActionPlan(steps: [
-      .init(
-        method: .appleScript(source: source, launchesSystemEvents: false, usesAccessibility: false))
-    ])
   }
 
   private func process(matching marker: String) throws -> pid_t? {

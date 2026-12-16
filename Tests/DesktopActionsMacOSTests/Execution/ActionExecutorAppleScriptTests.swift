@@ -5,9 +5,9 @@ import XCTest
 
 final class ActionExecutorAppleScriptTests: XCTestCase {
   func testNotificationCenterPreflightDenialsDoNotSendF8() async throws {
+    let plan = replacingAppleScript(in: ActionRequest.showNotificationCenter.plan(for: .macOS))
     for permission in [ActionPermission.accessibility, .automation] {
       let keys = TestKeyEventPoster()
-      let script = RecordingAppleScriptExecutor()
       let launcher = TestSystemEventsLauncher()
       let recovery = AutomationDeniedRecorder()
       let executor = ActionExecutor(
@@ -17,15 +17,14 @@ final class ActionExecutorAppleScriptTests: XCTestCase {
             ensureAutomation: { permission != .automation },
             onAutomationDenied: recovery.record)),
         dependencies: makeActionExecutorDependencies(
-          keyEventPoster: keys, appleScriptExecutor: script, systemEventsLauncher: launcher))
+          keyEventPoster: keys, systemEventsLauncher: launcher))
 
-      let report = try await executor.execute(.showNotificationCenter)
+      let report = try await executor.execute(plan: plan)
 
       XCTAssertTrue(keys.postedEvents.isEmpty, "Notification Center must not send F8 on denial")
       XCTAssertEqual(report.finalResult, .failure(.permissionDenied(permission)))
       XCTAssertEqual(report.attempts.count, 1)
       XCTAssertFalse(report.didAttemptFallback)
-      XCTAssertEqual(script.invocationCount, 0)
       let launchCount = await launcher.invocationCount
       XCTAssertEqual(launchCount, permission == .automation ? 1 : 0)
       let recovered = await recovery.called
@@ -37,21 +36,28 @@ final class ActionExecutorAppleScriptTests: XCTestCase {
 
   func testNotificationCenterKeepsPermittedScriptResultsWithoutSendingF8() async throws {
     let denied = Int(errAEEventNotPermitted)
-    let cases: [(Result<Void, AppleScriptExecutionFailure>, ActionResult, Int?)] = [
-      (.success(()), .success, nil),
+    let notificationCenter = ActionRequest.showNotificationCenter.plan(for: .macOS)
+    guard case .appleScript(let source, true, true)? = notificationCenter.steps.first?.method else {
+      return XCTFail("Expected Notification Center to prepare Accessibility and System Events")
+    }
+    XCTAssertTrue(source.contains("NotificationCenter"))
+    let cases: [(String, ActionResult, Int?)] = [
+      ("return 1", .success, nil),
       (
-        .failure(.init(message: "Fixture menu item unavailable")),
-        .failure(.appleScriptFailed("Fixture menu item unavailable")), nil
+        #"error "Fixture menu item unavailable" number 42"#,
+        .failure(
+          .appleScriptFailed(
+            "AppleScript execution failed with AppleScript error number 42",
+            appleScriptErrorNumber: 42)), nil
       ),
       (
-        .failure(.init(appleScriptErrorNumber: denied)),
+        #"error "Fixture automation denied" number \#(denied)"#,
         .failure(.automationPermissionDenied(appleScriptErrorNumber: denied)), denied
       ),
     ]
 
-    for (scriptResult, expected, expectedRecovery) in cases {
+    for (source, expected, expectedRecovery) in cases {
       let keys = TestKeyEventPoster()
-      let script = RecordingAppleScriptExecutor(result: scriptResult)
       let recovery = AutomationDeniedRecorder()
       let executor = ActionExecutor(
         configuration: .init(
@@ -59,18 +65,16 @@ final class ActionExecutorAppleScriptTests: XCTestCase {
             ensureControl: { _ in true },
             ensureAutomation: { true },
             onAutomationDenied: recovery.record)),
-        dependencies: makeActionExecutorDependencies(
-          keyEventPoster: keys, appleScriptExecutor: script))
+        dependencies: makeActionExecutorDependencies(keyEventPoster: keys))
 
-      let report = try await executor.execute(.showNotificationCenter)
+      let report = try await executor.execute(
+        plan: replacingAppleScript(in: notificationCenter, with: source))
 
       XCTAssertTrue(
         keys.postedEvents.isEmpty, "Notification Center must not send F8 after its script")
       XCTAssertEqual(report.finalResult, expected)
       XCTAssertEqual(report.attempts.count, 1)
       XCTAssertFalse(report.didAttemptFallback)
-      XCTAssertEqual(script.invocationCount, 1)
-      XCTAssertTrue(script.sources.first?.contains("NotificationCenter") == true)
       let recovered = await recovery.called
       let errorNumber = await recovery.appleScriptErrorNumber
       XCTAssertEqual(recovered, expectedRecovery != nil)
@@ -78,36 +82,21 @@ final class ActionExecutorAppleScriptTests: XCTestCase {
     }
   }
 
-  func testAutomationDeniedTriggersCallback() async throws {
+  func testScriptWithoutSystemEventsReportsAutomationDenialWithoutLaunching() async throws {
     let recorder = AutomationDeniedRecorder()
     let launcher = TestSystemEventsLauncher(result: false)
     let denied = Int(errAEEventNotPermitted)
-    let dependencies = makeActionExecutorDependencies(
-      appleScriptExecutor: TestAppleScriptExecutor(
-        result: .failure(.init(appleScriptErrorNumber: denied))),
-      systemEventsLauncher: launcher
-    )
     let executor = ActionExecutor(
-      configuration: ActionExecutorConfiguration(
-        permissions: .init(
-          ensureAutomation: { true },
-          onAutomationDenied: recorder.record)
-      ),
-      dependencies: dependencies
-    )
-
+      configuration: .init(permissions: .init(onAutomationDenied: recorder.record)),
+      dependencies: makeActionExecutorDependencies(systemEventsLauncher: launcher))
     let plan = ActionPlan(steps: [
-      .init(
-        method: .appleScript(
-          source: "tell app", launchesSystemEvents: false, usesAccessibility: false))
+      ownedAppleScriptStep(#"error "Fixture automation denied" number \#(denied)"#)
     ])
-    let outcome = try await executor.execute(plan: plan)
 
-    guard case .failure(let error) = outcome.finalResult else {
-      return XCTFail("Expected failure")
-    }
-    XCTAssertEqual(error.code, ActionErrorCode.permissionDenied)
-    XCTAssertEqual(error.permission, ActionPermission.automation)
+    let report = try await executor.execute(plan: plan)
+
+    XCTAssertEqual(
+      report.finalResult, .failure(.automationPermissionDenied(appleScriptErrorNumber: denied)))
     let recorded = await recorder.appleScriptErrorNumber
     let launchCount = await launcher.invocationCount
     XCTAssertEqual(recorded, denied)
@@ -117,177 +106,123 @@ final class ActionExecutorAppleScriptTests: XCTestCase {
   func testAutomationDeniedDoesNotTriggerWhenLastErrorIsAccessibility() async throws {
     let recorder = AutomationDeniedRecorder()
     let denied = Int(errAEEventNotPermitted)
-    let dependencies = makeActionExecutorDependencies(
-      appleScriptExecutor: TestAppleScriptExecutor(
-        result: .failure(.init(appleScriptErrorNumber: denied)))
-    )
     let executor = ActionExecutor(
-      configuration: ActionExecutorConfiguration(
-        permissions: .init(
-          ensureControl: { _ in false },
-          ensureAutomation: { true },
-          onAutomationDenied: recorder.record)
-      ),
-      dependencies: dependencies
-    )
-
+      configuration: .init(
+        permissions: .init(ensureControl: { _ in false }, onAutomationDenied: recorder.record)),
+      dependencies: makeActionExecutorDependencies())
     let plan = ActionPlan(steps: [
-      .init(
-        method: .appleScript(
-          source: "tell app", launchesSystemEvents: false, usesAccessibility: false)),
+      ownedAppleScriptStep(#"error "Fixture automation denied" number \#(denied)"#),
       .init(method: .keyEvent(virtualKeyCode: 0, modifiers: [.command])),
     ])
 
-    let outcome = try await executor.execute(plan: plan)
-    guard case .failure(let error) = outcome.finalResult else {
-      return XCTFail("Expected failure")
-    }
-    XCTAssertEqual(error.code, ActionErrorCode.permissionDenied)
-    XCTAssertEqual(error.permission, ActionPermission.accessibility)
-    let recorded = await recorder.appleScriptErrorNumber
-    XCTAssertNil(recorded)
+    let report = try await executor.execute(plan: plan)
+
+    XCTAssertEqual(
+      report.attempts.first?.result,
+      .failure(.automationPermissionDenied(appleScriptErrorNumber: denied)))
+    XCTAssertEqual(report.finalResult, .failure(.permissionDenied(.accessibility)))
+    let recovered = await recorder.called
+    XCTAssertFalse(recovered)
   }
 
   func testToggleAppearancePreparesSystemEventsBeforeCheckingAutomation() async throws {
     let launcher = TestSystemEventsLauncher()
-    let appleScriptExecutor = RecordingAppleScriptExecutor()
-    let dependencies = makeActionExecutorDependencies(
-      appleScriptExecutor: appleScriptExecutor,
-      systemEventsLauncher: launcher
-    )
     let executor = ActionExecutor(
-      configuration: ActionExecutorConfiguration(
+      configuration: .init(
         permissions: .init(
-          ensureAutomation: {
-            // Like the macOS consent API, the hook cannot succeed before its target runs.
-            let prepared = await launcher.invocationCount == 1
-            return prepared && appleScriptExecutor.invocationCount == 0
-          }
-        )
-      ),
-      dependencies: dependencies
-    )
+          ensureAutomation: { await launcher.invocationCount == 1 })),
+      dependencies: makeActionExecutorDependencies(systemEventsLauncher: launcher))
+    let appearance = ActionRequest.toggleAppearance.plan(for: .macOS)
+    guard case .appleScript(let source, true, false)? = appearance.steps.first?.method else {
+      return XCTFail("Expected appearance changes to prepare System Events")
+    }
+    XCTAssertTrue(source.contains("appearance preferences"))
 
-    let outcome = try await executor.execute(.toggleAppearance)
+    let outcome = try await executor.execute(plan: replacingAppleScript(in: appearance))
 
-    XCTAssertEqual(outcome.finalResult, ActionResult.success)
-    let count = await launcher.invocationCount
-    XCTAssertEqual(count, 1)
-    XCTAssertEqual(appleScriptExecutor.invocationCount, 1)
-    XCTAssertTrue(appleScriptExecutor.sources.first?.contains("appearance preferences") == true)
+    XCTAssertEqual(outcome.finalResult, .success)
+    let launchCount = await launcher.invocationCount
+    XCTAssertEqual(launchCount, 1)
   }
 
   func testAccessibilityCheckerFailureDoesNotLaunchSystemEvents() async throws {
     let launcher = TestSystemEventsLauncher()
-    let appleScriptExecutor = RecordingAppleScriptExecutor()
     let automationChecks = InvocationRecorder()
-    let dependencies = makeActionExecutorDependencies(
-      appleScriptExecutor: appleScriptExecutor,
-      systemEventsLauncher: launcher
-    )
     let executor = ActionExecutor(
-      configuration: ActionExecutorConfiguration(
+      configuration: .init(
         permissions: .init(
           ensureControl: { _ in false },
           ensureAutomation: {
             automationChecks.record()
             return true
-          }
-        )
-      ),
-      dependencies: dependencies
-    )
-
+          })),
+      dependencies: makeActionExecutorDependencies(systemEventsLauncher: launcher))
     let plan = ActionPlan(steps: [
-      .init(
-        method: .appleScript(
-          source: "tell app", launchesSystemEvents: true, usesAccessibility: true))
+      ownedAppleScriptStep("return 1", launchesSystemEvents: true, usesAccessibility: true)
     ])
+
     let outcome = try await executor.execute(plan: plan)
 
     XCTAssertEqual(outcome.finalResult, .failure(.permissionDenied(.accessibility)))
-    let count = await launcher.invocationCount
-    XCTAssertEqual(count, 0)
+    let launchCount = await launcher.invocationCount
+    XCTAssertEqual(launchCount, 0)
     XCTAssertEqual(automationChecks.invocationCount, 0)
-    XCTAssertEqual(appleScriptExecutor.invocationCount, 0)
   }
 
   func testAutomationCheckerFailureDoesNotExecuteScriptAfterPreparation() async throws {
     let logs = LogRecorder()
     let launcher = TestSystemEventsLauncher()
-    let appleScriptExecutor = RecordingAppleScriptExecutor()
-    let dependencies = makeActionExecutorDependencies(
-      appleScriptExecutor: appleScriptExecutor,
-      systemEventsLauncher: launcher
-    )
+    let recovery = AutomationDeniedRecorder()
     let executor = ActionExecutor(
-      configuration: ActionExecutorConfiguration(
-        permissions: .init(ensureAutomation: { false }),
-        log: { level, message in logs.record(level, message) }
-      ),
-      dependencies: dependencies
-    )
+      configuration: .init(
+        permissions: .init(ensureAutomation: { false }, onAutomationDenied: recovery.record),
+        log: logs.record),
+      dependencies: makeActionExecutorDependencies(systemEventsLauncher: launcher))
+    let plan = replacingAppleScript(in: ActionRequest.toggleAppearance.plan(for: .macOS))
 
-    let plan = ActionPlan(steps: [
-      .init(
-        method: .appleScript(
-          source: "tell app", launchesSystemEvents: true, usesAccessibility: false))
-    ])
     let outcome = try await executor.execute(plan: plan)
 
     XCTAssertEqual(outcome.finalResult, .failure(.permissionDenied(.automation)))
-    let count = await launcher.invocationCount
-    XCTAssertEqual(count, 1)
-    XCTAssertEqual(appleScriptExecutor.invocationCount, 0)
+    XCTAssertEqual(outcome.attempts.count, 1)
+    XCTAssertEqual(outcome.attempts.first?.result, .failure(.permissionDenied(.automation)))
+    let launchCount = await launcher.invocationCount
+    XCTAssertEqual(launchCount, 1)
     XCTAssertTrue(logs.contains(level: .warning, message: "Permission denied: automation"))
+    let recovered = await recovery.called
+    let errorNumber = await recovery.appleScriptErrorNumber
+    XCTAssertTrue(recovered)
+    XCTAssertNil(errorNumber)
   }
 
   func testSystemEventsLaunchFailureReturnsInternalErrorBeforeAppleScriptExecution() async throws {
     let launcher = TestSystemEventsLauncher(result: false)
-    let appleScriptExecutor = RecordingAppleScriptExecutor()
     let automationChecks = InvocationRecorder()
-    let dependencies = makeActionExecutorDependencies(
-      appleScriptExecutor: appleScriptExecutor,
-      systemEventsLauncher: launcher
-    )
     let logs = LogRecorder()
     let executor = ActionExecutor(
-      configuration: ActionExecutorConfiguration(
+      configuration: .init(
         permissions: .init(
-          ensureControl: { _ in true },
           ensureAutomation: {
             automationChecks.record()
             return true
-          }
-        ),
-        log: { level, message in logs.record(level, message) }
-      ),
-      dependencies: dependencies
-    )
-
+          }),
+        log: logs.record),
+      dependencies: makeActionExecutorDependencies(systemEventsLauncher: launcher))
     let plan = ActionPlan(steps: [
-      .init(
-        method: .appleScript(
-          source: "tell app", launchesSystemEvents: true, usesAccessibility: false))
+      ownedAppleScriptStep("return 1", launchesSystemEvents: true)
     ])
+
     let outcome = try await executor.execute(plan: plan)
 
-    guard case .failure(let error) = outcome.finalResult else {
-      return XCTFail("Expected failure")
-    }
-    XCTAssertEqual(error.code, ActionErrorCode.internalError)
-    XCTAssertTrue(error.diagnosticMessage.contains("System Events is not running"))
+    XCTAssertEqual(outcome.finalResult, .failure(.internalError("System Events is not running")))
     XCTAssertTrue(logs.contains(level: .error, message: "System Events is not running"))
-    let count = await launcher.invocationCount
-    XCTAssertEqual(count, 1)
+    let launchCount = await launcher.invocationCount
+    XCTAssertEqual(launchCount, 1)
     XCTAssertEqual(automationChecks.invocationCount, 0)
-    XCTAssertEqual(appleScriptExecutor.invocationCount, 0)
   }
 
   func testCancellationDuringSystemEventsPreparationDoesNotCheckAutomationOrSendScript() async {
     let automationChecks = InvocationRecorder()
     let logs = InvocationRecorder()
-    let appleScriptExecutor = RecordingAppleScriptExecutor()
     let executor = ActionExecutor(
       configuration: .init(
         permissions: .init(ensureAutomation: {
@@ -296,9 +231,9 @@ final class ActionExecutorAppleScriptTests: XCTestCase {
         }),
         log: { _, _ in logs.record() }),
       dependencies: makeActionExecutorDependencies(
-        appleScriptExecutor: appleScriptExecutor,
         systemEventsLauncher: CancellingSystemEventsLauncher()))
-    let task = Task { try await executor.execute(.toggleAppearance) }
+    let plan = replacingAppleScript(in: ActionRequest.toggleAppearance.plan(for: .macOS))
+    let task = Task { try await executor.execute(plan: plan) }
 
     do {
       _ = try await task.value
@@ -307,149 +242,7 @@ final class ActionExecutorAppleScriptTests: XCTestCase {
       XCTAssertTrue(error is CancellationError)
     }
     XCTAssertEqual(automationChecks.invocationCount, 0)
-    XCTAssertEqual(appleScriptExecutor.invocationCount, 0)
     XCTAssertEqual(logs.invocationCount, 0)
-  }
-
-  func testAppleScriptProcessNotFoundMapsToAppleScriptFailed() async throws {
-    let error = try await executeScriptFailure(.init(appleScriptErrorNumber: -600))
-    XCTAssertEqual(error.code, .appleScriptFailed)
-    XCTAssertNil(error.permission)
-    XCTAssertEqual(error.appleScriptErrorNumber, -600)
-  }
-
-  func testAppleScriptEventNotPermittedMapsToPermissionDenied() async throws {
-    let logs = LogRecorder()
-    let denied = Int(errAEEventNotPermitted)
-    let error = try await executeScriptFailure(
-      .init(appleScriptErrorNumber: denied),
-      logs: logs
-    )
-    XCTAssertEqual(error.code, .permissionDenied)
-    XCTAssertEqual(error.permission, .automation)
-    XCTAssertEqual(error.appleScriptErrorNumber, denied)
-    XCTAssertTrue(
-      logs.contains(
-        level: .error,
-        message: "Permission denied: automation (AppleScript error number \(denied))"
-      )
-    )
-  }
-
-  func testAppleScriptErrorMapsToAppleScriptFailed() async throws {
-    let error = try await executeScriptFailure(.init(appleScriptErrorNumber: 42))
-    XCTAssertEqual(error.code, .appleScriptFailed)
-    XCTAssertEqual(error.appleScriptErrorNumber, 42)
-    XCTAssertFalse(error.diagnosticMessage.contains("bad"))
-    XCTAssertTrue(error.diagnosticMessage.contains("42"))
-  }
-
-  func testAppleScriptErrorUsesFailureMessage() async throws {
-    let logs = LogRecorder()
-    let error = try await executeScriptFailure(
-      .init(appleScriptErrorNumber: 42, message: "The variable bad is not defined."),
-      logs: logs
-    )
-    XCTAssertEqual(error.code, .appleScriptFailed)
-    XCTAssertEqual(error.appleScriptErrorNumber, 42)
-    XCTAssertTrue(error.diagnosticMessage.contains("The variable bad is not defined."))
-    XCTAssertTrue(error.diagnosticMessage.contains("42"))
-    XCTAssertTrue(
-      logs.contains(
-        level: .error,
-        message: "The variable bad is not defined. (AppleScript error number 42)"
-      )
-    )
-  }
-
-  func testAppleScriptErrorUsesFailureMessageWithoutNumber() async throws {
-    let logs = LogRecorder()
-    let error = try await executeScriptFailure(
-      .init(appleScriptErrorNumber: nil, message: "The variable bad is not defined."),
-      logs: logs
-    )
-    XCTAssertEqual(error.code, .appleScriptFailed)
-    XCTAssertNil(error.appleScriptErrorNumber)
-    XCTAssertEqual(error.diagnosticMessage, "The variable bad is not defined.")
-    XCTAssertTrue(logs.contains(level: .error, message: "The variable bad is not defined."))
-  }
-
-  func testAppleScriptErrorWithoutNumberMapsToAppleScriptFailed() async throws {
-    let error = try await executeScriptFailure(.init(appleScriptErrorNumber: nil))
-    XCTAssertEqual(error.code, .appleScriptFailed)
-    XCTAssertNil(error.appleScriptErrorNumber)
-    XCTAssertEqual(error.diagnosticMessage, "AppleScript execution failed")
-  }
-
-  func testAppleScriptErrorIgnoresBlankFailureMessage() async throws {
-    let logs = LogRecorder()
-    let error = try await executeScriptFailure(
-      .init(appleScriptErrorNumber: 42, message: " \n "),
-      logs: logs
-    )
-    XCTAssertEqual(error.code, .appleScriptFailed)
-    XCTAssertEqual(error.appleScriptErrorNumber, 42)
-    XCTAssertEqual(
-      error.diagnosticMessage,
-      "AppleScript execution failed with AppleScript error number 42"
-    )
-    XCTAssertTrue(
-      logs.contains(
-        level: .error,
-        message: "AppleScript execution failed with AppleScript error number 42"
-      )
-    )
-  }
-
-  func testAppleScriptReturnsAutomationPermissionDeniedWhenCheckerFails() async throws {
-    let recorder = AutomationDeniedRecorder()
-    let appleScriptExecutor = RecordingAppleScriptExecutor()
-    let executor = ActionExecutor(
-      configuration: ActionExecutorConfiguration(
-        permissions: .init(
-          ensureAutomation: { false },
-          onAutomationDenied: recorder.record
-        )
-      ),
-      dependencies: makeActionExecutorDependencies(appleScriptExecutor: appleScriptExecutor)
-    )
-
-    let outcome = try await executor.execute(.toggleAppearance)
-    XCTAssertEqual(outcome.finalResult, .failure(.permissionDenied(.automation)))
-    XCTAssertEqual(outcome.attempts.count, 1)
-    XCTAssertEqual(outcome.attempts.first?.result, .failure(.permissionDenied(.automation)))
-    XCTAssertEqual(appleScriptExecutor.invocationCount, 0)
-    let wasCalled = await recorder.called
-    XCTAssertTrue(wasCalled)
-  }
-
-  private func executeScriptFailure(
-    _ failure: AppleScriptExecutionFailure,
-    logs: LogRecorder? = nil,
-    file: StaticString = #filePath,
-    line: UInt = #line
-  ) async throws -> ActionError {
-    let executor = ActionExecutor(
-      configuration: .init(
-        permissions: .init(ensureAutomation: { true }),
-        log: { level, message in logs?.record(level, message) }
-      ),
-      dependencies: makeActionExecutorDependencies(
-        appleScriptExecutor: TestAppleScriptExecutor(result: .failure(failure)))
-    )
-    let plan = ActionPlan(steps: [
-      .init(
-        method: .appleScript(
-          source: "tell app", launchesSystemEvents: false, usesAccessibility: false))
-    ])
-    let outcome = try await executor.execute(plan: plan)
-    let error: ActionError? =
-      if case .failure(let error) = outcome.finalResult {
-        error
-      } else {
-        nil
-      }
-    return try XCTUnwrap(error, "Expected failure", file: file, line: line)
   }
 }
 
@@ -457,36 +250,5 @@ private struct CancellingSystemEventsLauncher: SystemEventsLaunching {
   func ensureRunning() async -> Bool {
     withUnsafeCurrentTask { $0?.cancel() }
     return false
-  }
-}
-
-final class RecordingAppleScriptExecutor: AppleScriptExecuting, @unchecked Sendable {
-  private let lock = NSLock()
-  private var count = 0
-  private var recordedSources: [String] = []
-  private let result: Result<Void, AppleScriptExecutionFailure>
-
-  init(result: Result<Void, AppleScriptExecutionFailure> = .success(())) {
-    self.result = result
-  }
-
-  func execute(source: String) async -> Result<Void, AppleScriptExecutionFailure> {
-    lock.withLock {
-      count += 1
-      recordedSources.append(source)
-    }
-    return result
-  }
-
-  var invocationCount: Int {
-    lock.withLock {
-      count
-    }
-  }
-
-  var sources: [String] {
-    lock.withLock {
-      recordedSources
-    }
   }
 }

@@ -32,6 +32,7 @@ final class SystemEventsLaunchCoordinatorTests: XCTestCase {
     let launcher = TestCoordinatedSystemEventsLauncher(coordinator: coordinator)
     let checkedAutomation = expectation(description: "The surviving executor checked Automation")
     let cancelled = expectation(description: "The first executor returned before launch completed")
+    let plan = replacingAppleScript(in: ActionRequest.toggleAppearance.plan(for: .macOS))
     let first = ActionExecutor(
       configuration: .init(
         permissions: .init(ensureAutomation: {
@@ -49,7 +50,7 @@ final class SystemEventsLaunchCoordinatorTests: XCTestCase {
     let firstTask = Task {
       defer { cancelled.fulfill() }
       do {
-        _ = try await first.execute(.toggleAppearance)
+        _ = try await first.execute(plan: plan)
         return false
       } catch {
         return true
@@ -60,7 +61,7 @@ final class SystemEventsLaunchCoordinatorTests: XCTestCase {
       launch.release()
     }
     await fulfillment(of: [launch.started], timeout: 3)
-    let secondTask = Task { try await second.execute(.toggleAppearance) }
+    let secondTask = Task { try await second.execute(plan: plan) }
     defer { secondTask.cancel() }
 
     let deadline = ContinuousClock.now + .seconds(3)

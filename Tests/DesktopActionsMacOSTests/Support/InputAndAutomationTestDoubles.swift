@@ -46,18 +46,6 @@ final class TestKeyEventPoster: KeyEventPosting, @unchecked Sendable {
   var postedSystemKeys: [UInt16] { lock.withLock { systemKeys } }
 }
 
-struct TestAppleScriptExecutor: AppleScriptExecuting {
-  let result: Result<Void, AppleScriptExecutionFailure>
-
-  init(result: Result<Void, AppleScriptExecutionFailure> = .success(())) {
-    self.result = result
-  }
-
-  func execute(source _: String) async -> Result<Void, AppleScriptExecutionFailure> {
-    result
-  }
-}
-
 actor TestSystemEventsLauncher: SystemEventsLaunching {
   private var count = 0
   private let result: Bool

@@ -45,7 +45,9 @@ public actor ActionExecutor {
     self.dependencies = dependencies
   }
 
-  package func execute(plan: ActionPlan) async throws(CancellationError) -> ActionExecutionReport {
+  package func execute(
+    plan: ActionPlan, beforeStep: (@Sendable () async -> Bool)? = nil
+  ) async throws(CancellationError) -> ActionExecutionReport {
     try checkCancellation()
     guard plan.platform == .macOS else {
       return .init(
@@ -53,7 +55,7 @@ public actor ActionExecutor {
           .unsupportedAction("Cannot execute an action plan for another platform."),
           logLevel: .warning))
     }
-    return try await execute(context: .init(plan: plan))
+    return try await execute(context: .init(plan: plan), beforeStep: beforeStep)
   }
 
   private func executeAction(
@@ -65,7 +67,7 @@ public actor ActionExecutor {
 
   private func execute(
     context: ActionExecutionContext,
-    beforeStep: (@Sendable () async -> Bool)? = nil
+    beforeStep: (@Sendable () async -> Bool)?
   ) async throws(CancellationError) -> ActionExecutionReport {
     try checkCancellation()
     let clock = ContinuousClock()
@@ -144,9 +146,6 @@ public actor ActionExecutor {
     case .systemKey(let code):
       guard let poster = dependencies.keyEventPoster else { return nil }
       return try checkedNativeStepResult((poster.postSystemKey(code), nil))
-    case .appleScript(let source, _, _):
-      guard let executor = dependencies.appleScriptExecutor else { return nil }
-      return try await runAppleScript(source, using: executor)
     case .launchApplication(let value):
       guard let workspace = dependencies.workspace else { return nil }
       return try checkedNativeStepResult(

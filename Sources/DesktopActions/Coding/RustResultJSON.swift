@@ -35,9 +35,6 @@ enum RustResultJSON {
     }
   }
   static func makeError(_ spec: ActionError.Projection) -> ActionError {
-    makeError(from: spec)
-  }
-  static func makeError(from spec: some Encodable) -> ActionError {
     do {
       let data = try JSONEncoder().encode(spec)
       return try ActionError(

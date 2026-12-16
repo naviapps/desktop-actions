@@ -27,7 +27,7 @@ final class ActionExecutorCancellationTests: XCTestCase {
 
   func testCancellationWhileCheckingPermissionDoesNotRunTheActionOrFallback() async {
     let poster = TestKeyEventPoster()
-    let script = RecordingAppleScriptExecutor()
+    let logs = InvocationRecorder()
     let executor = ActionExecutor(
       configuration: .init(
         permissions: .init(
@@ -35,17 +35,18 @@ final class ActionExecutorCancellationTests: XCTestCase {
           ensureAutomation: {
             withUnsafeCurrentTask { $0?.cancel() }
             return true
-          })),
-      dependencies: makeActionExecutorDependencies(
-        keyEventPoster: poster, appleScriptExecutor: script))
-    let task = Task { try await executor.execute(.showDesktop) }
+          }),
+        log: { _, _ in logs.record() }),
+      dependencies: makeActionExecutorDependencies(keyEventPoster: poster))
+    let plan = replacingAppleScript(in: ActionRequest.showDesktop.plan(for: .macOS))
+    let task = Task { try await executor.execute(plan: plan) }
     do {
       _ = try await task.value
       XCTFail("Cancellation after a permission check must throw")
     } catch {
       XCTAssertTrue(error is CancellationError)
     }
-    XCTAssertEqual(script.invocationCount, 0)
+    XCTAssertEqual(logs.invocationCount, 0)
     XCTAssertTrue(poster.postedEvents.isEmpty)
   }
 }

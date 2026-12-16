@@ -54,14 +54,12 @@ final class ActionExecutorFallbackTests: XCTestCase {
     async throws
   {
     let recorder = AutomationDeniedRecorder()
-
-    let dependencies = makeActionExecutorDependencies(
-      frontmostApplicationController: TestFrontmostApplicationController(
-        hideResult: .skipped(.noFrontmostApplication)),
-      appleScriptExecutor: TestAppleScriptExecutor(
-        result: .failure(.init(appleScriptErrorNumber: Int(errAEEventNotPermitted)))
-      )
-    )
+    let keys = TestKeyEventPoster()
+    let denied = Int(errAEEventNotPermitted)
+    let showDesktop = ActionRequest.showDesktop.plan(for: .macOS)
+    let fallback = try XCTUnwrap(showDesktop.steps.last)
+    let plan = replacingAppleScript(
+      in: showDesktop, with: #"error "Fixture automation denied" number \#(denied)"#)
 
     let executor = ActionExecutor(
       configuration: .init(
@@ -70,10 +68,10 @@ final class ActionExecutorFallbackTests: XCTestCase {
           ensureAutomation: { true },
           onAutomationDenied: recorder.record)
       ),
-      dependencies: dependencies
+      dependencies: makeActionExecutorDependencies(keyEventPoster: keys)
     )
 
-    let outcome = try await executor.execute(.showDesktop)
+    let outcome = try await executor.execute(plan: plan)
     XCTAssertEqual(outcome.finalResult, .success)
     XCTAssertTrue(outcome.didAttemptFallback)
     XCTAssertEqual(outcome.attempts.count, 2)
@@ -85,7 +83,8 @@ final class ActionExecutorFallbackTests: XCTestCase {
     }
     XCTAssertEqual(error.code, .permissionDenied)
     XCTAssertEqual(error.permission, .automation)
-    XCTAssertNotNil(error.appleScriptErrorNumber)
+    XCTAssertEqual(error.appleScriptErrorNumber, denied)
+    XCTAssertEqual(keys.postedEvents.map { ActionMethod.keyEvent($0) }, [fallback.method])
     let wasCalled = await recorder.called
     XCTAssertFalse(wasCalled)
   }
@@ -108,13 +107,14 @@ final class ActionExecutorFallbackTests: XCTestCase {
       dependencies: makeActionExecutorDependencies(
         keyEventPoster: keys, systemEventsLauncher: launcher))
 
-    let outcome = try await executor.execute(.showDesktop)
+    let showDesktop = ActionRequest.showDesktop.plan(for: .macOS)
+    let outcome = try await executor.execute(plan: replacingAppleScript(in: showDesktop))
 
     XCTAssertEqual(outcome.finalResult, .success)
     XCTAssertTrue(outcome.didAttemptFallback)
     XCTAssertEqual(
       outcome.attempts.first?.result, .failure(.internalError("System Events is not running")))
-    let fallback = try XCTUnwrap(ActionRequest.showDesktop.plan(for: .macOS).steps.last)
+    let fallback = try XCTUnwrap(showDesktop.steps.last)
     XCTAssertEqual(keys.postedEvents.map { ActionMethod.keyEvent($0) }, [fallback.method])
     XCTAssertEqual(automationChecks.invocationCount, 0)
   }
@@ -209,15 +209,6 @@ final class ActionExecutorFallbackTests: XCTestCase {
     let recorder = AutomationDeniedRecorder()
     let denied = Int(errAEEventNotPermitted)
 
-    let dependencies = makeActionExecutorDependencies(
-      workspace: TestWorkspace(),
-      frontmostApplicationController: TestFrontmostApplicationController(
-        hideResult: .skipped(.noFrontmostApplication)),
-      appleScriptExecutor: TestAppleScriptExecutor(
-        result: .failure(.init(appleScriptErrorNumber: denied))
-      )
-    )
-
     let executor = ActionExecutor(
       configuration: .init(
         permissions: .init(
@@ -225,16 +216,13 @@ final class ActionExecutorFallbackTests: XCTestCase {
           ensureAutomation: { true },
           onAutomationDenied: recorder.record)
       ),
-      dependencies: dependencies
+      dependencies: makeActionExecutorDependencies()
     )
 
     let plan = ActionPlan(steps: [
-      .init(
-        method: .appleScript(
-          source: "tell application \"System Events\" to keystroke \"a\"",
-          launchesSystemEvents: true,
-          usesAccessibility: true
-        ))
+      ownedAppleScriptStep(
+        #"error "Fixture automation denied" number \#(denied)"#,
+        launchesSystemEvents: true, usesAccessibility: true)
     ])
 
     let outcome = try await executor.execute(plan: plan)
@@ -254,24 +242,17 @@ final class ActionExecutorFallbackTests: XCTestCase {
   func testAutomationDeniedCallbackPreservesErrorNumberWhenFallbackFailsDifferently() async throws {
     let recorder = AutomationDeniedRecorder()
     let denied = Int(errAEEventNotPermitted)
-    let dependencies = makeActionExecutorDependencies(
-      appleScriptExecutor: TestAppleScriptExecutor(
-        result: .failure(.init(appleScriptErrorNumber: denied))
-      )
-    )
     let executor = ActionExecutor(
       configuration: .init(
         permissions: .init(
           ensureAutomation: { true },
           onAutomationDenied: recorder.record)
       ),
-      dependencies: dependencies
+      dependencies: makeActionExecutorDependencies()
     )
 
     let plan = ActionPlan(steps: [
-      .init(
-        method: .appleScript(
-          source: "tell app", launchesSystemEvents: false, usesAccessibility: false)),
+      ownedAppleScriptStep(#"error "Fixture automation denied" number \#(denied)"#),
       .init(method: .invalidInput("Invalid fallback input"), isFallback: true),
     ])
 
@@ -291,10 +272,7 @@ final class ActionExecutorFallbackTests: XCTestCase {
     let denied = Int(errAEEventNotPermitted)
     let dependencies = makeActionExecutorDependencies(
       frontmostApplicationController: TestFrontmostApplicationController(
-        hideResult: .skipped(.noFrontmostApplication)),
-      appleScriptExecutor: TestAppleScriptExecutor(
-        result: .failure(.init(appleScriptErrorNumber: denied))
-      )
+        hideResult: .skipped(.noFrontmostApplication))
     )
     let executor = ActionExecutor(
       configuration: .init(
@@ -306,9 +284,7 @@ final class ActionExecutorFallbackTests: XCTestCase {
     )
 
     let plan = ActionPlan(steps: [
-      .init(
-        method: .appleScript(
-          source: "tell app", launchesSystemEvents: false, usesAccessibility: false)),
+      ownedAppleScriptStep(#"error "Fixture automation denied" number \#(denied)"#),
       .init(method: .hideFrontmostApplication, isFallback: true),
     ])
 
@@ -328,11 +304,6 @@ final class ActionExecutorFallbackTests: XCTestCase {
     let recorder = AutomationDeniedRecorder()
     let denied = Int(errAEEventNotPermitted)
     var automationCheckCount = 0
-    let dependencies = makeActionExecutorDependencies(
-      appleScriptExecutor: TestAppleScriptExecutor(
-        result: .failure(.init(appleScriptErrorNumber: denied))
-      )
-    )
     let executor = ActionExecutor(
       configuration: .init(
         permissions: .init(
@@ -342,18 +313,12 @@ final class ActionExecutorFallbackTests: XCTestCase {
           },
           onAutomationDenied: recorder.record)
       ),
-      dependencies: dependencies
+      dependencies: makeActionExecutorDependencies()
     )
 
     let plan = ActionPlan(steps: [
-      .init(
-        method: .appleScript(
-          source: "tell app", launchesSystemEvents: false, usesAccessibility: false)),
-      .init(
-        method: .appleScript(
-          source: "tell app", launchesSystemEvents: false, usesAccessibility: false),
-        isFallback: true
-      ),
+      ownedAppleScriptStep(#"error "Fixture automation denied" number \#(denied)"#),
+      ownedAppleScriptStep("return 1", isFallback: true),
     ])
 
     let outcome = try await executor.execute(plan: plan)

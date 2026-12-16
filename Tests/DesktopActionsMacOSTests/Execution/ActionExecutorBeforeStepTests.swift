@@ -8,7 +8,6 @@ final class ActionExecutorBeforeStepTests: XCTestCase {
     let accessibility = InvocationRecorder()
     let automation = InvocationRecorder()
     let systemEvents = TestSystemEventsLauncher()
-    let scriptCalls = InvocationRecorder()
     let keys = TestKeyEventPoster()
     let executor = ActionExecutor(
       configuration: .init(
@@ -22,22 +21,16 @@ final class ActionExecutorBeforeStepTests: XCTestCase {
             return true
           })),
       dependencies: makeActionExecutorDependencies(
-        keyEventPoster: keys,
-        appleScriptExecutor: StepGuardScript {
-          scriptCalls.record()
-          return .success(())
-        },
-        systemEventsLauncher: systemEvents))
+        keyEventPoster: keys, systemEventsLauncher: systemEvents))
 
-    for action in [ActionRequest.copy, .showDesktop] {
-      await assertRejected { try await executor.execute(action, beforeStep: { false }) }
-    }
+    let showDesktop = replacingAppleScript(in: ActionRequest.showDesktop.plan(for: .macOS))
+    await assertRejected { try await executor.execute(.copy, beforeStep: { false }) }
+    await assertRejected { try await executor.execute(plan: showDesktop, beforeStep: { false }) }
 
     let systemEventsCalls = await systemEvents.invocationCount
     XCTAssertEqual(accessibility.invocationCount, 0)
     XCTAssertEqual(automation.invocationCount, 0)
     XCTAssertEqual(systemEventsCalls, 0)
-    XCTAssertEqual(scriptCalls.invocationCount, 0)
     XCTAssertTrue(keys.postedEvents.isEmpty)
   }
 
@@ -47,7 +40,6 @@ final class ActionExecutorBeforeStepTests: XCTestCase {
     let permit = StepPermit()
     let accessibility = InvocationRecorder()
     let automation = InvocationRecorder()
-    let scriptCalls = InvocationRecorder()
     let keys = TestKeyEventPoster()
     let executor = ActionExecutor(
       configuration: .init(
@@ -62,13 +54,10 @@ final class ActionExecutorBeforeStepTests: XCTestCase {
           })),
       dependencies: makeActionExecutorDependencies(
         keyEventPoster: keys,
-        appleScriptExecutor: StepGuardScript {
-          scriptCalls.record()
-          return .success(())
-        },
         systemEventsLauncher: StepGuardSystemEventsLauncher(startup: startup)))
+    let plan = replacingAppleScript(in: ActionRequest.showDesktop.plan(for: .macOS))
     let task = Task {
-      try await executor.execute(.showDesktop, beforeStep: { await permit.check() })
+      try await executor.execute(plan: plan, beforeStep: { await permit.check() })
     }
 
     await fulfillment(of: [entered], timeout: 2)
@@ -78,17 +67,16 @@ final class ActionExecutorBeforeStepTests: XCTestCase {
 
     XCTAssertEqual(accessibility.invocationCount, 1, "The fallback must not check permission")
     XCTAssertEqual(automation.invocationCount, 0)
-    XCTAssertEqual(scriptCalls.invocationCount, 0)
     XCTAssertTrue(keys.postedEvents.isEmpty)
   }
 
   func testBeforeStepRejectsAfterAwaitedPermissionWithoutRunningActionOrFallback() async {
+    let plan = replacingAppleScript(in: ActionRequest.showDesktop.plan(for: .macOS))
     for granted in [true, false] {
       let entered = expectation(description: "Automation prerequisite is pending")
       let permission = SuspendedStepPermission(entered: entered, granted: granted)
       let permit = StepPermit()
       let accessibility = InvocationRecorder()
-      let scriptCalls = InvocationRecorder()
       let keys = TestKeyEventPoster()
       let executor = ActionExecutor(
         configuration: .init(
@@ -98,14 +86,9 @@ final class ActionExecutorBeforeStepTests: XCTestCase {
               return true
             },
             ensureAutomation: { await permission.wait() })),
-        dependencies: makeActionExecutorDependencies(
-          keyEventPoster: keys,
-          appleScriptExecutor: StepGuardScript {
-            scriptCalls.record()
-            return .success(())
-          }))
+        dependencies: makeActionExecutorDependencies(keyEventPoster: keys))
       let task = Task {
-        try await executor.execute(.showDesktop, beforeStep: { await permit.check() })
+        try await executor.execute(plan: plan, beforeStep: { await permit.check() })
       }
 
       await fulfillment(of: [entered], timeout: 2)
@@ -118,7 +101,6 @@ final class ActionExecutorBeforeStepTests: XCTestCase {
       let checks = await permit.checks
       XCTAssertEqual(checks, checksBeforePermission + 1)
       XCTAssertEqual(accessibility.invocationCount, 1, "The fallback must not check permission")
-      XCTAssertEqual(scriptCalls.invocationCount, 0)
       XCTAssertTrue(keys.postedEvents.isEmpty)
     }
   }
@@ -154,9 +136,8 @@ final class ActionExecutorBeforeStepTests: XCTestCase {
   }
 
   func testBeforeStepRechecksFallbackAfterPermittedPrimaryFails() async {
-    let permit = StepPermit()
     let accessibility = InvocationRecorder()
-    let scriptCalls = InvocationRecorder()
+    let scriptFailures = InvocationRecorder()
     let keys = TestKeyEventPoster()
     let executor = ActionExecutor(
       configuration: .init(
@@ -165,21 +146,23 @@ final class ActionExecutorBeforeStepTests: XCTestCase {
             accessibility.record()
             return true
           },
-          ensureAutomation: { true })),
-      dependencies: makeActionExecutorDependencies(
-        keyEventPoster: keys,
-        appleScriptExecutor: StepGuardScript {
-          scriptCalls.record()
-          await permit.revoke()
-          return .failure(.init(message: "Fixture failure"))
-        }))
+          ensureAutomation: { true }),
+        log: { level, message in
+          XCTAssertEqual(level, .error)
+          XCTAssertEqual(message, "AppleScript execution failed with AppleScript error number 42")
+          scriptFailures.record()
+        }),
+      dependencies: makeActionExecutorDependencies(keyEventPoster: keys))
+    let plan = replacingAppleScript(
+      in: ActionRequest.showDesktop.plan(for: .macOS),
+      with: #"error "Fixture failure" number 42"#)
 
     await assertRejected {
-      try await executor.execute(.showDesktop, beforeStep: { await permit.check() })
+      try await executor.execute(plan: plan, beforeStep: { scriptFailures.invocationCount == 0 })
     }
 
     XCTAssertEqual(accessibility.invocationCount, 1, "The fallback must not check permission")
-    XCTAssertEqual(scriptCalls.invocationCount, 1)
+    XCTAssertEqual(scriptFailures.invocationCount, 1)
     XCTAssertTrue(keys.postedEvents.isEmpty)
   }
 
@@ -246,14 +229,6 @@ private actor SuspendedStepPermission {
     released = true
     continuation?.resume()
     continuation = nil
-  }
-}
-
-private struct StepGuardScript: AppleScriptExecuting {
-  let operation: @Sendable () async -> Result<Void, AppleScriptExecutionFailure>
-
-  func execute(source _: String) async -> Result<Void, AppleScriptExecutionFailure> {
-    await operation()
   }
 }
 

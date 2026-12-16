@@ -5,7 +5,6 @@ func makeActionExecutorDependencies(
   workspace: (any WorkspaceControlling)? = TestWorkspace(),
   frontmostApplicationController: any FrontmostApplicationControlling =
     TestFrontmostApplicationController(),
-  appleScriptExecutor: any AppleScriptExecuting = TestAppleScriptExecutor(),
   systemEventsLauncher: any SystemEventsLaunching = TestSystemEventsLauncher(),
   screenCaptureAccessChecker: any ScreenCaptureAccessChecking = TestScreenCaptureAccessChecker(
     result: false),
@@ -17,7 +16,6 @@ func makeActionExecutorDependencies(
     keyEventPoster: keyEventPoster,
     workspace: workspace,
     frontmostApplicationController: frontmostApplicationController,
-    appleScriptExecutor: appleScriptExecutor,
     systemEventsLauncher: systemEventsLauncher,
     screenCaptureAccessChecker: screenCaptureAccessChecker,
     makeFocusedWindowController: makeFocusedWindowController

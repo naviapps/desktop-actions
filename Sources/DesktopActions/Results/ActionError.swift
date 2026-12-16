@@ -77,18 +77,6 @@ public struct ActionError: Codable, Error, Sendable, Equatable, Hashable, RustRe
         code: .appleScriptFailed, diagnosticMessage: message,
         appleScriptErrorNumber: appleScriptErrorNumber))
   }
-  package static func appleScriptExecutionFailure(appleScriptErrorNumber: Int?, message: String?)
-    -> Self
-  {
-    struct Failure: Encodable {
-      let appleScriptErrorNumber: Int?
-      let message: String?
-    }
-    return RustResultJSON.makeError(from: [
-      "appleScriptFailure": Failure(
-        appleScriptErrorNumber: appleScriptErrorNumber, message: message)
-    ])
-  }
   /// Creates a screen-capture failure.
   public static func screenCaptureFailed(_ message: String) -> Self {
     RustResultJSON.makeError(.init(code: .screenCaptureFailed, diagnosticMessage: message))
