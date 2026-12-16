@@ -69,10 +69,11 @@ Notification Center uses the Accessibility and Automation script path. If the
 required permissions are denied or the script reports failure, the executor
 returns that failure without posting an ordinary F8 key event.
 
-Default executors in the same process share in-flight System Events discovery and
-launch. Cancelling a caller ends its wait without cancelling other callers. When the last caller leaves, the
-coordinator cancels further polling and abandons that attempt; a late callback
-cannot finish a newer attempt. An already accepted OS launch cannot be withdrawn.
+The Rust adapter shares in-flight System Events discovery and launch across
+default executors in the process. Swift forwards cancellation for each caller's
+wait. When the last caller leaves, Rust cancels further polling and abandons
+that attempt. A late callback cannot finish a newer attempt. An already
+accepted OS launch cannot be withdrawn.
 
 Use `DesktopActions.ActionRunner` when the host needs bounded concurrency or a deadline.
 Supply the policy and operation explicitly:

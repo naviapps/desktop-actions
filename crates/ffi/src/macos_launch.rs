@@ -2,6 +2,10 @@ use crate::macos::{DesktopActionsCancellationCheck, DesktopActionsNativeDiagnost
 use crate::run::{DesktopActionsActionRun, NativeClaimError};
 use std::ffi::c_void;
 
+#[cfg(any(target_os = "macos", test))]
+#[path = "system_events_readiness.rs"]
+mod system_events_readiness;
+
 /// Releases the host-owned context exactly once on an arbitrary thread.
 pub type DesktopActionsLaunchContextRelease = Option<unsafe extern "C" fn(context: *mut c_void)>;
 
@@ -12,7 +16,7 @@ struct LaunchCallback<Completion> {
 }
 
 // The host transfers an owned context and makes it safe to complete and release
-// on an arbitrary thread. The pending-step transition admits a single completion.
+// on an arbitrary thread. Rust state admits a single completion.
 #[cfg(target_os = "macos")]
 unsafe impl<Completion: Send> Send for LaunchCallback<Completion> {}
 #[cfg(target_os = "macos")]
@@ -203,4 +207,54 @@ impl LaunchCallback<DesktopActionsSystemEventsLaunchCompletion> {
             unsafe { complete(self.context) };
         }
     }
+}
+
+/// Reports one if System Events is running and zero if readiness failed or
+/// this waiter was cancelled.
+pub type DesktopActionsSystemEventsReadinessCompletion =
+    Option<unsafe extern "C" fn(context: *mut c_void, running: u8)>;
+
+/// Joins the shared System Events readiness attempt on the macOS main thread.
+/// Returns a nonzero waiter ID on admission or zero for invalid callbacks or
+/// unsupported platform or thread. AppKit discovery and opening are deferred.
+/// Every admitted waiter receives exactly one completion.
+///
+/// # Safety
+/// Call after host approval. With a release callback, Rust takes ownership of
+/// the context even on rejection. On admission, release follows completion.
+/// The context and callbacks must support completion and release on any thread
+/// and must not unwind. If release is null, Rust does not take ownership.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn desktop_actions_macos_begin_system_events_readiness(
+    context: *mut c_void,
+    complete: DesktopActionsSystemEventsReadinessCompletion,
+    release: DesktopActionsLaunchContextRelease,
+) -> u64 {
+    let Some(release) = release else {
+        return 0;
+    };
+    let callback = LaunchCallback {
+        context,
+        release,
+        complete,
+    };
+    if callback.complete.is_none() {
+        return 0;
+    }
+    #[cfg(target_os = "macos")]
+    if objc2::MainThreadMarker::new().is_some() {
+        return system_events_readiness::macos::begin(callback);
+    }
+    0
+}
+
+/// Cancels one readiness waiter from any thread. Runs completion with zero if
+/// this call removes the waiter. A completion already committed to delivery
+/// may race cancellation. Unknown and completed IDs have no effect.
+#[unsafe(no_mangle)]
+pub extern "C" fn desktop_actions_macos_cancel_system_events_readiness(waiter: u64) {
+    #[cfg(target_os = "macos")]
+    system_events_readiness::macos::cancel(waiter);
+    #[cfg(not(target_os = "macos"))]
+    let _ = waiter;
 }

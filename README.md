@@ -114,7 +114,7 @@ xcrun clang -std=c17 -mmacosx-version-min=26.0 consumer.c \
   -Xlinker -rpath -Xlinker "$framework_dir" -o consumer
 ```
 
-The C ABI is 23. Keep the header and binary from the same SDK revision. A C client
+The C ABI is 24. Keep the header and binary from the same SDK revision. A C client
 needs neither Rust nor the SDK sources. Use `desktop_actions_inspect` with the
 mode in the header for action plans, catalog previews and permission metadata.
 `desktop_actions_action_is_executable` checks availability without building a
@@ -131,8 +131,11 @@ and a null step. `desktop_actions_run_next` continues to return the full JSON
 envelope with the ID, step and prerequisites. Both functions share one pending
 step, which must be recorded before claiming another.
 
-For `start-system-events`, the C adapter provides main-thread running status and a
-nonactivating open of the system bundle. Hosts own waiting and cancellation.
+For `start-system-events`, approve the prerequisite in the host, then call
+`desktop_actions_macos_begin_system_events_readiness` on the main thread. The SDK
+shares a nonactivating launch and bounded readiness polling across callers.
+Cancel a pending caller by its returned ID with
+`desktop_actions_macos_cancel_system_events_readiness` from any thread.
 Pass a sanitized failure to `desktop_actions_error_create` as
 `{"appleScriptFailure":{"appleScriptErrorNumber":-600}}` to classify it in Rust.
 After permission and authorization checks, call `desktop_actions_macos_perform_step`
