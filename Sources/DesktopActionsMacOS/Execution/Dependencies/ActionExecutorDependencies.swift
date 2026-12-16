@@ -4,11 +4,9 @@ package struct ActionExecutorDependencies: Sendable {
   let frontmostApplicationController: (any FrontmostApplicationControlling)?
   let systemEventsLauncher: any SystemEventsLaunching
   let screenCaptureAccessChecker: any ScreenCaptureAccessChecking
-  let makeFocusedWindowController: (@Sendable () -> any FocusedWindowControlling)?
 
   var needsStepDetails: Bool {
     keyEventPoster != nil || workspace != nil || frontmostApplicationController != nil
-      || makeFocusedWindowController != nil
   }
 
   package init(
@@ -16,15 +14,13 @@ package struct ActionExecutorDependencies: Sendable {
     workspace: (any WorkspaceControlling)?,
     frontmostApplicationController: (any FrontmostApplicationControlling)?,
     systemEventsLauncher: any SystemEventsLaunching,
-    screenCaptureAccessChecker: any ScreenCaptureAccessChecking,
-    makeFocusedWindowController: (@Sendable () -> any FocusedWindowControlling)? = nil
+    screenCaptureAccessChecker: any ScreenCaptureAccessChecking
   ) {
     self.keyEventPoster = keyEventPoster
     self.workspace = workspace
     self.frontmostApplicationController = frontmostApplicationController
     self.systemEventsLauncher = systemEventsLauncher
     self.screenCaptureAccessChecker = screenCaptureAccessChecker
-    self.makeFocusedWindowController = makeFocusedWindowController
   }
 }
 

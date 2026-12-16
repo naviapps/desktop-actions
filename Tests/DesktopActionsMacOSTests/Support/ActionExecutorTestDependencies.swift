@@ -7,17 +7,13 @@ func makeActionExecutorDependencies(
     TestFrontmostApplicationController(),
   systemEventsLauncher: any SystemEventsLaunching = TestSystemEventsLauncher(),
   screenCaptureAccessChecker: any ScreenCaptureAccessChecking = TestScreenCaptureAccessChecker(
-    result: false),
-  makeFocusedWindowController: (@Sendable () -> any FocusedWindowControlling)? = {
-    TestFocusedWindowController()
-  }
+    result: false)
 ) -> ActionExecutorDependencies {
   ActionExecutorDependencies(
     keyEventPoster: keyEventPoster,
     workspace: workspace,
     frontmostApplicationController: frontmostApplicationController,
     systemEventsLauncher: systemEventsLauncher,
-    screenCaptureAccessChecker: screenCaptureAccessChecker,
-    makeFocusedWindowController: makeFocusedWindowController
+    screenCaptureAccessChecker: screenCaptureAccessChecker
   )
 }
