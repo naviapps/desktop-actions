@@ -222,20 +222,14 @@ impl Plan {
     }
 
     pub(crate) fn action_steps(action: &ActionRequest, platform: Platform) -> Vec<Step> {
-        let method = match instruction(action, platform) {
-            None => return Vec::new(),
-            Some(Instruction::Deferred(steps)) => return Self::normalize_steps(steps(), platform),
-            Some(Instruction::Native(method)) => Ok(method),
-            Some(Instruction::Shortcut(value)) => resolve_keyboard_shortcut(value, platform),
-            Some(Instruction::Text(kind, value)) => kind
-                .normalized(value)
-                .map(|value| kind.method(value.into_owned()))
-                .map_err(ActionRejection::Invalid),
-        };
-        match method {
-            Ok(method) => vec![Step::primary(method)],
-            Err(ActionRejection::Invalid(message)) => vec![Step::primary(invalid(message))],
+        match resolve_action(action, platform) {
+            Ok(Instruction::Native(method)) => vec![Step::primary(method)],
+            Ok(Instruction::Text(kind, value)) => {
+                vec![Step::primary(kind.method(value.into_owned()))]
+            }
+            Ok(Instruction::Deferred(build)) => build(),
             Err(ActionRejection::Unsupported) => Vec::new(),
+            Err(ActionRejection::Invalid(message)) => vec![Step::primary(invalid(message))],
         }
     }
 
@@ -314,17 +308,7 @@ pub(crate) fn check_action(
     action: &ActionRequest,
     platform: Platform,
 ) -> Result<(), ActionRejection> {
-    match instruction(action, platform) {
-        None => Err(ActionRejection::Unsupported),
-        Some(Instruction::Shortcut(value)) => {
-            resolve_keyboard_shortcut(value, platform).map(|_| ())
-        }
-        Some(Instruction::Text(kind, value)) => kind
-            .normalized(value)
-            .map(|_| ())
-            .map_err(ActionRejection::Invalid),
-        Some(_) => Ok(()),
-    }
+    resolve_action(action, platform).map(|_| ())
 }
 
 #[derive(Clone, Copy)]
@@ -412,7 +396,7 @@ fn script(source: impl Into<String>, uses_accessibility: bool) -> Method {
         uses_accessibility,
     }
 }
-fn pair(source: String, fallback: Method) -> Vec<Step> {
+fn pair(source: &str, fallback: Method) -> Vec<Step> {
     vec![
         Step::primary(script(source, true)),
         Step::fallback(fallback),
@@ -421,23 +405,30 @@ fn pair(source: String, fallback: Method) -> Vec<Step> {
 
 enum Instruction<'a> {
     Native(Method),
-    Shortcut(&'a str),
-    Text(TextMethod, &'a str),
+    Text(TextMethod, Cow<'a, str>),
+    // Constant, executable steps that only need to be allocated to build a plan.
     Deferred(fn() -> Vec<Step>),
 }
 
-fn instruction(action: &ActionRequest, platform: Platform) -> Option<Instruction<'_>> {
+fn resolve_action(
+    action: &ActionRequest,
+    platform: Platform,
+) -> Result<Instruction<'_>, ActionRejection> {
+    use Platform::{Macos, Windows};
+
     let kind = action.kind();
-    let one = |method| Some(Instruction::Native(method));
-    let deferred = |build| Some(Instruction::Deferred(build));
-    let mac = platform == Platform::Macos;
+    let one = |method| Ok(Instruction::Native(method));
+    let deferred = |build| Ok(Instruction::Deferred(build));
+    let mac = platform == Macos;
     if let Some(control) = SystemKey::for_action(kind) {
         let code = if mac {
             Some(control.macos_code())
         } else {
             control.windows_virtual_key()
         };
-        return code.and_then(|code| one(Method::SystemKey { code }));
+        return code
+            .map(|code| Instruction::Native(Method::SystemKey { code }))
+            .ok_or(ActionRejection::Unsupported);
     }
     if let Some(letter) = editing_letter(kind) {
         let redo = kind == ActionKind::Redo;
@@ -462,48 +453,33 @@ fn instruction(action: &ActionRequest, platform: Platform) -> Option<Instruction
             }
             ActionInput::WindowMove(request) => one(Method::WindowMove { request: *request }),
             ActionInput::String(value) => {
-                let kind = match kind {
-                    ActionKind::KeyboardShortcut => return Some(Instruction::Shortcut(value)),
+                let method = match kind {
+                    ActionKind::KeyboardShortcut => {
+                        return resolve_keyboard_shortcut(value, platform).map(Instruction::Native);
+                    }
                     ActionKind::OpenURL => TextMethod::OpenUrl,
                     ActionKind::OpenFolder => TextMethod::OpenFolder,
                     ActionKind::LaunchApplication => TextMethod::LaunchApplication,
                     ActionKind::RunShortcut if mac => TextMethod::RunShortcut,
-                    _ => return None,
+                    _ => return Err(ActionRejection::Unsupported),
                 };
-                Some(Instruction::Text(kind, value))
+                let value = method.normalized(value).map_err(ActionRejection::Invalid)?;
+                Ok(Instruction::Text(method, value))
             }
         };
     }
-    if kind == ActionKind::QuitFrontmostApplication {
-        return if mac {
+    match (kind, platform) {
+        (ActionKind::CloseForegroundWindow, _) => one(Method::WindowClose {}),
+        (ActionKind::MinimizeFocusedWindow, _) => one(Method::WindowMinimize {}),
+        (ActionKind::ToggleFocusedWindowFullScreen, Macos) => {
+            one(Method::WindowToggleFullScreen {})
+        }
+        (ActionKind::HideFrontmostApplication, Macos) => one(Method::HideFrontmostApplication {}),
+        (ActionKind::QuitFrontmostApplication, Macos) => {
             one(Method::TerminateFrontmostApplication {})
-        } else {
-            None
-        };
-    }
-    if kind == ActionKind::CloseForegroundWindow {
-        return one(Method::WindowClose {});
-    }
-    if kind == ActionKind::MinimizeFocusedWindow {
-        return one(Method::WindowMinimize {});
-    }
-    if !mac {
-        return match kind {
-            ActionKind::ShowWindowOverview => one(key(0x09, 1)),
-            ActionKind::ShowDesktop => one(Method::ToggleDesktop {}),
-            ActionKind::SwitchToNextVirtualDesktop => one(key(0x27, 9)),
-            ActionKind::SwitchToPreviousVirtualDesktop => one(key(0x25, 9)),
-            ActionKind::ShowNotificationCenter => one(key(0x4e, 1)),
-            ActionKind::CaptureScreenFull => one(key(0x2c, 1)),
-            ActionKind::CaptureScreenSelection => one(key(0x53, 3)),
-            ActionKind::LockScreen => one(Method::LockSession {}),
-            _ => None,
-        };
-    }
-    match kind {
-        ActionKind::ToggleFocusedWindowFullScreen => one(Method::WindowToggleFullScreen {}),
-        ActionKind::HideFrontmostApplication => one(Method::HideFrontmostApplication {}),
-        ActionKind::ShowWindowOverview => deferred(|| {
+        }
+        (ActionKind::ShowWindowOverview, Windows) => one(key(0x09, 1)),
+        (ActionKind::ShowWindowOverview, Macos) => deferred(|| {
             vec![
                 Step::primary(Method::LaunchApplication {
                     value: "com.apple.exposelauncher".into(),
@@ -511,68 +487,78 @@ fn instruction(action: &ActionRequest, platform: Platform) -> Option<Instruction
                 Step::fallback(key(126, 8)),
             ]
         }),
-        ActionKind::ShowDesktop => deferred(|| {
+        (ActionKind::ShowDesktop, Windows) => one(Method::ToggleDesktop {}),
+        (ActionKind::ShowDesktop, Macos) => deferred(|| {
             pair(
-                "tell application \"System Events\" to key code 103".into(),
+                "tell application \"System Events\" to key code 103",
                 key(103, 16),
             )
         }),
-        ActionKind::LockScreen => deferred(|| {
-            pair("tell application \"System Events\" to keystroke \"q\" using {control down, command down}".into(),key(12, 9))
-        }),
-        ActionKind::SwitchToNextVirtualDesktop => deferred(|| {
+        (ActionKind::LockScreen, Windows) => one(Method::LockSession {}),
+        (ActionKind::LockScreen, Macos) => deferred(|| {
             pair(
-                "tell application \"System Events\" to key code 124 using control down".into(),
+                "tell application \"System Events\" to keystroke \"q\" using {control down, command down}",
+                key(12, 9),
+            )
+        }),
+        (ActionKind::SwitchToNextVirtualDesktop, Windows) => one(key(0x27, 9)),
+        (ActionKind::SwitchToNextVirtualDesktop, Macos) => deferred(|| {
+            pair(
+                "tell application \"System Events\" to key code 124 using control down",
                 key(124, 8),
             )
         }),
-        ActionKind::SwitchToPreviousVirtualDesktop => deferred(|| {
+        (ActionKind::SwitchToPreviousVirtualDesktop, Windows) => one(key(0x25, 9)),
+        (ActionKind::SwitchToPreviousVirtualDesktop, Macos) => deferred(|| {
             pair(
-                "tell application \"System Events\" to key code 123 using control down".into(),
+                "tell application \"System Events\" to key code 123 using control down",
                 key(123, 8),
             )
         }),
-        ActionKind::MissionControlAppExpose => deferred(|| {
+        (ActionKind::MissionControlAppExpose, Macos) => deferred(|| {
             pair(
-                "tell application \"System Events\" to key code 125 using control down".into(),
+                "tell application \"System Events\" to key code 125 using control down",
                 key(125, 8),
             )
         }),
-        ActionKind::SleepSystem => deferred(|| {
+        (ActionKind::SleepSystem, Macos) => deferred(|| {
             vec![Step::primary(script(
                 "tell application \"System Events\" to sleep",
                 false,
             ))]
         }),
-        ActionKind::ToggleAppearance => deferred(|| {
+        (ActionKind::ToggleAppearance, Macos) => deferred(|| {
             vec![Step::primary(script(
                 "tell application \"System Events\"\n    tell appearance preferences\n        set dark mode to not dark mode\n    end tell\nend tell",
                 false,
             ))]
         }),
+        (ActionKind::ShowNotificationCenter, Windows) => one(key(0x4e, 1)),
         // An ordinary F8 key event can trigger an unrelated shortcut in the frontmost app.
-        ActionKind::ShowNotificationCenter => deferred(|| {
+        (ActionKind::ShowNotificationCenter, Macos) => deferred(|| {
             vec![Step::primary(script(
                 "tell application \"System Events\"\n    try\n        click menu bar item 1 of menu bar 1 of application process \"NotificationCenter\"\n    on error\n        try\n            click menu bar item 1 of menu bar 1 of application process \"ControlCenter\"\n        on error\n            key code 160\n        end try\n    end try\nend tell",
                 true,
             ))]
         }),
-        ActionKind::CaptureScreenFull => deferred(|| {
+        (ActionKind::CaptureScreenFull, Windows) => one(key(0x2c, 1)),
+        (ActionKind::CaptureScreenFull, Macos) => deferred(|| {
             vec![Step::primary(Method::ScreenCapture {
                 arguments: vec!["-p".into(), "-x".into()],
             })]
         }),
-        ActionKind::CaptureScreenSelection => deferred(|| {
+        (ActionKind::CaptureScreenSelection, Windows) => one(key(0x53, 3)),
+        (ActionKind::CaptureScreenSelection, Macos) => deferred(|| {
             vec![Step::primary(Method::ScreenCapture {
                 arguments: vec!["-p".into(), "-i".into()],
             })]
         }),
-        ActionKind::CaptureScreenWindow => deferred(|| {
+        (ActionKind::CaptureScreenWindow, Macos) => deferred(|| {
             vec![Step::primary(Method::ScreenCapture {
                 arguments: vec!["-p".into(), "-i".into(), "-W".into()],
             })]
         }),
-        _ => None,
+        _ => Err(ActionRejection::Unsupported),
     }
 }
 
