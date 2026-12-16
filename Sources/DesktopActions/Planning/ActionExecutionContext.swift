@@ -1,5 +1,6 @@
 import CDesktopActions
 import Foundation
+import Synchronization
 
 /// The Rust mutex protects reducer state; Swift owns only this native lifetime.
 package final class ActionExecutionContext: @unchecked Sendable {
@@ -74,6 +75,32 @@ package final class ActionExecutionContext: @unchecked Sendable {
     }
   }
 
+  @MainActor
+  package func performApplicationLaunch(id: UInt64) async throws(CancellationError)
+    -> NativeOutcome
+  {
+    if Task.isCancelled { throw CancellationError() }
+    let request = ApplicationLaunchRequest()
+    let outcome = await withTaskCancellationHandler {
+      await withCheckedContinuation { continuation in
+        guard request.begin(continuation) else { return }
+        let context = Unmanaged.passRetained(request).toOpaque()
+        let status = desktop_actions_macos_begin_application_launch(
+          owner, id, context, { _ in Task.isCancelled ? 0 : 1 },
+          completeApplicationLaunch, releaseApplicationLaunch)
+        switch status {
+        case 0: break
+        case 3: request.finish(nil)
+        default: request.finish(Self.nativeDispatchFailure(status))
+        }
+      }
+    } onCancel: {
+      request.finish(nil)
+    }
+    guard let outcome, !Task.isCancelled else { throw CancellationError() }
+    return outcome
+  }
+
   package func performSubprocessStep(id: UInt64) async throws(CancellationError) -> NativeOutcome {
     try await MacOSSubprocess.runOnWorker { control in
       self.dispatchNativeStep { storage in
@@ -100,13 +127,20 @@ package final class ActionExecutionContext: @unchecked Sendable {
       perform(UnsafeMutableRawPointer(storage))
     }
     guard status == 0 else {
-      let reason =
-        diagnostic?.message
-        ?? (status == 1 ? "invalid native instruction" : "native dispatch is unavailable")
-      return (.failure(.internalError("Native action step failed: \(reason)")), nil)
+      return Self.nativeDispatchFailure(status, diagnostic: diagnostic)
     }
     return (nil, diagnostic)
   }
+
+  private static func nativeDispatchFailure(_ status: UInt32, diagnostic: NativeDiagnostic? = nil)
+    -> NativeOutcome
+  {
+    let reason =
+      diagnostic?.message
+      ?? (status == 1 ? "invalid native instruction" : "native dispatch is unavailable")
+    return (.failure(.internalError("Native action step failed: \(reason)")), nil)
+  }
+
   /// A nil result records the native outcome already held by this run.
   package func record(_ result: ActionResult?, id: UInt64, duration: Duration) {
     let seconds = ActionAttempt.wireSeconds(duration)
@@ -128,5 +162,63 @@ package final class ActionExecutionContext: @unchecked Sendable {
     do {
       return try RustActionJSON.decode(Report.self, from: desktop_actions_run_report(owner))
     } catch { preconditionFailure("Native action outcome facade mismatch: \(error)") }
+  }
+}
+
+// AppKit can complete and release the request on a concurrent queue.
+func completeApplicationLaunch(
+  _ context: UnsafeMutableRawPointer?, _ warning: UInt32, _ bytes: UnsafePointer<UInt8>?,
+  _ count: Int
+) {
+  guard let context else { return }
+  let diagnostic = bytes.map {
+    ActionExecutionContext.NativeDiagnostic(
+      isWarning: warning != 0,
+      message: String(decoding: UnsafeBufferPointer(start: $0, count: count), as: UTF8.self))
+  }
+  Unmanaged<ApplicationLaunchRequest>.fromOpaque(context).takeUnretainedValue()
+    .finish((nil, diagnostic))
+}
+
+func releaseApplicationLaunch(_ context: UnsafeMutableRawPointer?) {
+  if let context { Unmanaged<ApplicationLaunchRequest>.fromOpaque(context).release() }
+}
+
+/// Resolves the wait once without retaining a cancelled continuation in the AppKit callback.
+final class ApplicationLaunchRequest: Sendable {
+  private typealias Outcome = ActionExecutionContext.NativeOutcome
+  private enum State {
+    case ready
+    case waiting(CheckedContinuation<Outcome?, Never>)
+    case finished
+  }
+
+  private let state = Mutex(State.ready)
+
+  func begin(_ continuation: CheckedContinuation<ActionExecutionContext.NativeOutcome?, Never>)
+    -> Bool
+  {
+    let started = state.withLock { state in
+      switch state {
+      case .ready:
+        state = .waiting(continuation)
+        return true
+      case .finished:
+        return false
+      case .waiting:
+        preconditionFailure("An application launch can only begin once")
+      }
+    }
+    if !started { continuation.resume(returning: nil) }
+    return started
+  }
+
+  func finish(_ outcome: ActionExecutionContext.NativeOutcome?) {
+    let continuation = state.withLock { state -> CheckedContinuation<Outcome?, Never>? in
+      defer { state = .finished }
+      guard case .waiting(let continuation) = state else { return nil }
+      return continuation
+    }
+    continuation?.resume(returning: outcome)
   }
 }

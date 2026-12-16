@@ -355,6 +355,63 @@ static void keyboard_dispatch_contract(void) {
     }
 }
 
+struct LaunchDispatch {
+    DesktopActionsActionRun *run;
+    unsigned releases;
+    unsigned completions;
+    uint8_t proceed;
+};
+
+static uint8_t check_launch(const void *context) {
+    return ((const struct LaunchDispatch *)context)->proceed;
+}
+
+static void release_launch(void *context) {
+    ++((struct LaunchDispatch *)context)->releases;
+}
+
+static void complete_invalid_launch(void *context, uint32_t warning, const uint8_t *message,
+                                    size_t length) {
+    struct LaunchDispatch *dispatch = context;
+    const char expected[] = "Application path must point to an .app bundle";
+    assert(++dispatch->completions == 1);
+    assert(warning == 1 && length == sizeof(expected) - 1);
+    assert(memcmp(message, expected, length) == 0);
+    // Completion runs after staging and outside the run lock.
+    assert(desktop_actions_run_record(dispatch->run, 1, NULL, 0, 0.25, 1) == 0);
+}
+
+static void application_launch_contract(void) {
+    const char input[] = "[{\"method\":{\"kind\":\"launch-application\",\"value\":\"/\"}}]";
+    DesktopActionsActionRun *run =
+        desktop_actions_run_create((const uint8_t *)input, strlen(input), 0, 1);
+    assert(run);
+    struct LaunchDispatch dispatch = {run, 0, 0, 0};
+    assert(desktop_actions_macos_begin_application_launch(run, 1, &dispatch, check_launch,
+                                                         complete_invalid_launch, release_launch) == 1);
+    assert(dispatch.releases == 1 && dispatch.completions == 0);
+    free(take_json_text(desktop_actions_run_next(run), NULL));
+    assert(desktop_actions_macos_perform_step(run, 1, NULL, check_launch, NULL) == 1);
+#ifdef __APPLE__
+    assert(desktop_actions_macos_begin_application_launch(run, 1, &dispatch, check_launch,
+                                                         complete_invalid_launch, release_launch) == 3);
+    assert(dispatch.releases == 2 && dispatch.completions == 0);
+    dispatch.proceed = 1;
+    assert(desktop_actions_macos_begin_application_launch(run, 1, &dispatch, check_launch,
+                                                         complete_invalid_launch, release_launch) == 0);
+    assert(dispatch.releases == 3 && dispatch.completions == 1);
+    char *report = take_json_text(desktop_actions_run_report(run), NULL);
+    assert(strstr(report, "\"code\":\"invalid-input\""));
+    assert(strstr(report, "\"durationSeconds\":0.25"));
+    free(report);
+#else
+    assert(desktop_actions_macos_begin_application_launch(run, 1, &dispatch, check_launch,
+                                                         complete_invalid_launch, release_launch) == 2);
+    assert(dispatch.releases == 2 && dispatch.completions == 0);
+#endif
+    desktop_actions_run_destroy(run);
+}
+
 static void semantic_editing_contract(void) {
     const struct {
         const char *request;
@@ -521,7 +578,7 @@ static void subprocess_step_contract(void) {
 
 int main(void) {
     ordered_sequences();
-    _Static_assert(DESKTOP_ACTIONS_ABI_VERSION == 20u, "The generated header must declare ABI 20");
+    _Static_assert(DESKTOP_ACTIONS_ABI_VERSION == 21u, "The generated header must declare ABI 21");
     assert(desktop_actions_abi_version() == DESKTOP_ACTIONS_ABI_VERSION);
     assert(sizeof(DesktopActionsJsonView) == 32 && offsetof(DesktopActionsJsonView, data) == 16);
     DesktopActionsJson *catalog = desktop_actions_catalog();
@@ -535,6 +592,7 @@ int main(void) {
     semantic_editing_contract();
     action_run_ownership();
     keyboard_dispatch_contract();
+    application_launch_contract();
     result_codecs();
     subprocess_control();
     subprocess_step_contract();

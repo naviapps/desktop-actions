@@ -2,7 +2,7 @@ import DesktopActionsMacOS
 
 func makeActionExecutorDependencies(
   keyEventPoster: any KeyEventPosting = TestKeyEventPoster(),
-  workspace: any WorkspaceControlling = TestWorkspace(),
+  workspace: (any WorkspaceControlling)? = TestWorkspace(),
   frontmostApplicationController: any FrontmostApplicationControlling =
     TestFrontmostApplicationController(),
   appleScriptExecutor: any AppleScriptExecuting = TestAppleScriptExecutor(),

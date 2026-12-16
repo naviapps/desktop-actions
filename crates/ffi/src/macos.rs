@@ -7,9 +7,11 @@ use desktop_actions::{ActionError, ActionResult, ErrorCode, ErrorSpec, Permissio
 use std::ffi::c_void;
 
 #[cfg(target_os = "macos")]
+pub(super) mod application;
+#[cfg(target_os = "macos")]
 mod workspace;
 
-/// A same-thread cancellation check for keyboard and workspace dispatch. Return
+/// A same-thread cancellation check for keyboard, workspace and application dispatch. Return
 /// 1 to proceed. The check must not dispatch another key step because it can
 /// hold the posting lock.
 pub type DesktopActionsCancellationCheck =
@@ -20,10 +22,10 @@ pub type DesktopActionsNativeDiagnostic = Option<
     unsafe extern "C" fn(context: *mut c_void, warning: u32, message: *const u8, length: usize),
 >;
 
-/// Performs the outstanding macOS keyboard, focused-window or workspace instruction once.
-/// Editing keys, focused-window and workspace instructions require the main thread.
-/// Keyboard and workspace steps require a check. A rejecting check stages a
-/// failure without posting keys or opening the workspace URL.
+/// Performs the outstanding macOS keyboard, focused-window, workspace or frontmost application
+/// instruction once. Editing keys, focused-window, workspace and frontmost application
+/// instructions require the main thread. Keyboard, workspace and application control steps
+/// require a check. A rejecting check stages a failure without requesting the native effect.
 /// Zero means the native outcome is ready to record. One means an invalid,
 /// stale, or repeated claim. Two means the OS is unsupported or the step
 /// requires the main thread, with the instruction still outstanding.
@@ -86,7 +88,7 @@ pub unsafe extern "C" fn desktop_actions_macos_perform_step(
             &error.diagnostic_message,
         );
     }
-    run.finish_native_step(result);
+    run.finish_native_step(id, result);
     0
 }
 
@@ -120,6 +122,16 @@ fn execute(
         Method::OpenUrl { .. } | Method::OpenFolder { .. } | Method::RunShortcut { .. } => {
             workspace::perform(require_main(), method, check)
         }
+        Method::HideFrontmostApplication {} => application::control_frontmost(
+            require_main(),
+            desktop_applications_macos::ApplicationControl::Hide,
+            check,
+        ),
+        Method::TerminateFrontmostApplication {} => application::control_frontmost(
+            require_main(),
+            desktop_applications_macos::ApplicationControl::Terminate,
+            check,
+        ),
         _ => execute_window(require_main(), method),
     }
 }
@@ -351,9 +363,12 @@ mod tests {
         assert_eq!(dispatch(&run, 1), (1, None));
         assert_eq!(record(1, 0.0), 1);
         assert_eq!(record_native(1, 0.0), 1);
-        run.finish_native_step(ActionResult::Skipped {
-            skip_reason: desktop_actions::SkipReason::NoFocusedWindow,
-        });
+        run.finish_native_step(
+            1,
+            ActionResult::Skipped {
+                skip_reason: desktop_actions::SkipReason::NoFocusedWindow,
+            },
+        );
         assert_eq!(record(1, 0.5), 1);
         assert_eq!(record_native(2, 0.5), 1);
         assert_eq!(record_native(1, -1.0), 1);
@@ -366,7 +381,7 @@ mod tests {
         assert_eq!(record(2, 0.0), 0);
         assert_eq!(dispatch(&run, 2), (1, None));
         claim(&run);
-        assert_eq!(dispatch(&run, 3), (1, None));
+        assert_eq!(dispatch(&run, 3).0, 2);
         assert_eq!(record(3, 0.0), 0);
         let report = unsafe { Box::from_raw(desktop_actions_run_report(&*run)) };
         let report: serde_json::Value = serde_json::from_slice(&report.data).unwrap();
@@ -441,12 +456,43 @@ mod tests {
         assert!(
             matches!(method, Ok(desktop_actions::Method::OpenFolder { value }) if value == "/fixture")
         );
-        run.finish_native_step(ActionResult::success());
+        run.finish_native_step(1, ActionResult::success());
         assert_eq!(
             unsafe { desktop_actions_run_record(&*run, 1, std::ptr::null(), 0, 0.0, 1) },
             0
         );
         assert_eq!(dispatch(&run, 1), (1, None));
+    }
+
+    #[test]
+    fn launch_completion_can_only_stage_the_claim_that_started_it() {
+        let run = run(
+            br#"[{"method":{"kind":"launch-application","value":"First"}},
+                           {"method":{"kind":"launch-application","value":"Second"}}]"#,
+        );
+        let record =
+            |id| unsafe { desktop_actions_run_record(&*run, id, std::ptr::null(), 0, 0.25, 1) };
+        claim(&run);
+        assert_eq!(dispatch(&run, 1), (1, None));
+        assert!(matches!(
+            run.take_application_launch(1, Some(true)),
+            Ok(desktop_actions::Method::LaunchApplication { value }) if value == "First"
+        ));
+        let first = run.native_completion(1);
+        assert_eq!(record(1), 1);
+        assert!(first.finish(failure(ErrorCode::OpenFailed, "Failed to open", None)));
+        assert!(!first.finish(ActionResult::success()));
+        assert_eq!(record(1), 0);
+        claim(&run);
+        assert!(matches!(
+            run.take_application_launch(2, Some(true)),
+            Ok(desktop_actions::Method::LaunchApplication { value }) if value == "Second"
+        ));
+        assert!(!first.finish(ActionResult::success()));
+        assert_eq!(record(2), 1);
+        let second = run.native_completion(2);
+        drop(run);
+        assert!(!second.finish(ActionResult::success()));
     }
 
     #[cfg(target_os = "macos")]

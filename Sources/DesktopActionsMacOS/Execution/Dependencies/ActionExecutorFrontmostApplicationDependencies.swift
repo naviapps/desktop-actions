@@ -1,10 +1,6 @@
-package enum FrontmostApplicationControlResult: Sendable, Equatable {
-  case success
-  case noFrontmostApplication
-  case failed
-}
+import DesktopActions
 
 package protocol FrontmostApplicationControlling: Sendable {
-  func hideFrontmostApplication() async -> FrontmostApplicationControlResult
-  func terminateFrontmostApplication() async -> FrontmostApplicationControlResult
+  func hideFrontmostApplication() async -> ActionResult
+  func terminateFrontmostApplication() async -> ActionResult
 }

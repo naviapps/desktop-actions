@@ -1,6 +1,5 @@
 import DesktopActions
 import DesktopActionsMacOS
-import DesktopApplications
 import XCTest
 
 final class ActionExecutorWorkspaceCancellationTests: XCTestCase {
@@ -79,20 +78,18 @@ private actor SuspendedWorkspace: WorkspaceControlling {
     continuation = nil
   }
 
-  func launchApplication(_: String) async -> ApplicationRequestResult<ApplicationTargetLaunchError>
-  {
+  func launchApplication(_: String) async -> ActionResult {
     started.fulfill()
     if !released {
       await withCheckedContinuation { continuation = $0 }
     }
-    return .failed(.unresolved)
+    return .failure(.notFound("Unable to resolve application"))
   }
 }
 
 private struct CancellingWorkspace: WorkspaceControlling {
-  func launchApplication(_: String) async -> ApplicationRequestResult<ApplicationTargetLaunchError>
-  {
+  func launchApplication(_: String) async -> ActionResult {
     withUnsafeCurrentTask { $0?.cancel() }
-    return .failed(.namedOpenFailed(.requestRejected))
+    return .failure(.openFailed("Failed to launch application by name"))
   }
 }

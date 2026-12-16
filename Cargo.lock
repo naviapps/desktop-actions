@@ -15,6 +15,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3ded4057c258ba199e2d26386d3af3780957ecaee6c4ef4041c6b4b8b97c0b06"
 
 [[package]]
+name = "block2"
+version = "0.6.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cdeb9d870516001442e364c5220d3574d2da8dc765554b4a617230d33fa58ef5"
+dependencies = [
+ "objc2",
+]
+
+[[package]]
 name = "desktop-actions"
 version = "0.1.0"
 dependencies = [
@@ -29,6 +38,7 @@ name = "desktop-actions-ffi"
 version = "0.1.0"
 dependencies = [
  "desktop-actions",
+ "desktop-applications-macos",
  "libc",
  "objc2",
  "objc2-app-kit",
@@ -57,15 +67,28 @@ dependencies = [
 [[package]]
 name = "desktop-applications"
 version = "0.1.0"
-source = "git+https://github.com/naviapps/desktop-applications.git?rev=5b3636cd7bca70126f385cd056fdf52df3cae8f5#5b3636cd7bca70126f385cd056fdf52df3cae8f5"
+source = "git+https://github.com/naviapps/desktop-applications.git?rev=d0a85f34125586e72efcda4051fa3e2cfc57a37c#d0a85f34125586e72efcda4051fa3e2cfc57a37c"
 dependencies = [
  "serde",
 ]
 
 [[package]]
+name = "desktop-applications-macos"
+version = "0.1.0"
+source = "git+https://github.com/naviapps/desktop-applications.git?rev=d0a85f34125586e72efcda4051fa3e2cfc57a37c#d0a85f34125586e72efcda4051fa3e2cfc57a37c"
+dependencies = [
+ "block2",
+ "desktop-applications",
+ "libc",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-foundation",
+]
+
+[[package]]
 name = "desktop-applications-windows"
 version = "0.1.0"
-source = "git+https://github.com/naviapps/desktop-applications.git?rev=5b3636cd7bca70126f385cd056fdf52df3cae8f5#5b3636cd7bca70126f385cd056fdf52df3cae8f5"
+source = "git+https://github.com/naviapps/desktop-applications.git?rev=d0a85f34125586e72efcda4051fa3e2cfc57a37c#d0a85f34125586e72efcda4051fa3e2cfc57a37c"
 dependencies = [
  "desktop-applications",
  "serde",
@@ -274,6 +297,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d49e936b501e5c5bf01fda3a9452ff86dc3ea98ad5f283e1455153142d97518c"
 dependencies = [
  "bitflags",
+ "block2",
  "libc",
  "objc2",
  "objc2-core-graphics",
@@ -328,6 +352,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e3e0adef53c21f888deb4fa59fc59f7eb17404926ee8a6f59f5df0fd7f9f3272"
 dependencies = [
  "bitflags",
+ "block2",
  "objc2",
  "objc2-core-foundation",
 ]

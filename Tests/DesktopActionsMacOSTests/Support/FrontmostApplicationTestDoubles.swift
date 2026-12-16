@@ -1,22 +1,23 @@
+import DesktopActions
 import DesktopActionsMacOS
 
 struct TestFrontmostApplicationController: FrontmostApplicationControlling {
-  let hideResult: FrontmostApplicationControlResult
-  let terminateResult: FrontmostApplicationControlResult
+  let hideResult: ActionResult
+  let terminateResult: ActionResult
 
   init(
-    hideResult: FrontmostApplicationControlResult = .success,
-    terminateResult: FrontmostApplicationControlResult = .success
+    hideResult: ActionResult = .success,
+    terminateResult: ActionResult = .success
   ) {
     self.hideResult = hideResult
     self.terminateResult = terminateResult
   }
 
-  func hideFrontmostApplication() async -> FrontmostApplicationControlResult {
+  func hideFrontmostApplication() async -> ActionResult {
     hideResult
   }
 
-  func terminateFrontmostApplication() async -> FrontmostApplicationControlResult {
+  func terminateFrontmostApplication() async -> ActionResult {
     terminateResult
   }
 }

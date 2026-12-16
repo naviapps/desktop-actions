@@ -37,7 +37,6 @@ let package = Package(
     .target(
       name: "DesktopActionsMacOS",
       dependencies: [
-        .product(name: "DesktopApplications", package: "desktop-applications"),
         .product(name: "DesktopApplicationsMacOS", package: "desktop-applications"),
         "DesktopActions",
       ]
@@ -59,7 +58,6 @@ let package = Package(
       dependencies: [
         "DesktopActions",
         "DesktopActionsMacOS",
-        .product(name: "DesktopApplications", package: "desktop-applications"),
         .product(name: "WindowManagement", package: "window-management"),
       ]
     ),

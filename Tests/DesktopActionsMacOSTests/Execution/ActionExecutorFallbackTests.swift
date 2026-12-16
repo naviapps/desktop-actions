@@ -57,7 +57,7 @@ final class ActionExecutorFallbackTests: XCTestCase {
 
     let dependencies = makeActionExecutorDependencies(
       frontmostApplicationController: TestFrontmostApplicationController(
-        hideResult: .noFrontmostApplication),
+        hideResult: .skipped(.noFrontmostApplication)),
       appleScriptExecutor: TestAppleScriptExecutor(
         result: .failure(.init(appleScriptErrorNumber: Int(errAEEventNotPermitted)))
       )
@@ -121,9 +121,9 @@ final class ActionExecutorFallbackTests: XCTestCase {
 
   func testSkippedPrimaryContinuesToFallbackStep() async throws {
     let dependencies = makeActionExecutorDependencies(
-      workspace: TestWorkspace(launchResult: .requestAccepted),
+      workspace: TestWorkspace(launchResult: .success),
       frontmostApplicationController: TestFrontmostApplicationController(
-        hideResult: .noFrontmostApplication)
+        hideResult: .skipped(.noFrontmostApplication))
     )
 
     let executor = ActionExecutor(configuration: .init(), dependencies: dependencies)
@@ -143,7 +143,7 @@ final class ActionExecutorFallbackTests: XCTestCase {
 
   func testSuccessfulPrimaryDoesNotAttemptFallbackStep() async throws {
     let dependencies = makeActionExecutorDependencies(
-      workspace: TestWorkspace(launchResult: .requestAccepted))
+      workspace: TestWorkspace(launchResult: .success))
     let executor = ActionExecutor(configuration: .init(), dependencies: dependencies)
 
     let plan = ActionPlan(steps: [
@@ -162,7 +162,7 @@ final class ActionExecutorFallbackTests: XCTestCase {
     let dependencies = makeActionExecutorDependencies(
       workspace: TestWorkspace(),
       frontmostApplicationController: TestFrontmostApplicationController(
-        hideResult: .noFrontmostApplication)
+        hideResult: .skipped(.noFrontmostApplication))
     )
 
     let executor = ActionExecutor(configuration: .init(), dependencies: dependencies)
@@ -181,9 +181,9 @@ final class ActionExecutorFallbackTests: XCTestCase {
 
   func testRepeatedExecutionsDoNotCarryAttemptState() async throws {
     let dependencies = makeActionExecutorDependencies(
-      workspace: TestWorkspace(launchResult: .requestAccepted),
+      workspace: TestWorkspace(launchResult: .success),
       frontmostApplicationController: TestFrontmostApplicationController(
-        hideResult: .noFrontmostApplication)
+        hideResult: .skipped(.noFrontmostApplication))
     )
     let executor = ActionExecutor(configuration: .init(), dependencies: dependencies)
 
@@ -212,7 +212,7 @@ final class ActionExecutorFallbackTests: XCTestCase {
     let dependencies = makeActionExecutorDependencies(
       workspace: TestWorkspace(),
       frontmostApplicationController: TestFrontmostApplicationController(
-        hideResult: .noFrontmostApplication),
+        hideResult: .skipped(.noFrontmostApplication)),
       appleScriptExecutor: TestAppleScriptExecutor(
         result: .failure(.init(appleScriptErrorNumber: denied))
       )
@@ -291,7 +291,7 @@ final class ActionExecutorFallbackTests: XCTestCase {
     let denied = Int(errAEEventNotPermitted)
     let dependencies = makeActionExecutorDependencies(
       frontmostApplicationController: TestFrontmostApplicationController(
-        hideResult: .noFrontmostApplication),
+        hideResult: .skipped(.noFrontmostApplication)),
       appleScriptExecutor: TestAppleScriptExecutor(
         result: .failure(.init(appleScriptErrorNumber: denied))
       )

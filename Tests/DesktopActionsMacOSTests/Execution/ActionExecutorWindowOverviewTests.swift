@@ -4,7 +4,7 @@ import XCTest
 
 final class ActionExecutorWindowOverviewTests: XCTestCase {
   func testNativeLaunchSkipsPermissionHooksAndSystemEvents() async throws {
-    let workspace = TestWorkspace(launchResult: .requestAccepted)
+    let workspace = TestWorkspace(launchResult: .success)
     let systemEvents = TestSystemEventsLauncher()
     let keys = TestKeyEventPoster()
     let executor = ActionExecutor(

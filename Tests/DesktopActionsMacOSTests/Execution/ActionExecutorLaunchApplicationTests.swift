@@ -1,5 +1,4 @@
 import DesktopActions
-import DesktopApplications
 import XCTest
 
 @testable import DesktopActionsMacOS
@@ -7,7 +6,7 @@ import XCTest
 final class ActionExecutorLaunchApplicationTests: XCTestCase {
   func testLaunchApplicationPreservesNonWhitespaceUnicodeFromRust() async throws {
     let name = "\u{200B}Example"
-    let workspace = TestWorkspace(launchResult: .requestAccepted)
+    let workspace = TestWorkspace(launchResult: .success)
     let executor = ActionExecutor(
       dependencies: makeActionExecutorDependencies(workspace: workspace))
 
@@ -32,42 +31,37 @@ final class ActionExecutorLaunchApplicationTests: XCTestCase {
     XCTAssertTrue(targets.isEmpty)
   }
 
-  func testLaunchApplicationMapsAndLogsDesktopApplicationsFailures() async throws {
+  func testNativeLaunchStagesAndLogsResolutionFailures() async throws {
+    let directory = try makeTemporaryDirectory()
+    let missing = directory.appendingPathComponent("missing.app")
+    let invalid = directory.appendingPathComponent("folder")
+    let emptyBundle = directory.appendingPathComponent("empty.app")
+    try FileManager.default.createDirectory(at: invalid, withIntermediateDirectories: false)
+    try FileManager.default.createDirectory(at: emptyBundle, withIntermediateDirectories: false)
     let cases:
       [(
-        ApplicationTargetLaunchError, ActionErrorCode, ActionExecutorConfiguration.LogLevel, String
+        URL, ActionErrorCode, ActionExecutorConfiguration.LogLevel, String
       )] = [
-        (.pathNotFound, .notFound, .error, "Application path does not exist"),
-        (.invalidPath, .invalidInput, .warning, "Application path must point to an .app bundle"),
-        (.unresolved, .notFound, .error, "Unable to resolve application"),
-        (
-          .pathOpenFailed(.invalidApplicationBundleURL), .openFailed, .error,
-          "Failed to launch application at path"
-        ),
-        (
-          .namedOpenFailed(.requestRejected), .openFailed, .error,
-          "Failed to launch application by name"
-        ),
-        (
-          .registeredOpenFailed(.applicationBundleNotFound), .openFailed, .error,
-          "Failed to launch application by bundle identifier"
-        ),
+        (missing, .notFound, .error, "Application path does not exist"),
+        (invalid, .invalidInput, .warning, "Application path must point to an .app bundle"),
+        (emptyBundle, .openFailed, .error, "Failed to launch application at path"),
       ]
-    for (failure, code, level, message) in cases {
+    for (target, code, level, message) in cases {
       let logs = LogRecorder()
-      let workspace = TestWorkspace(launchResult: .failed(failure))
       let executor = ActionExecutor(
         configuration: .init(log: { level, message in logs.record(level, message) }),
-        dependencies: makeActionExecutorDependencies(workspace: workspace))
+        dependencies: makeActionExecutorDependencies(workspace: nil))
 
-      let outcome = try await executor.execute(.launchApplication("Example"))
+      let outcome = try await executor.execute(.launchApplication(target.path))
       guard case .failure(let error) = outcome.finalResult else {
-        XCTFail("Expected failure for \(failure), got: \(outcome.finalResult)")
+        XCTFail("Expected failure for \(target), got: \(outcome.finalResult)")
         continue
       }
-      XCTAssertEqual(error.code, code, "\(failure)")
+      XCTAssertEqual(error.code, code)
       XCTAssertEqual(error.diagnosticMessage, message)
       XCTAssertTrue(logs.contains(level: level, message: message))
+      XCTAssertEqual(outcome.attempts.count, 1)
+      XCTAssertNotNil(outcome.attempts.first?.duration)
     }
   }
 }

@@ -77,7 +77,7 @@ pub unsafe extern "C" fn desktop_actions_macos_perform_subprocess_step(
     {
         let control = unsafe { _control.as_ref() }.map(|control| &control.native);
         let result = macos::action::perform_step(control, _method, report);
-        run.finish_native_step(result);
+        run.finish_native_step(id, result);
         0
     }
     #[cfg(not(target_os = "macos"))]

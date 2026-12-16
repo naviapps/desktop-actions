@@ -22,14 +22,6 @@ extension ActionExecutor {
     failureResult(.permissionDenied(permission), logLevel: .warning)
   }
 
-  func notFoundResult(_ message: String) -> ActionResult {
-    failureResult(.notFound(message), logLevel: .error)
-  }
-
-  func openFailedResult(_ message: String) -> ActionResult {
-    failureResult(.openFailed(message), logLevel: .error)
-  }
-
   func internalErrorResult(_ message: String) -> ActionResult {
     failureResult(.internalError(message), logLevel: .error)
   }

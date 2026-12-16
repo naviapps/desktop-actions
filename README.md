@@ -12,7 +12,7 @@ coverage belongs to its recorded source, platform and test conditions.
 - `crates/core`: the authoritative catalog, action codec, input normalization,
   physical shortcut parser, execution plans, permission metadata, result codecs/reduction and bounded execution state.
 - `crates/ffi`: owned C JSON results, execution handles and macOS keyboard,
-  workspace, window and subprocess adapters.
+  workspace, application, window and subprocess adapters.
 - `Sources`: Swift values, optional SwiftUI inputs and Swift host integration for macOS execution.
 - `crates/windows`: the native Windows adapter.
 - `Artifacts`: SwiftPM native frameworks and their build receipt.
@@ -115,7 +115,7 @@ xcrun clang -std=c17 -mmacosx-version-min=26.0 consumer.c \
   -Xlinker -rpath -Xlinker "$framework_dir" -o consumer
 ```
 
-The C ABI is 20. Keep the header and binary from the same SDK revision. A C client
+The C ABI is 21. Keep the header and binary from the same SDK revision. A C client
 needs neither Rust nor the SDK sources. Use `desktop_actions_inspect` with the
 mode in the header for action plans, catalog previews and permission metadata.
 `desktop_actions_action_is_executable` checks availability without building a
@@ -125,15 +125,21 @@ ordered native prerequisites. On macOS these can be `accessibility`,
 Pass a sanitized failure to `desktop_actions_error_create` as
 `{"appleScriptFailure":{"appleScriptErrorNumber":-600}}` to classify it in Rust.
 After permission and authorization checks, call `desktop_actions_macos_perform_step`
-with the run and claimed step ID for focused-window, keyboard and workspace instructions.
+with the run and claimed step ID for focused-window, keyboard, workspace and frontmost
+application control instructions.
 Workspace instructions cover URL opens, folder opens and Shortcut runs. Use the
-main thread for workspace instructions, focused windows and layout-aware editing.
-Keyboard and workspace instructions require a synchronous cancellation check that
+main thread for workspace instructions, frontmost application control, focused windows
+and layout-aware editing. Keyboard, workspace and application control instructions require a synchronous cancellation check that
 returns one to proceed. The native dispatcher takes operands from the run and
 stages the outcome on a return of zero. Copy any diagnostic message
 before the callback returns. Record the staged outcome with null data and zero
 length, supplying the measured duration. An unavailable editing layout is reported
-as an unsupported action. After the same permission and authorization checks, dispatch
+as an unsupported action. For an application launch, call
+`desktop_actions_macos_begin_application_launch` on the main thread with an owned completion
+context and a synchronous cancellation check. The callback can run inline or on a different
+thread and receives any diagnostic after Rust stages the outcome. Record the staged result
+after completion. A cancelled caller can abandon the run when dispatch returns.
+After the same permission and authorization checks, dispatch
 AppleScript and screen capture on a blocking worker with
 `desktop_actions_macos_perform_subprocess_step`, a run and a single-use subprocess
 control. Cancellation can signal the control concurrently. The call returns after

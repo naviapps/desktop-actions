@@ -3,10 +3,12 @@ use desktop_actions::{
     ActionExecution, ActionRequest, ActionResult, MacosPrerequisite, Method, Step,
 };
 use serde::Serialize;
-use std::sync::Mutex;
+#[cfg(any(target_os = "macos", test))]
+use std::sync::Weak;
+use std::sync::{Arc, Mutex};
 
 /// Owned plan and result reducer. No native effects or callbacks occur under its lock.
-pub struct DesktopActionsActionRun(Mutex<Run>);
+pub struct DesktopActionsActionRun(Arc<Mutex<Run>>);
 
 struct Run {
     execution: ActionExecution,
@@ -38,6 +40,28 @@ fn is_workspace_step(method: &Method) -> bool {
     )
 }
 
+fn is_frontmost_step(method: &Method) -> bool {
+    matches!(
+        method,
+        Method::HideFrontmostApplication {} | Method::TerminateFrontmostApplication {}
+    )
+}
+
+#[cfg(any(target_os = "macos", test))]
+pub(super) struct NativeStepCompletion {
+    run: Weak<Mutex<Run>>,
+    id: u64,
+}
+
+#[cfg(any(target_os = "macos", test))]
+impl NativeStepCompletion {
+    pub(super) fn finish(&self, result: ActionResult) -> bool {
+        self.run
+            .upgrade()
+            .is_some_and(|run| finish_native_step(&run, self.id, result))
+    }
+}
+
 impl DesktopActionsActionRun {
     pub(super) fn take_native_step(
         &self,
@@ -47,13 +71,17 @@ impl DesktopActionsActionRun {
     ) -> Result<Method, NativeClaimError> {
         self.claim_native_step(id, |method| {
             let requires_check = is_workspace_step(method)
+                || is_frontmost_step(method)
                 || matches!(
                     method,
                     Method::KeyEvent { .. }
                         | Method::MacosEditingKey { .. }
                         | Method::SystemKey { .. }
                 );
-            if is_subprocess_step(method) || (requires_check && !has_check) {
+            if is_subprocess_step(method)
+                || matches!(method, Method::LaunchApplication { .. })
+                || (requires_check && !has_check)
+            {
                 return Err(NativeClaimError::InvalidStep);
             }
             let Some(on_main_thread) = on_main_thread else {
@@ -72,6 +100,9 @@ impl DesktopActionsActionRun {
                     }
                     method if is_workspace_step(method) => {
                         Some("native workspace operation requires the main thread")
+                    }
+                    method if is_frontmost_step(method) => {
+                        Some("native application control requires the main thread")
                     }
                     _ => Some("native window operation requires the main thread"),
                 };
@@ -97,6 +128,43 @@ impl DesktopActionsActionRun {
         })
     }
 
+    pub(super) fn take_application_launch(
+        &self,
+        id: u64,
+        on_main_thread: Option<bool>,
+    ) -> Result<Method, NativeClaimError> {
+        self.claim_native_step(id, |method| {
+            if !matches!(method, Method::LaunchApplication { .. }) {
+                return Err(NativeClaimError::InvalidStep);
+            }
+            match on_main_thread {
+                Some(true) => Ok(()),
+                Some(false) => Err(NativeClaimError::Unavailable(
+                    "native application launch requires the main thread",
+                )),
+                None => Err(NativeClaimError::Unavailable(
+                    "This instruction requires macOS.",
+                )),
+            }
+        })
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(super) fn restore_application_launch(&self, id: u64, value: String) {
+        let mut run = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        assert_eq!(run.execution.pending_step_id(), Some(id));
+        assert!(matches!(run.native_step, Some(NativeStep::Running)));
+        run.native_step = Some(NativeStep::Ready(Method::LaunchApplication { value }));
+    }
+
+    #[cfg(any(target_os = "macos", test))]
+    pub(super) fn native_completion(&self, id: u64) -> NativeStepCompletion {
+        NativeStepCompletion {
+            run: Arc::downgrade(&self.0),
+            id,
+        }
+    }
+
     fn claim_native_step(
         &self,
         id: u64,
@@ -116,11 +184,20 @@ impl DesktopActionsActionRun {
         Ok(method)
     }
 
-    pub(super) fn finish_native_step(&self, result: ActionResult) {
-        let mut run = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        debug_assert!(matches!(run.native_step, Some(NativeStep::Running)));
-        run.native_step = Some(NativeStep::Finished(result));
+    pub(super) fn finish_native_step(&self, id: u64, result: ActionResult) {
+        assert!(finish_native_step(&self.0, id, result));
     }
+}
+
+fn finish_native_step(run: &Mutex<Run>, id: u64, result: ActionResult) -> bool {
+    let mut run = run.lock().unwrap_or_else(|e| e.into_inner());
+    if run.execution.pending_step_id() != Some(id)
+        || !matches!(run.native_step, Some(NativeStep::Running))
+    {
+        return false;
+    }
+    run.native_step = Some(NativeStep::Finished(result));
+    true
 }
 
 /// Platform 0 selects macOS and 1 selects Windows.
@@ -160,10 +237,12 @@ pub unsafe extern "C" fn desktop_actions_run_create(
         },
         _ => return std::ptr::null_mut(),
     };
-    Box::into_raw(Box::new(DesktopActionsActionRun(Mutex::new(Run {
-        execution: run,
-        native_step: None,
-    }))))
+    Box::into_raw(Box::new(DesktopActionsActionRun(Arc::new(Mutex::new(
+        Run {
+            execution: run,
+            native_step: None,
+        },
+    )))))
 }
 /// Claim a step with the ordered native prerequisites to complete before dispatch.
 /// # Safety
@@ -200,9 +279,11 @@ pub unsafe extern "C" fn desktop_actions_run_next(
     if run.execution.platform() == desktop_actions::Platform::Macos {
         let native = is_subprocess_step(&step.method)
             || is_workspace_step(&step.method)
+            || is_frontmost_step(&step.method)
             || matches!(
                 step.method,
-                Method::KeyEvent { .. }
+                Method::LaunchApplication { .. }
+                    | Method::KeyEvent { .. }
                     | Method::MacosEditingKey { .. }
                     | Method::SystemKey { .. }
                     | Method::WindowPlacement { .. }

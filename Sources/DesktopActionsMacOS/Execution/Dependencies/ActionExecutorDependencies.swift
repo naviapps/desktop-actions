@@ -1,7 +1,7 @@
 package struct ActionExecutorDependencies: Sendable {
   let keyEventPoster: (any KeyEventPosting)?
-  let workspace: any WorkspaceControlling
-  let frontmostApplicationController: any FrontmostApplicationControlling
+  let workspace: (any WorkspaceControlling)?
+  let frontmostApplicationController: (any FrontmostApplicationControlling)?
   let appleScriptExecutor: (any AppleScriptExecuting)?
   let systemEventsLauncher: any SystemEventsLaunching
   let screenCaptureProcessRunner: (any ScreenCaptureProcessRunning)?
@@ -10,8 +10,8 @@ package struct ActionExecutorDependencies: Sendable {
 
   package init(
     keyEventPoster: (any KeyEventPosting)?,
-    workspace: any WorkspaceControlling,
-    frontmostApplicationController: any FrontmostApplicationControlling,
+    workspace: (any WorkspaceControlling)?,
+    frontmostApplicationController: (any FrontmostApplicationControlling)?,
     appleScriptExecutor: (any AppleScriptExecuting)?,
     systemEventsLauncher: any SystemEventsLaunching,
     screenCaptureProcessRunner: (any ScreenCaptureProcessRunning)?,
@@ -33,8 +33,8 @@ extension ActionExecutorDependencies {
   static var live: Self {
     .init(
       keyEventPoster: nil,
-      workspace: LiveWorkspace(),
-      frontmostApplicationController: LiveFrontmostApplicationController(),
+      workspace: nil,
+      frontmostApplicationController: nil,
       appleScriptExecutor: nil,
       systemEventsLauncher: LiveSystemEventsLauncher.shared,
       screenCaptureProcessRunner: nil,

@@ -33,7 +33,7 @@ final class NativeStepTests: XCTestCase {
     let id = try XCTUnwrap(context.next()).id
     let task = Task { @MainActor in
       withUnsafeCurrentTask { $0?.cancel() }
-      return try ActionExecutor.performWorkspaceStep(context: context, id: id)
+      return try ActionExecutor.performMainThreadStep(context: context, id: id)
     }
     do {
       _ = try await task.value
@@ -42,7 +42,7 @@ final class NativeStepTests: XCTestCase {
       XCTAssertTrue(error is CancellationError)
     }
 
-    let outcome = try ActionExecutor.performWorkspaceStep(context: context, id: id)
+    let outcome = try ActionExecutor.performMainThreadStep(context: context, id: id)
     XCTAssertNil(outcome.result)
     XCTAssertEqual(outcome.diagnostic?.message, "Folder does not exist")
     guard outcome.result == nil else { return }
@@ -50,5 +50,53 @@ final class NativeStepTests: XCTestCase {
     XCTAssertNil(context.next())
     XCTAssertEqual(
       context.report().outcome.finalResult, .failure(.notFound("Folder does not exist")))
+  }
+
+  @MainActor
+  func testCancelledFrontmostDispatchStagesFailureWithoutControllingAnApplication() async throws {
+    let cases: [(ActionMethod, String)] = [
+      (.hideFrontmostApplication, "Failed to hide frontmost application"),
+      (.terminateFrontmostApplication, "Failed to terminate frontmost application"),
+    ]
+    for (method, message) in cases {
+      let context = ActionExecutionContext(plan: .init(steps: [.init(method: method)]))
+      let id = try XCTUnwrap(context.next()).id
+      let task = Task { @MainActor in
+        withUnsafeCurrentTask { $0?.cancel() }
+        return context.performNativeStep(id: id)
+      }
+      let outcome = await task.value
+      XCTAssertNil(outcome.result)
+      XCTAssertEqual(outcome.diagnostic?.isWarning, false)
+      XCTAssertEqual(outcome.diagnostic?.message, message)
+      context.record(outcome.result, id: id, duration: .seconds(1))
+      XCTAssertNil(context.next())
+      XCTAssertEqual(context.report().outcome.finalResult, .failure(.internalError(message)))
+    }
+  }
+
+  @MainActor
+  func testCancelledApplicationLaunchCanBeRetriedWithoutAStagedOutcome() async throws {
+    let missing = try makeTemporaryDirectory().appendingPathComponent("missing.app")
+    let context = ActionExecutionContext(action: .launchApplication(missing.path))
+    let id = try XCTUnwrap(context.next()).id
+    let task = Task { @MainActor in
+      withUnsafeCurrentTask { $0?.cancel() }
+      return try await context.performApplicationLaunch(id: id)
+    }
+    do {
+      _ = try await task.value
+      XCTFail("Cancelled launch must throw")
+    } catch {
+      XCTAssertTrue(error is CancellationError)
+    }
+
+    let outcome = try await context.performApplicationLaunch(id: id)
+    XCTAssertNil(outcome.result)
+    XCTAssertEqual(outcome.diagnostic?.message, "Application path does not exist")
+    context.record(outcome.result, id: id, duration: .seconds(1))
+    XCTAssertNil(context.next())
+    XCTAssertEqual(
+      context.report().outcome.finalResult, .failure(.notFound("Application path does not exist")))
   }
 }

@@ -122,8 +122,10 @@ capture settings instead of requiring a caller-supplied file path.
 `closeForegroundWindow` presses the captured Accessibility window's native close
 button through the Rust Window Management adapter. Missing close support
 returns a failure without sending a keyboard shortcut or terminating the application.
-The application retains save prompts and may refuse the request. `quitFrontmostApplication`
-uses DesktopApplications for an application-wide graceful termination request instead.
+The application retains save prompts and may refuse the request. The Rust
+Desktop Applications adapter captures and revalidates the frontmost process identity
+for `hideFrontmostApplication` and `quitFrontmostApplication`. A missing frontmost
+application is skipped. Quit requests application-wide graceful termination.
 
 `toggleFocusedWindowFullScreen` reads and changes the captured window's native
 full-screen state through the Rust Window Management adapter. An absent focused window is skipped;
@@ -140,8 +142,9 @@ to Rust before the workspace open. Rust expands and checks folder paths,
 encodes Shortcut names in the `shortcuts://run-shortcut` URL, and stages the
 result in the action run. Success means AppKit accepted the open request.
 
-Desktop Applications owns application target resolution, bundle validation
-and opening. Desktop Actions maps those outcomes to action results.
+The Rust Desktop Applications adapter resolves application targets, validates bundles and
+submits configured AppKit opens. Rust stages the launch result for the outstanding
+step, and Swift awaits completion, copies diagnostics and stops waiting when cancelled.
 
 DesktopActionsMacOS owns the default live macOS executor for DesktopActions actions,
 including AppKit, Core Graphics, AppleScript, Shortcuts URL, screen capture, and

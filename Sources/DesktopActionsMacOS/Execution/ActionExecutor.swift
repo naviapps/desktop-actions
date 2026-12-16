@@ -124,14 +124,24 @@ public actor ActionExecutor {
       }
       return try checkedNativeStepResult(await context.performSubprocessStep(id: next.id))
     case .openURL, .openFolder, .runShortcut:
-      let outcome = try await Self.performWorkspaceStep(context: context, id: next.id)
+      let outcome = try await Self.performMainThreadStep(context: context, id: next.id)
       return try checkedNativeStepResult(outcome)
     case .launchApplication(let value):
-      return try await executeLaunchApplication(value)
-    case .hideFrontmostApplication:
-      return try await executeHideFrontmostApplication()
-    case .terminateFrontmostApplication:
-      return try await executeTerminateFrontmostApplication()
+      if let workspace = dependencies.workspace {
+        return try checkedNativeStepResult(
+          (try await workspace.launchApplication(value), nil), warningCode: .invalidInput)
+      }
+      return try checkedNativeStepResult(await context.performApplicationLaunch(id: next.id))
+    case .hideFrontmostApplication, .terminateFrontmostApplication:
+      if let controller = dependencies.frontmostApplicationController {
+        let result =
+          next.step.method == .hideFrontmostApplication
+          ? await controller.hideFrontmostApplication()
+          : await controller.terminateFrontmostApplication()
+        return try checkedNativeStepResult((result, nil))
+      }
+      return try checkedNativeStepResult(
+        await Self.performMainThreadStep(context: context, id: next.id))
     case .lockSession, .toggleDesktop, .windowsPhysicalKey:
       return failureResult(
         .unsupportedAction("This instruction requires Windows."), logLevel: .warning)
@@ -143,6 +153,14 @@ public actor ActionExecutor {
     case .windowing(let execution):
       return try await executeWindowing(execution, context: context, id: next.id)
     }
+  }
+
+  @MainActor
+  static func performMainThreadStep(context: ActionExecutionContext, id: UInt64)
+    throws(CancellationError) -> ActionExecutionContext.NativeOutcome
+  {
+    guard !Task.isCancelled else { throw CancellationError() }
+    return context.performNativeStep(id: id)
   }
 
   private func prerequisiteFailure(
