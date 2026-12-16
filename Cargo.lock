@@ -67,7 +67,7 @@ dependencies = [
 [[package]]
 name = "desktop-applications"
 version = "0.1.0"
-source = "git+https://github.com/naviapps/desktop-applications.git?rev=6785378f90a64eab4099aacf2292af25c87c2a4c#6785378f90a64eab4099aacf2292af25c87c2a4c"
+source = "git+https://github.com/naviapps/desktop-applications.git?rev=3d4d95ca35ba5ffa9254c8b5791e27ef8c95f84e#3d4d95ca35ba5ffa9254c8b5791e27ef8c95f84e"
 dependencies = [
  "serde",
 ]
@@ -75,10 +75,11 @@ dependencies = [
 [[package]]
 name = "desktop-applications-macos"
 version = "0.1.0"
-source = "git+https://github.com/naviapps/desktop-applications.git?rev=6785378f90a64eab4099aacf2292af25c87c2a4c#6785378f90a64eab4099aacf2292af25c87c2a4c"
+source = "git+https://github.com/naviapps/desktop-applications.git?rev=3d4d95ca35ba5ffa9254c8b5791e27ef8c95f84e#3d4d95ca35ba5ffa9254c8b5791e27ef8c95f84e"
 dependencies = [
  "block2",
  "desktop-applications",
+ "dispatch2",
  "libc",
  "objc2",
  "objc2-app-kit",
@@ -89,7 +90,7 @@ dependencies = [
 [[package]]
 name = "desktop-applications-windows"
 version = "0.1.0"
-source = "git+https://github.com/naviapps/desktop-applications.git?rev=6785378f90a64eab4099aacf2292af25c87c2a4c#6785378f90a64eab4099aacf2292af25c87c2a4c"
+source = "git+https://github.com/naviapps/desktop-applications.git?rev=3d4d95ca35ba5ffa9254c8b5791e27ef8c95f84e#3d4d95ca35ba5ffa9254c8b5791e27ef8c95f84e"
 dependencies = [
  "desktop-applications",
  "serde",
