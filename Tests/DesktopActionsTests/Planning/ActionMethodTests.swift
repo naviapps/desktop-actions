@@ -1,4 +1,5 @@
 import DesktopActions
+import Foundation
 import XCTest
 
 final class ActionMethodTests: XCTestCase {
@@ -69,6 +70,23 @@ final class ActionMethodTests: XCTestCase {
         "Unexpected preparation for \(expectation.method)"
       )
     }
+  }
+
+  func testPublicWindowMethodDecodingAppliesDefaultsAndRejectsUnknownRequestFields() throws {
+    let decoder = JSONDecoder()
+    let placement = Data(
+      #"{"kind":"window-placement","request":{"placement":{"kind":"fill"},"inset":-8}}"#.utf8)
+    let move = Data(#"{"kind":"window-move","request":{"direction":"next"}}"#.utf8)
+    let invalid = Data(
+      #"{"kind":"window-move","request":{"direction":"next","unknown":false}}"#.utf8)
+
+    XCTAssertEqual(
+      try decoder.decode(ActionMethod.self, from: placement),
+      .windowing(.placeFocusedWindow(.init(placement: .fill))))
+    XCTAssertEqual(
+      try decoder.decode(ActionMethod.self, from: move),
+      .windowing(.moveFocusedWindow(.init(direction: .next))))
+    XCTAssertThrowsError(try decoder.decode(ActionMethod.self, from: invalid))
   }
 
   func testActionModifierRawValuesAreCanonical() {

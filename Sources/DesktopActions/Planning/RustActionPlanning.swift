@@ -10,7 +10,7 @@ enum RustActionPlanning {
   private struct Report: Decodable {
     let platform: ActionPlatform
     let isExecutable: Bool
-    let steps: [ActionStep]
+    let steps: [ActionStep.Projection]
     let permissions: ActionPermissionSet
     let hints: [ActionPermissionHint]
   }
@@ -50,7 +50,7 @@ enum RustActionPlanning {
     precondition(report.platform == platform, "Native action plan targets another platform")
     return .init(
       platform: report.platform,
-      steps: report.steps,
+      steps: report.steps.map(\.step),
       metadata: .init(
         isExecutable: report.isExecutable, permissions: report.permissions, hints: report.hints))
   }

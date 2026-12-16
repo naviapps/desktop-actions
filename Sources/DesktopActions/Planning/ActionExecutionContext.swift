@@ -13,8 +13,14 @@ package final class ActionExecutionContext: @unchecked Sendable {
 
   package struct Next: Decodable {
     package let id: UInt64
-    package let step: ActionStep
+    private let nativeStep: ActionStep.Projection
+    package var step: ActionStep { nativeStep.step }
     package let prerequisites: [Prerequisite]
+
+    private enum CodingKeys: String, CodingKey {
+      case id, prerequisites
+      case nativeStep = "step"
+    }
   }
   package struct Report: Decodable {
     // The reducer already validated each attempt and produced the final result.

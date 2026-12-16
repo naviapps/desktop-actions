@@ -1,5 +1,5 @@
 import Foundation
-import WindowManagement
+@_spi(ValidatedNativeProjection) import WindowManagement
 
 extension ActionInput {
   /// Decodes tagged input through the shared Rust normalization boundary.
@@ -24,18 +24,20 @@ extension ActionInput {
       self.input = input
     }
 
+    // Only decode projections after Rust has normalized the tagged input.
     init(from decoder: any Decoder) throws {
       let container = try decoder.container(keyedBy: CodingKeys.self)
       switch try container.decode(ActionInputShape.self, forKey: .shape) {
       case .string:
         input = try .string(container.decode(String.self, forKey: .value))
       case .windowPlacement:
-        // Keep the established handling of signed zero in window coordinates.
+        // The wire round trip preserves the tagged codec's conversion of -0.0 to 0.0.
         let value = try container.decode(ActionWireValue.self, forKey: .value)
-        input = try .windowPlacement(value.decode(WindowPlacementRequest.self))
+        input = try .windowPlacement(value.decode(PlacementProjection.self).request)
       case .windowMove:
-        let value = try container.decode(ActionWireValue.self, forKey: .value)
-        input = try .windowMove(value.decode(WindowMoveRequest.self))
+        input = try .windowMove(
+          WindowMoveRequest.projectNormalizedRequest(
+            from: container.superDecoder(forKey: .value)))
       case .none:
         throw ActionCodecError.invalidData("Input-free actions do not carry ActionInput.")
       }
@@ -50,6 +52,14 @@ extension ActionInput {
         try container.encode(ActionWireValue.project(request), forKey: .value)
       case .windowMove(let request):
         try container.encode(ActionWireValue.project(request), forKey: .value)
+      }
+    }
+
+    private struct PlacementProjection: Decodable {
+      let request: WindowPlacementRequest
+
+      init(from decoder: any Decoder) throws {
+        request = try WindowPlacementRequest.projectNormalizedRequest(from: decoder)
       }
     }
   }

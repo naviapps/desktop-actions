@@ -269,6 +269,10 @@ impl Plan {
                     step.method = invalid("Invalid lowercase macOS editing key");
                     continue;
                 }
+                Method::WindowPlacement { request } => {
+                    *request = request.normalized();
+                    continue;
+                }
                 Method::OpenUrl { value } => (TextMethod::OpenUrl, value),
                 Method::OpenFolder { value } => (TextMethod::OpenFolder, value),
                 Method::LaunchApplication { value } => (TextMethod::LaunchApplication, value),

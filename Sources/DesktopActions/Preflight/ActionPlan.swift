@@ -8,6 +8,20 @@ public struct ActionStep: Codable, Sendable, Equatable, Hashable {
     self.method = method
     self.isFallback = isFallback
   }
+
+  private enum CodingKeys: String, CodingKey { case method, isFallback }
+
+  // Plan and run output both contain steps with window requests normalized by Rust.
+  struct Projection: Decodable {
+    let step: ActionStep
+
+    init(from decoder: Decoder) throws {
+      let fields = try decoder.container(keyedBy: CodingKeys.self)
+      step = try .init(
+        method: .init(from: fields.superDecoder(forKey: .method), normalizedWindowRequests: true),
+        isFallback: fields.decode(Bool.self, forKey: .isFallback))
+    }
+  }
 }
 
 /// The instructions and permission metadata selected by Rust for one native adapter.

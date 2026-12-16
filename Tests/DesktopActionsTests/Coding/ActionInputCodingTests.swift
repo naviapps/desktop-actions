@@ -17,8 +17,23 @@ final class ActionInputCodingTests: XCTestCase {
     ]
     for (input, expected) in cases {
       let encoded = try JSONEncoder().encode(input)
+      XCTAssertEqual(try ActionCodec.decodeInput(encoded), expected)
       let decoded = try JSONDecoder().decode(ActionInput.self, from: encoded)
       XCTAssertEqual(decoded, expected)
+    }
+  }
+
+  func testTaggedWindowInputsProjectRustDefaults() throws {
+    let placement = Data(
+      #"{"shape":"window-placement","value":{"placement":{"kind":"fill"}}}"#.utf8)
+    let move = Data(#"{"shape":"window-move","value":{"direction":"previous"}}"#.utf8)
+    let cases: [(wire: Data, expected: ActionInput)] = [
+      (placement, .windowPlacement(.init(placement: .fill))),
+      (move, .windowMove(.init(direction: .previous))),
+    ]
+    for (wire, expected) in cases {
+      XCTAssertEqual(try ActionCodec.decodeInput(wire), expected)
+      XCTAssertEqual(try JSONDecoder().decode(ActionInput.self, from: wire), expected)
     }
   }
 
@@ -46,13 +61,24 @@ final class ActionInputCodingTests: XCTestCase {
   func testNestedCodecProjectsNativeErrorsAtTheCallerPath() {
     struct Container: Codable { let input: ActionInput }
 
-    let data = Data(#"{"input":{"shape":"string","value":" "}}"#.utf8)
-    XCTAssertThrowsError(try JSONDecoder().decode(Container.self, from: data)) {
-      guard case DecodingError.dataCorrupted(let context) = $0 else {
-        return XCTFail("Expected a data-corrupted error from the Rust codec.")
+    let malformedInputs = [
+      #"{"shape":"string","value":" "}"#,
+      #"{"shape":"window-move","value":{"direction":"previous","preservesRelativePosition":0}}"#,
+    ]
+    for input in malformedInputs {
+      XCTAssertThrowsError(try ActionCodec.decodeInput(Data(input.utf8))) {
+        guard case ActionCodecError.invalidData = $0 else {
+          return XCTFail("Expected an invalid-data error from the Rust codec.")
+        }
       }
-      XCTAssertEqual(context.codingPath.map(\.stringValue), ["input"])
-      XCTAssertTrue(context.underlyingError is ActionCodecError)
+      let data = Data(#"{"input":\#(input)}"#.utf8)
+      XCTAssertThrowsError(try JSONDecoder().decode(Container.self, from: data)) {
+        guard case DecodingError.dataCorrupted(let context) = $0 else {
+          return XCTFail("Expected a data-corrupted error from the Rust codec.")
+        }
+        XCTAssertEqual(context.codingPath.map(\.stringValue), ["input"])
+        XCTAssertTrue(context.underlyingError is ActionCodecError)
+      }
     }
     XCTAssertThrowsError(try JSONEncoder().encode(Container(input: .string(" ")))) {
       guard case EncodingError.invalidValue(let value, let context) = $0 else {

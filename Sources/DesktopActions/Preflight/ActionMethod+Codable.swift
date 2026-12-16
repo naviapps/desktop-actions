@@ -1,4 +1,4 @@
-import WindowManagement
+@_spi(ValidatedNativeProjection) import WindowManagement
 
 extension ActionMethod {
   enum Kind: String, Codable {
@@ -29,6 +29,10 @@ extension ActionMethod {
   }
   /// Decodes the tagged native instruction and its payload.
   public init(from decoder: Decoder) throws {
+    try self.init(from: decoder, normalizedWindowRequests: false)
+  }
+
+  init(from decoder: Decoder, normalizedWindowRequests: Bool) throws {
     let c = try decoder.container(keyedBy: Keys.self)
     switch try c.decode(Kind.self, forKey: .kind) {
     case .invalidInput: self = try .invalidInput(c.decode(String.self, forKey: .message))
@@ -64,10 +68,17 @@ extension ActionMethod {
     case .windowToggleFullScreen: self = .windowing(.toggleFocusedWindowFullScreen)
     case .windowClose: self = .windowing(.closeForegroundWindow)
     case .windowPlacement:
-      self = try .windowing(
-        .placeFocusedWindow(c.decode(WindowPlacementRequest.self, forKey: .request)))
+      let request =
+        try normalizedWindowRequests
+        ? WindowPlacementRequest.projectNormalizedRequest(from: c.superDecoder(forKey: .request))
+        : c.decode(WindowPlacementRequest.self, forKey: .request)
+      self = .windowing(.placeFocusedWindow(request))
     case .windowMove:
-      self = try .windowing(.moveFocusedWindow(c.decode(WindowMoveRequest.self, forKey: .request)))
+      let request =
+        try normalizedWindowRequests
+        ? WindowMoveRequest.projectNormalizedRequest(from: c.superDecoder(forKey: .request))
+        : c.decode(WindowMoveRequest.self, forKey: .request)
+      self = .windowing(.moveFocusedWindow(request))
     }
   }
   /// Encodes the tagged native instruction and its payload.

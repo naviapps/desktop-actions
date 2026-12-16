@@ -889,6 +889,46 @@ fn window_movement_plan_wire_preserves_direction_and_position_policy() {
     }
 }
 
+#[test]
+fn supplied_window_placement_is_normalized_before_inspection_and_execution() {
+    use serde_json::json;
+
+    let steps: Vec<Step> = serde_json::from_value(json!([{
+        "method": {
+            "kind": "window-placement",
+            "request": {
+                "placement": {"kind": "centered", "widthRatio": 2.0, "heightRatio": -0.25},
+                "screen": {"kind": "ordered-index", "orderedIndex": -1},
+                "inset": -8.0,
+            },
+        },
+    }]))
+    .unwrap();
+    let expected = json!({
+        "method": {
+            "kind": "window-placement",
+            "request": {
+                "placement": {"kind": "centered", "widthRatio": 1.0, "heightRatio": 0.0},
+                "screen": {"kind": "ordered-index", "orderedIndex": 0},
+                "area": "visible",
+                "inset": 0.0,
+            },
+        },
+        "isFallback": false,
+    });
+
+    for platform in [Platform::Macos, Platform::Windows] {
+        let plan = Plan::from_steps(steps.clone(), platform);
+        assert_eq!(serde_json::to_value(&plan.steps[0]).unwrap(), expected);
+
+        let (_, step) = ActionExecution::from_steps(steps.clone(), platform)
+            .next_step()
+            .unwrap()
+            .unwrap();
+        assert_eq!(step, plan.steps[0]);
+    }
+}
+
 fn assert_window_plan_wire(kind: &str, input: serde_json::Value, request: &serde_json::Value) {
     use serde_json::json;
 
