@@ -510,7 +510,7 @@ checksum = "3a3b425286980a367278453f3b6d28cdcb134b574e5a35824a6ff5eebad50bb6"
 [[package]]
 name = "window-management"
 version = "0.1.0"
-source = "git+https://github.com/naviapps/window-management.git?rev=74c5b90ef5576a1f6bd47e3fc040ec11b8348367#74c5b90ef5576a1f6bd47e3fc040ec11b8348367"
+source = "git+https://github.com/naviapps/window-management.git?rev=298f9ea742d3f176db7f0ab88af62fdbca47a118#298f9ea742d3f176db7f0ab88af62fdbca47a118"
 dependencies = [
  "num-bigint",
  "serde",
@@ -519,7 +519,7 @@ dependencies = [
 [[package]]
 name = "window-management-macos"
 version = "0.1.0"
-source = "git+https://github.com/naviapps/window-management.git?rev=74c5b90ef5576a1f6bd47e3fc040ec11b8348367#74c5b90ef5576a1f6bd47e3fc040ec11b8348367"
+source = "git+https://github.com/naviapps/window-management.git?rev=298f9ea742d3f176db7f0ab88af62fdbca47a118#298f9ea742d3f176db7f0ab88af62fdbca47a118"
 dependencies = [
  "objc2",
  "objc2-app-kit",
@@ -533,7 +533,7 @@ dependencies = [
 [[package]]
 name = "window-management-windows"
 version = "0.1.0"
-source = "git+https://github.com/naviapps/window-management.git?rev=74c5b90ef5576a1f6bd47e3fc040ec11b8348367#74c5b90ef5576a1f6bd47e3fc040ec11b8348367"
+source = "git+https://github.com/naviapps/window-management.git?rev=298f9ea742d3f176db7f0ab88af62fdbca47a118#298f9ea742d3f176db7f0ab88af62fdbca47a118"
 dependencies = [
  "window-management",
  "windows-sys",
