@@ -412,6 +412,29 @@ static void application_launch_contract(void) {
     desktop_actions_run_destroy(run);
 }
 
+static void complete_system_events_launch(void *context) {
+    ++((struct LaunchDispatch *)context)->completions;
+}
+
+static void system_events_launch_contract(void) {
+    struct LaunchDispatch dispatch = {0};
+    assert(desktop_actions_macos_begin_system_events_launch(
+               &dispatch, check_launch, complete_system_events_launch, NULL) == 1);
+    assert(dispatch.releases == 0 && dispatch.completions == 0);
+    assert(desktop_actions_macos_begin_system_events_launch(
+               &dispatch, check_launch, NULL, release_launch) == 1);
+    assert(dispatch.releases == 1 && dispatch.completions == 0);
+#ifdef __APPLE__
+    const uint32_t cancelled_or_unavailable = 3;
+#else
+    const uint32_t cancelled_or_unavailable = 2;
+#endif
+    assert(desktop_actions_macos_begin_system_events_launch(
+               &dispatch, check_launch, complete_system_events_launch, release_launch) ==
+           cancelled_or_unavailable);
+    assert(dispatch.releases == 2 && dispatch.completions == 0);
+}
+
 static void semantic_editing_contract(void) {
     const struct {
         const char *request;
@@ -578,7 +601,7 @@ static void subprocess_step_contract(void) {
 
 int main(void) {
     ordered_sequences();
-    _Static_assert(DESKTOP_ACTIONS_ABI_VERSION == 21u, "The generated header must declare ABI 21");
+    _Static_assert(DESKTOP_ACTIONS_ABI_VERSION == 22u, "The generated header must declare ABI 22");
     assert(desktop_actions_abi_version() == DESKTOP_ACTIONS_ABI_VERSION);
     assert(sizeof(DesktopActionsJsonView) == 32 && offsetof(DesktopActionsJsonView, data) == 16);
     DesktopActionsJson *catalog = desktop_actions_catalog();
@@ -593,6 +616,7 @@ int main(void) {
     action_run_ownership();
     keyboard_dispatch_contract();
     application_launch_contract();
+    system_events_launch_contract();
     result_codecs();
     subprocess_control();
     subprocess_step_contract();

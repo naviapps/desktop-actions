@@ -2,11 +2,13 @@ use super::failure;
 use desktop_actions::{ActionResult, ErrorCode, SkipReason};
 use desktop_applications_macos::{
     ApplicationControl, ApplicationControlError, ApplicationOpeningError, ApplicationOpeningSource,
-    ApplicationOpeningTarget, DEFAULT_APPLICATION_SEARCH_DIRECTORIES, NSWorkspace,
-    control_running_application, frontmost_application, request_application_opening,
-    resolve_application_opening,
+    ApplicationOpeningTarget, DEFAULT_APPLICATION_SEARCH_DIRECTORIES, NSURL, NSWorkspace,
+    NSWorkspaceOpenConfiguration, control_running_application, frontmost_application,
+    request_application_opening, resolve_application_opening,
+    running_applications_with_bundle_identifier,
 };
 use objc2::MainThreadMarker;
+use objc2_foundation::NSString;
 
 pub(in crate::macos) fn control_frontmost(
     main: MainThreadMarker,
@@ -92,6 +94,48 @@ pub(crate) fn launch(
             );
         }
         Err(error) => complete(resolution_failed(error)),
+    }
+    true
+}
+
+pub(crate) fn system_events_is_running() -> bool {
+    !running_applications_with_bundle_identifier("com.apple.systemevents").is_empty()
+}
+
+pub(crate) fn launch_system_events(
+    main: MainThreadMarker,
+    is_cancelled: impl Fn() -> bool,
+    complete: impl Fn() + Send + Sync + 'static,
+) -> bool {
+    let workspace = NSWorkspace::sharedWorkspace();
+    let url = NSURL::fileURLWithPath_isDirectory(
+        &NSString::from_str("/System/Library/CoreServices/System Events.app"),
+        true,
+    );
+    let configuration = NSWorkspaceOpenConfiguration::configuration();
+    configuration.setActivates(false);
+    let opening = resolve_application_opening(
+        main,
+        &workspace,
+        ApplicationOpeningTarget::Bundle {
+            url: &url,
+            expected_identifier: None,
+            configuration: &configuration,
+        },
+        &is_cancelled,
+    );
+    if is_cancelled() || matches!(opening, Err(ApplicationOpeningError::Cancelled)) {
+        return false;
+    }
+    match opening {
+        Ok(opening) => request_application_opening(
+            main,
+            &workspace,
+            opening.url(),
+            opening.configuration(),
+            move |_| complete(),
+        ),
+        Err(_) => complete(),
     }
     true
 }

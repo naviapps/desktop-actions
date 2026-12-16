@@ -5,7 +5,7 @@ import XCTest
 final class ApplicationLaunchRequestTests: XCTestCase {
   @MainActor
   func testNativeApplicationLaunchCompletionCanResumeFromAWorker() async throws {
-    let request = ApplicationLaunchRequest()
+    let request = ApplicationLaunchRequest<ActionExecutionContext.NativeOutcome>()
     let outcome = await withCheckedContinuation { continuation in
       precondition(request.begin(continuation))
       Task.detached {
@@ -28,7 +28,7 @@ final class ApplicationLaunchRequestTests: XCTestCase {
   }
 
   func testCancellationWinsBeforeACompletionArrives() async {
-    let request = ApplicationLaunchRequest()
+    let request = ApplicationLaunchRequest<ActionExecutionContext.NativeOutcome>()
     let outcome = await withCheckedContinuation { continuation in
       precondition(request.begin(continuation))
       request.finish(nil)

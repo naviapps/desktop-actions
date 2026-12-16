@@ -80,7 +80,7 @@ package final class ActionExecutionContext: @unchecked Sendable {
     -> NativeOutcome
   {
     if Task.isCancelled { throw CancellationError() }
-    let request = ApplicationLaunchRequest()
+    let request = ApplicationLaunchRequest<NativeOutcome>()
     let outcome = await withTaskCancellationHandler {
       await withCheckedContinuation { continuation in
         guard request.begin(continuation) else { return }
@@ -176,17 +176,20 @@ func completeApplicationLaunch(
       isWarning: warning != 0,
       message: String(decoding: UnsafeBufferPointer(start: $0, count: count), as: UTF8.self))
   }
-  Unmanaged<ApplicationLaunchRequest>.fromOpaque(context).takeUnretainedValue()
+  Unmanaged<ApplicationLaunchRequest<ActionExecutionContext.NativeOutcome>>
+    .fromOpaque(context).takeUnretainedValue()
     .finish((nil, diagnostic))
 }
 
 func releaseApplicationLaunch(_ context: UnsafeMutableRawPointer?) {
-  if let context { Unmanaged<ApplicationLaunchRequest>.fromOpaque(context).release() }
+  if let context {
+    Unmanaged<ApplicationLaunchRequest<ActionExecutionContext.NativeOutcome>>
+      .fromOpaque(context).release()
+  }
 }
 
 /// Resolves the wait once without retaining a cancelled continuation in the AppKit callback.
-final class ApplicationLaunchRequest: Sendable {
-  private typealias Outcome = ActionExecutionContext.NativeOutcome
+final class ApplicationLaunchRequest<Outcome: Sendable>: Sendable {
   private enum State {
     case ready
     case waiting(CheckedContinuation<Outcome?, Never>)
@@ -195,9 +198,7 @@ final class ApplicationLaunchRequest: Sendable {
 
   private let state = Mutex(State.ready)
 
-  func begin(_ continuation: CheckedContinuation<ActionExecutionContext.NativeOutcome?, Never>)
-    -> Bool
-  {
+  func begin(_ continuation: CheckedContinuation<Outcome?, Never>) -> Bool {
     let started = state.withLock { state in
       switch state {
       case .ready:
@@ -213,7 +214,7 @@ final class ApplicationLaunchRequest: Sendable {
     return started
   }
 
-  func finish(_ outcome: ActionExecutionContext.NativeOutcome?) {
+  func finish(_ outcome: Outcome?) {
     let continuation = state.withLock { state -> CheckedContinuation<Outcome?, Never>? in
       defer { state = .finished }
       guard case .waiting(let continuation) = state else { return nil }

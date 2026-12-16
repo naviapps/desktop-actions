@@ -1,11 +1,6 @@
-import AppKit
-import DesktopApplicationsMacOS
 import Foundation
 
 package actor SystemEventsLaunchCoordinator {
-  private static let appURL = URL(
-    fileURLWithPath: "/System/Library/CoreServices/System Events.app")
-  static let bundleIdentifier = "com.apple.systemevents"
   private static let maxRunningChecks = 20
   private static let runningCheckInterval: UInt64 = 50_000_000
 
@@ -87,14 +82,5 @@ package actor SystemEventsLaunchCoordinator {
     guard !Task.isCancelled else { return false }
     let running = await isRunning()
     return !Task.isCancelled && running
-  }
-
-  @MainActor
-  static func launchSystemEvents() async {
-    let configuration = NSWorkspace.OpenConfiguration()
-    configuration.activates = false
-
-    _ = try? await ApplicationManager().openApplication(
-      at: Self.appURL, configuration: configuration)
   }
 }

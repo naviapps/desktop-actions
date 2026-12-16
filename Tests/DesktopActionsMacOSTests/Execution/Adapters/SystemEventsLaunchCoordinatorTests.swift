@@ -95,7 +95,7 @@ final class SystemEventsLaunchCoordinatorTests: XCTestCase {
     let selection = URL(fileURLWithPath: selectionPath).resolvingSymlinksInPath()
     let source = selection.deletingLastPathComponent()
     let workspace = source.deletingLastPathComponent()
-    guard selection.lastPathComponent == ".navi-ci-source-files.json",
+    guard selection.lastPathComponent == ".vm-runner-source-files.json",
       source.lastPathComponent == "source",
       workspace.deletingLastPathComponent().path
         == URL(fileURLWithPath: "/tmp")
@@ -119,7 +119,7 @@ final class SystemEventsLaunchCoordinatorTests: XCTestCase {
       return XCTFail("The native probe requires a virtual Mac")
     }
 
-    let bundle = SystemEventsLaunchCoordinator.bundleIdentifier
+    let bundle = "com.apple.systemevents"
     func running() -> Bool {
       NSRunningApplication.runningApplications(withBundleIdentifier: bundle)
         .contains { !$0.isTerminated }

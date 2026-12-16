@@ -22,10 +22,7 @@ let package = Package(
     ),
     .library(name: "DesktopActionsSwiftUI", targets: ["DesktopActionsSwiftUI"]),
   ],
-  dependencies: [
-    dependency("desktop-applications", environment: "DESKTOP_APPLICATIONS_PACKAGE_PATH"),
-    dependency("window-management", environment: "WINDOW_MANAGEMENT_PACKAGE_PATH"),
-  ],
+  dependencies: [dependency("window-management", environment: "WINDOW_MANAGEMENT_PACKAGE_PATH")],
   targets: [
     .binaryTarget(name: "CDesktopActions", path: "Artifacts/CDesktopActions.xcframework"),
     .target(
@@ -36,10 +33,7 @@ let package = Package(
     ),
     .target(
       name: "DesktopActionsMacOS",
-      dependencies: [
-        .product(name: "DesktopApplicationsMacOS", package: "desktop-applications"),
-        "DesktopActions",
-      ]
+      dependencies: ["DesktopActions"]
     ),
     .target(name: "DesktopActionsSwiftUI", dependencies: ["DesktopActions"]),
     .testTarget(

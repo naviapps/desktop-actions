@@ -1,4 +1,4 @@
-import DesktopApplicationsMacOS
+import DesktopActions
 
 final class LiveSystemEventsLauncher: SystemEventsLaunching {
   static let shared = LiveSystemEventsLauncher()
@@ -7,14 +7,10 @@ final class LiveSystemEventsLauncher: SystemEventsLaunching {
 
   init(
     isRunning: @escaping @Sendable () async -> Bool = {
-      await MainActor.run {
-        !ApplicationManager().runningApplications(
-          bundleIdentifier: SystemEventsLaunchCoordinator.bundleIdentifier
-        ).isEmpty
-      }
+      await MainActor.run { NativeSystemEvents.isRunning() }
     },
     launch: @escaping @Sendable () async -> Void = {
-      await SystemEventsLaunchCoordinator.launchSystemEvents()
+      await NativeSystemEvents.launch()
     },
     sleep: @escaping @Sendable (UInt64) async -> Void = { nanoseconds in
       try? await Task.sleep(nanoseconds: nanoseconds)

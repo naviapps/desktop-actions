@@ -44,8 +44,7 @@ gesture matching and product UI.
 Check out the desired DesktopActions revision in a sibling directory. Install the
 [development tools](#development-and-validation) and run
 `mise run prepare-native` in the SDK checkout. This builds the universal
-DesktopActions framework and prepares DesktopApplications and WindowManagement
-at the revisions in `Cargo.lock`.
+DesktopActions framework and prepares WindowManagement at the revision in `Cargo.lock`.
 
 Use a local SwiftPM dependency to select `DesktopActions`, `DesktopActionsMacOS`
 or `DesktopActionsSwiftUI`. This example selects all three products and uses
@@ -115,13 +114,15 @@ xcrun clang -std=c17 -mmacosx-version-min=26.0 consumer.c \
   -Xlinker -rpath -Xlinker "$framework_dir" -o consumer
 ```
 
-The C ABI is 21. Keep the header and binary from the same SDK revision. A C client
+The C ABI is 22. Keep the header and binary from the same SDK revision. A C client
 needs neither Rust nor the SDK sources. Use `desktop_actions_inspect` with the
 mode in the header for action plans, catalog previews and permission metadata.
 `desktop_actions_action_is_executable` checks availability without building a
 plan or returning JSON. `desktop_actions_run_next` returns the claimed step and its
 ordered native prerequisites. On macOS these can be `accessibility`,
 `synthetic-key-events`, `start-system-events`, `automation` and `screen-recording`.
+For `start-system-events`, the C adapter provides main-thread running status and a
+nonactivating open of the system bundle. Hosts own waiting and cancellation.
 Pass a sanitized failure to `desktop_actions_error_create` as
 `{"appleScriptFailure":{"appleScriptErrorNumber":-600}}` to classify it in Rust.
 After permission and authorization checks, call `desktop_actions_macos_perform_step`
@@ -283,11 +284,10 @@ mise run check
 ```
 
 `mise install` may download tools. Select Xcode with `DEVELOPER_DIR` when needed.
-For local host development, use `DESKTOP_APPLICATIONS_PACKAGE_PATH` and
-`WINDOW_MANAGEMENT_PACKAGE_PATH` to share the host's prepared SDK checkouts.
-The default checkouts reuse verified frameworks without fetching their Cargo
-dependencies. For an absent or stale framework, preparation uses the dependency's
-own pinned Rust toolchain and SDK Tooling producer.
+For local host development, use `WINDOW_MANAGEMENT_PACKAGE_PATH` to share the host's
+prepared Window Management checkout. The default checkout reuses verified frameworks
+without fetching its Cargo dependencies. For an absent or stale framework, preparation
+uses the dependency's pinned Rust toolchain and SDK Tooling producer.
 Set `SDK_MACOS_FRAMEWORK_CACHE` to the absolute path of a private local
 directory to share verified framework builds with other local consumers.
 Local preparation uses the cache when the dependency and build inputs match.

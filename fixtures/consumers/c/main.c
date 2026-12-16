@@ -26,7 +26,7 @@ static void copy_success(DesktopActionsJson *owner, char *response) {
 }
 
 int main(void) {
-    _Static_assert(DESKTOP_ACTIONS_ABI_VERSION == 21U, "The installed header must declare ABI 21");
+    _Static_assert(DESKTOP_ACTIONS_ABI_VERSION == 22U, "The installed header must declare ABI 22");
     assert(desktop_actions_abi_version() == DESKTOP_ACTIONS_ABI_VERSION);
 
     char response[RESPONSE_CAPACITY];

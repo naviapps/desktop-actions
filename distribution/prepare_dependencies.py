@@ -12,7 +12,6 @@ from sdk_tooling.manifest import macos_artifacts
 from sdk_tooling.workspaces import temporary_workspace
 
 from distribution.sources import (
-    DESKTOP_APPLICATIONS,
     WINDOW_MANAGEMENT,
     fetch_revision,
     locked_revision,
@@ -72,8 +71,7 @@ def main():
     cache = local_cache(directory) if directory else None
     root = Path(__file__).resolve().parents[1]
     with build_lock(root / ".deps"):
-        for name in (DESKTOP_APPLICATIONS, WINDOW_MANAGEMENT):
-            prepare_dependency(root, name, cache=cache)
+        prepare_dependency(root, WINDOW_MANAGEMENT, cache=cache)
 
 
 if __name__ == "__main__":
