@@ -72,13 +72,13 @@ final class ActionExecutorWindowingTests: XCTestCase {
         }),
         log: { _, _ in logs.record() }),
       dependencies: makeActionExecutorDependencies(keyEventPoster: keys))
-    let task = Task {
-      try await executor.execute(
-        plan: Self.planWithFallback,
-        beforeStep: {
-          if requests.invocationCount > 0 { withUnsafeCurrentTask { $0?.cancel() } }
-          return true
-        })
+    let plan = Self.planWithFallback
+    let beforeStep: @Sendable () async -> Bool = {
+      if requests.invocationCount > 0 { withUnsafeCurrentTask { $0?.cancel() } }
+      return true
+    }
+    let task = Task { @Sendable in
+      try await executor.execute(plan: plan, beforeStep: beforeStep)
     }
 
     do {
