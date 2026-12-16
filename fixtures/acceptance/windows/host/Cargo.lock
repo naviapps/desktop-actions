@@ -60,7 +60,7 @@ dependencies = [
 [[package]]
 name = "desktop-applications"
 version = "0.1.0"
-source = "git+https://github.com/naviapps/desktop-applications.git?rev=b6320add9a0b341e73352976d3170dde75cbeea4#b6320add9a0b341e73352976d3170dde75cbeea4"
+source = "git+https://github.com/naviapps/desktop-applications.git?rev=3a8e66bf4a7af5d35c4e0cb2c0b4e5aaf9ca2fb2#3a8e66bf4a7af5d35c4e0cb2c0b4e5aaf9ca2fb2"
 dependencies = [
  "serde",
 ]
@@ -68,7 +68,7 @@ dependencies = [
 [[package]]
 name = "desktop-applications-windows"
 version = "0.1.0"
-source = "git+https://github.com/naviapps/desktop-applications.git?rev=b6320add9a0b341e73352976d3170dde75cbeea4#b6320add9a0b341e73352976d3170dde75cbeea4"
+source = "git+https://github.com/naviapps/desktop-applications.git?rev=3a8e66bf4a7af5d35c4e0cb2c0b4e5aaf9ca2fb2#3a8e66bf4a7af5d35c4e0cb2c0b4e5aaf9ca2fb2"
 dependencies = [
  "desktop-applications",
  "serde",
