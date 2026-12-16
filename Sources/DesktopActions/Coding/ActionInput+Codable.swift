@@ -49,9 +49,13 @@ extension ActionInput {
       switch input {
       case .string(let text): try container.encode(text, forKey: .value)
       case .windowPlacement(let request):
-        try container.encode(ActionWireValue.project(request), forKey: .value)
+        let wire = try JSONDecoder().decode(
+          ActionWireValue.self, from: WindowRequestCodec.encode(request))
+        try container.encode(wire, forKey: .value)
       case .windowMove(let request):
-        try container.encode(ActionWireValue.project(request), forKey: .value)
+        let wire = try JSONDecoder().decode(
+          ActionWireValue.self, from: WindowRequestCodec.encode(request))
+        try container.encode(wire, forKey: .value)
       }
     }
 

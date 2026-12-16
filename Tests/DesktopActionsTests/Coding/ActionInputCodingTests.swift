@@ -58,6 +58,29 @@ final class ActionInputCodingTests: XCTestCase {
     }
   }
 
+  func testEncodingTaggedPlacementAndMetadataKeepsCoordinatePrecision() throws {
+    struct TaggedPlacement: Decodable { let value: WindowPlacementRequest }
+    struct Parameter: Decodable { let exampleInput: TaggedPlacement }
+
+    let request = WindowPlacementRequest(
+      placement: .fill, display: .point(.init(x: -0.0, y: 1.2345678901234567)))
+    let input = ActionInput.windowPlacement(request)
+    let parameter = try XCTUnwrap(
+      ActionInputParameter(name: "window", description: "Window target.", exampleInput: input))
+    let encoder = JSONEncoder()
+    let decoder = JSONDecoder()
+    let encodedInput = try decoder.decode(TaggedPlacement.self, from: encoder.encode(input))
+    let encodedParameter = try decoder.decode(Parameter.self, from: encoder.encode(parameter))
+
+    for placement in [encodedInput.value, encodedParameter.exampleInput.value] {
+      guard case .point(let point) = placement.display else {
+        return XCTFail("Expected a placement with a point display target")
+      }
+      XCTAssertEqual(Double(point.x).bitPattern, Double(0).bitPattern)
+      XCTAssertEqual(Double(point.y).bitPattern, Double(1.2345678901234567).bitPattern)
+    }
+  }
+
   func testNestedCodecProjectsNativeErrorsAtTheCallerPath() {
     struct Container: Codable { let input: ActionInput }
 

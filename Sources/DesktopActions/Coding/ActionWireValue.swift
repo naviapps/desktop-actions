@@ -44,9 +44,6 @@ indirect enum ActionWireValue: Codable {
     case .null: try value.encodeNil()
     }
   }
-  static func project<T: Encodable>(_ value: T) throws -> Self {
-    try JSONDecoder().decode(Self.self, from: JSONEncoder().encode(value))
-  }
   func decode<T: Decodable>(_ type: T.Type) throws -> T {
     try JSONDecoder().decode(type, from: JSONEncoder().encode(self))
   }
