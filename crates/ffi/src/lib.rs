@@ -10,7 +10,7 @@ use desktop_actions::{
     ActionInput, ActionKind, ActionRequest, CodecError, CodecErrorCode, ExecutionPool,
     InputDescriptor, InputParameter, Plan, Platform, Step, Terminal, catalog,
 };
-use std::sync::Mutex;
+use std::{ffi::c_void, sync::Mutex};
 
 /// Native ABI version shared by the C header and its consumers.
 pub const DESKTOP_ACTIONS_ABI_VERSION: u32 = 19u32;
@@ -127,10 +127,42 @@ pub unsafe extern "C" fn desktop_actions_text_input_evaluate(
     length: usize,
 ) -> *mut DesktopActionsJson {
     unsafe {
+        desktop_actions_text_input_evaluate_with_directory_lookup(
+            data,
+            length,
+            std::ptr::null(),
+            None,
+        )
+    }
+}
+
+/// Observes a normalized folder path. Return zero for unavailable, nonzero for available.
+/// The UTF-8 bytes are borrowed for the duration of the callback.
+pub type DesktopActionsDirectoryLookup =
+    Option<unsafe extern "C" fn(context: *const c_void, path: *const u8, length: usize) -> u8>;
+
+/// The optional lookup runs synchronously at most once, on the calling thread.
+/// It runs only for a valid folder request with no explicit directory observation.
+///
+/// # Safety
+/// Input must be readable and immutable for length bytes until return. The callback and
+/// its context must be valid for the call. No pointers are retained.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn desktop_actions_text_input_evaluate_with_directory_lookup(
+    data: *const u8,
+    length: usize,
+    context: *const c_void,
+    lookup: DesktopActionsDirectoryLookup,
+) -> *mut DesktopActionsJson {
+    unsafe {
         DesktopActionsJson::with_input(data, length, |bytes| {
             serde_json::from_slice::<desktop_actions::TextInputRequest>(bytes)
                 .ok()
-                .and_then(|request| request.evaluate())
+                .and_then(|request| {
+                    request.evaluate_with_directory_lookup(|path| {
+                        lookup.map(|lookup| lookup(context, path.as_ptr(), path.len()) != 0)
+                    })
+                })
                 .map(|evaluation| serde_json::to_vec(&evaluation).expect("valid input evaluation"))
                 .ok_or_else(invalid_input)
         })

@@ -58,6 +58,12 @@ static void canonical_json(void) {
     desktop_actions_json_destroy(NULL);
 }
 
+static uint8_t missing_directory(const void *context, const uint8_t *path, size_t length) {
+    const char *expected = context;
+    assert(strlen(expected) == length && memcmp(expected, path, length) == 0);
+    return 0;
+}
+
 static void text_input(void) {
     const char *request = "{\"identifier\":\"action.workspace.run-shortcut\",\"value\":\"MORNING\","
                           "\"platform\":\"macos\",\"shortcuts\":[\"Morning\",\"morning\"]}";
@@ -71,6 +77,14 @@ static void text_input(void) {
         "{\"identifier\":\"action.editing.copy\",\"value\":\"draft\",\"platform\":\"macos\"}";
     expect_invalid_input(
         desktop_actions_text_input_evaluate((const uint8_t *)invalid, strlen(invalid)));
+
+    const char *folder = "{\"identifier\":\"action.workspace.open-folder\","
+                         "\"value\":\" /fixture/\\u4f8b \\n\",\"platform\":\"macos\"}";
+    owner = desktop_actions_text_input_evaluate_with_directory_lookup(
+        (const uint8_t *)folder, strlen(folder), "/fixture/\xe4\xbe\x8b", missing_directory);
+    copy = take_json_text(owner, NULL);
+    assert(strstr(copy, "directory-unavailable") && strstr(copy, "\"canConfirm\":false"));
+    free(copy);
 
     const uint8_t padded[] = {
         0xc2, 0xa0, 'c', 'a', 'f', 'e', 0xcc, 0x81, 0, '\n', 0xe2, 0x80, 0x89,

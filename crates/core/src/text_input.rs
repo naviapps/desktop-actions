@@ -41,6 +41,15 @@ pub struct TextInputEvaluation {
 impl TextInputRequest {
     /// Returns None when the identifier is unknown or describes a non-text input form.
     pub fn evaluate(self) -> Option<TextInputEvaluation> {
+        self.evaluate_with_directory_lookup(|_| None)
+    }
+
+    /// Observe the normalized path of a valid folder request if no observation was supplied.
+    /// The lookup runs at most once. None leaves directory availability unobserved.
+    pub fn evaluate_with_directory_lookup(
+        self,
+        lookup: impl FnOnce(&str) -> Option<bool>,
+    ) -> Option<TextInputEvaluation> {
         let descriptor = ActionKind::descriptor_for_identifier(&self.identifier)?;
         if descriptor.input_descriptor.shape != InputShape::String {
             return None;
@@ -73,8 +82,10 @@ impl TextInputRequest {
                 });
             }
             Ok(()) => match descriptor.input_form {
-                InputForm::Folder if self.directory_exists == Some(false) => {
-                    result.issue = Some(TextInputIssue::DirectoryUnavailable);
+                InputForm::Folder => {
+                    if self.directory_exists.or_else(|| lookup(value)) == Some(false) {
+                        result.issue = Some(TextInputIssue::DirectoryUnavailable);
+                    }
                 }
                 InputForm::Shortcut => {
                     if let Some(names) = self

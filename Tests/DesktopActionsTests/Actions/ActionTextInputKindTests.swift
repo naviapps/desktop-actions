@@ -33,6 +33,16 @@ final class ActionTextInputKindTests: XCTestCase {
     XCTAssertEqual(paths, ["/fixture/Example\u{200B}"])
     XCTAssertEqual(result.issue, .directoryUnavailable)
     XCTAssertFalse(result.canConfirm)
+    let available = folder.evaluate(
+      " /fixture/例 \n", platform: .windows,
+      directoryExists: {
+        paths.append($0)
+        return true
+      })
+    XCTAssertEqual(paths, ["/fixture/Example\u{200B}", "/fixture/例"])
+    XCTAssertEqual(available.confirmedValue, "/fixture/例")
+    XCTAssertNil(available.issue)
+    XCTAssertTrue(available.canConfirm)
     _ = folder.evaluate(
       " \n",
       directoryExists: { _ in

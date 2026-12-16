@@ -11,9 +11,25 @@ enum RustActionJSON {
   static func catalog<T: Decodable>(_ type: [T].Type) throws -> [T] {
     try decode(type, from: desktop_actions_catalog())
   }
-  static func evaluateTextInput(_ data: Data) throws -> ActionTextInputEvaluation {
-    try decode(
-      ActionTextInputEvaluation.self, from: data, using: desktop_actions_text_input_evaluate)
+  static func evaluateTextInput(
+    _ data: Data, directoryExists: ((String) -> Bool)?
+  ) throws -> ActionTextInputEvaluation {
+    guard let directoryExists else {
+      return try decode(
+        ActionTextInputEvaluation.self, from: data, using: desktop_actions_text_input_evaluate)
+    }
+    return try withUnsafePointer(to: directoryExists) { context in
+      try decode(ActionTextInputEvaluation.self, from: data) { bytes, count in
+        desktop_actions_text_input_evaluate_with_directory_lookup(bytes, count, context) {
+          context, path, length in
+          guard let context else { preconditionFailure("Missing directory lookup context") }
+          let lookup = context.assumingMemoryBound(to: ((String) -> Bool).self).pointee
+          let value = String(
+            decoding: UnsafeBufferPointer(start: path, count: length), as: UTF8.self)
+          return lookup(value) ? 1 : 0
+        }
+      }
+    }
   }
   static func normalize(_ data: Data, envelope: Bool = false) throws -> Data {
     try withInput(data) { bytes, count in

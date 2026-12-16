@@ -172,7 +172,7 @@ fn native_observations_are_explicit_and_unsupported_actions_are_not_substituted(
     );
     assert!(
         request(ActionKind::OpenFolder, Platform::Macos, Some(true))
-            .evaluate()
+            .evaluate_with_directory_lookup(|_| panic!("explicit observation already supplied"))
             .unwrap()
             .can_confirm
     );
@@ -188,4 +188,33 @@ fn native_observations_are_explicit_and_unsupported_actions_are_not_substituted(
             .evaluate()
             .is_none()
     );
+}
+
+#[test]
+fn directory_lookup_uses_the_validated_folder_path() {
+    let request = |kind: ActionKind, value: &str| TextInputRequest {
+        identifier: kind.descriptor().identifier.clone(),
+        value: value.into(),
+        platform: Platform::Windows,
+        shortcuts: None,
+        directory_exists: None,
+    };
+    let evaluation = request(ActionKind::OpenFolder, " \u{2003}/fixture/例 \n")
+        .evaluate_with_directory_lookup(|path| {
+            assert_eq!(path, "/fixture/例");
+            Some(false)
+        })
+        .unwrap();
+    assert_eq!(evaluation.confirmed_value, "/fixture/例");
+    assert_eq!(evaluation.issue, Some(TextInputIssue::DirectoryUnavailable));
+    assert!(!evaluation.can_confirm);
+    for (kind, value) in [
+        (ActionKind::OpenFolder, " \n"),
+        (ActionKind::OpenFolder, "bad\0path"),
+        (ActionKind::OpenURL, "https://example.com"),
+    ] {
+        request(kind, value)
+            .evaluate_with_directory_lookup(|_| panic!("no directory observation required"))
+            .unwrap();
+    }
 }

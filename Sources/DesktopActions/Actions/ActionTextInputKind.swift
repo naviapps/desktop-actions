@@ -24,21 +24,13 @@ public struct ActionTextInputKind: Hashable, Identifiable, Sendable {
     shortcuts: [String]? = nil,
     directoryExists: ((String) -> Bool)? = nil
   ) -> ActionTextInputEvaluation {
-    func evaluate(directoryExists: Bool?) -> ActionTextInputEvaluation {
-      let request = Request(
-        identifier: id, value: value, platform: platform, shortcuts: shortcuts,
-        directoryExists: directoryExists)
-      do {
-        return try RustActionJSON.evaluateTextInput(JSONEncoder().encode(request))
-      } catch {
-        preconditionFailure("Invalid native text-input evaluation: \(error)")
-      }
+    let request = Request(identifier: id, value: value, platform: platform, shortcuts: shortcuts)
+    do {
+      return try RustActionJSON.evaluateTextInput(
+        JSONEncoder().encode(request), directoryExists: directoryExists)
+    } catch {
+      preconditionFailure("Invalid native text-input evaluation: \(error)")
     }
-    let result = evaluate(directoryExists: nil)
-    guard form == .folder, result.canConfirm, let directoryExists else {
-      return result
-    }
-    return evaluate(directoryExists: directoryExists(result.normalizedValue))
   }
 
   private struct Request: Encodable {
@@ -46,7 +38,6 @@ public struct ActionTextInputKind: Hashable, Identifiable, Sendable {
     let value: String
     let platform: ActionPlatform
     let shortcuts: [String]?
-    let directoryExists: Bool?
   }
 }
 
