@@ -24,6 +24,7 @@ final class ActionPropertiesTests: XCTestCase {
   }
 
   func testActionInputRejectsBlankStringValues() {
+    XCTAssertNil(ActionRequest.openURL("").input)
     XCTAssertNil(ActionRequest.openURL(" \n\t ").input)
     XCTAssertNil(ActionRequest.openURL("\u{00A0}\u{2009}").input)
   }
@@ -31,6 +32,12 @@ final class ActionPropertiesTests: XCTestCase {
   func testTextInputAccessorPreservesExactBytesWithinTrimmedText() {
     let text = "cafe\u{0301}\0\u{200B}/"
     XCTAssertEqual(ActionRequest.openURL("\u{00A0}\(text)\u{2009}").input, .string(text))
+    XCTAssertEqual(ActionRequest.openURL(text).input, .string(text))
+
+    let leadingCombiningMark = "\u{0301}日本語"
+    XCTAssertEqual(
+      ActionRequest.openURL(" \(leadingCombiningMark)\u{2009}").input,
+      .string(leadingCombiningMark))
   }
 
   func testTextRequestIdentityKeepsCanonicalVariantsAndRawWhitespaceDistinct() {

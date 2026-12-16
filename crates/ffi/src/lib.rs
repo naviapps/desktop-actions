@@ -184,10 +184,50 @@ pub unsafe extern "C" fn desktop_actions_string_input_normalize(
 ) -> *mut DesktopActionsJson {
     unsafe {
         DesktopActionsJson::with_input(data, length, |bytes| {
-            let input = std::str::from_utf8(bytes).map_err(|_| invalid_input())?;
-            let normalized = ActionInput::normalized_text(input)?;
+            let normalized = normalized_string_input(bytes)?;
             Ok(serde_json::to_vec(normalized).expect("normalized string input"))
         })
+    }
+}
+
+fn normalized_string_input(bytes: &[u8]) -> Result<&str, CodecError> {
+    let input = std::str::from_utf8(bytes).map_err(|_| invalid_input())?;
+    ActionInput::normalized_text(input)
+}
+
+/// The normalized text's byte range in the original UTF-8 input.
+#[repr(C)]
+pub struct DesktopActionsStringInputRange {
+    /// Zero on success, one for invalid input or blank text.
+    pub code: u32,
+    /// Byte offset and length are both zero on failure.
+    pub offset: usize,
+    pub length: usize,
+}
+
+/// Locates the same normalized text as the standalone string input codec.
+/// The result owns no memory and retains no pointers.
+///
+/// # Safety
+/// Input must be readable and immutable for length bytes until return.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn desktop_actions_string_input_range(
+    data: *const u8,
+    length: usize,
+) -> DesktopActionsStringInputRange {
+    let normalized =
+        unsafe { input_bytes(data, length) }.and_then(|bytes| normalized_string_input(bytes).ok());
+    match normalized {
+        Some(text) => DesktopActionsStringInputRange {
+            code: 0,
+            offset: text.as_ptr().addr() - data.addr(),
+            length: text.len(),
+        },
+        None => DesktopActionsStringInputRange {
+            code: CodecErrorCode::InvalidData as u32,
+            offset: 0,
+            length: 0,
+        },
     }
 }
 

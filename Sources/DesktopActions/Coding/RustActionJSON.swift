@@ -32,9 +32,6 @@ enum RustActionJSON {
     try decode(ActionInput.Projection.self, from: data, using: desktop_actions_input_normalize)
       .input
   }
-  static func normalizeStringInput(_ value: String) throws -> String {
-    try decode(String.self, from: Data(value.utf8), using: desktop_actions_string_input_normalize)
-  }
   static func normalizeInputMetadata<T: Codable>(_ value: T, kind: InputMetadataKind) throws -> T {
     try parseInputMetadata(T.self, data: JSONEncoder().encode(value), kind: kind)
   }

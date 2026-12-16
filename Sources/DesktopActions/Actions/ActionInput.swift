@@ -1,3 +1,4 @@
+import CDesktopActions
 import WindowManagement
 
 /// Host-supplied input used to create an executable action from an action kind.
@@ -53,9 +54,22 @@ extension ActionInput {
   var normalized: ActionInput? {
     switch self {
     case .string(let value):
-      return (try? RustActionJSON.normalizeStringInput(value)).map(ActionInput.string)
+      return Self.normalizedText(value).map(ActionInput.string)
     case .windowPlacement, .windowMove:
       return self
+    }
+  }
+
+  private static func normalizedText(_ value: String) -> String? {
+    guard desktop_actions_abi_version() == DESKTOP_ACTIONS_ABI_VERSION else { return nil }
+    var text = value
+    return text.withUTF8 { bytes in
+      let range = desktop_actions_string_input_range(bytes.baseAddress, bytes.count)
+      guard range.code == 0, range.offset >= 0, range.offset <= bytes.count,
+        range.length > 0, range.length <= bytes.count - range.offset
+      else { return nil }
+      if range.length == bytes.count { return value }
+      return String(decoding: bytes[range.offset..<(range.offset + range.length)], as: UTF8.self)
     }
   }
 }

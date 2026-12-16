@@ -89,6 +89,23 @@ static void text_input(void) {
     assert(view.code == 1 && view.length == sizeof blank_error - 1);
     assert(memcmp(view.data, blank_error, view.length) == 0);
     desktop_actions_json_destroy(owner);
+
+    DesktopActionsStringInputRange range =
+        desktop_actions_string_input_range(padded, sizeof padded);
+    const uint8_t text[] = {'c', 'a', 'f', 'e', 0xcc, 0x81, 0};
+    assert(range.code == 0 && range.offset == 2 && range.length == sizeof text);
+    assert(memcmp(padded + range.offset, text, range.length) == 0);
+    range = desktop_actions_string_input_range(text, sizeof text);
+    assert(range.code == 0 && range.offset == 0 && range.length == sizeof text);
+
+    range = desktop_actions_string_input_range(NULL, 1);
+    assert(range.code == 1 && range.offset == 0 && range.length == 0);
+    range = desktop_actions_string_input_range(text, 0);
+    assert(range.code == 1 && range.offset == 0 && range.length == 0);
+    range = desktop_actions_string_input_range(invalid_utf8, sizeof invalid_utf8);
+    assert(range.code == 1 && range.offset == 0 && range.length == 0);
+    range = desktop_actions_string_input_range(blank, sizeof blank);
+    assert(range.code == 1 && range.offset == 0 && range.length == 0);
 }
 
 static void input_metadata(void) {
