@@ -31,9 +31,9 @@ extension ActionInput {
       case .string:
         input = try .string(container.decode(String.self, forKey: .value))
       case .windowPlacement:
-        // The wire round trip preserves the tagged codec's conversion of -0.0 to 0.0.
-        let value = try container.decode(ActionWireValue.self, forKey: .value)
-        input = try .windowPlacement(value.decode(PlacementProjection.self).request)
+        let request = try WindowPlacementRequest.projectNormalizedRequest(
+          from: container.superDecoder(forKey: .value))
+        input = .windowPlacement(Self.canonicalizeSignedZeros(in: request))
       case .windowMove:
         input = try .windowMove(
           WindowMoveRequest.projectNormalizedRequest(
@@ -59,12 +59,31 @@ extension ActionInput {
       }
     }
 
-    private struct PlacementProjection: Decodable {
-      let request: WindowPlacementRequest
+    // The tagged codec historically read negative zero as an integer zero.
+    private static func canonicalizeSignedZeros(in request: WindowPlacementRequest)
+      -> WindowPlacementRequest
+    {
+      func isNegativeZero(_ value: CGFloat) -> Bool { value.isZero && value.sign == .minus }
+      func canonicalZero(_ value: CGFloat) -> CGFloat { value.isZero ? 0 : value }
 
-      init(from decoder: any Decoder) throws {
-        request = try WindowPlacementRequest.projectNormalizedRequest(from: decoder)
+      var placement: WindowPlacement?
+      if case .centered(let width, let height) = request.placement,
+        isNegativeZero(width) || isNegativeZero(height)
+      {
+        placement = .centered(widthRatio: canonicalZero(width), heightRatio: canonicalZero(height))
       }
+      var display: DisplayTarget?
+      if case .point(let point) = request.display,
+        isNegativeZero(point.x) || isNegativeZero(point.y)
+      {
+        display = .point(.init(x: canonicalZero(point.x), y: canonicalZero(point.y)))
+      }
+      guard placement != nil || display != nil || isNegativeZero(request.inset) else {
+        return request
+      }
+      return WindowPlacementRequest(
+        placement: placement ?? request.placement, display: display ?? request.display,
+        area: request.area, inset: canonicalZero(request.inset))
     }
   }
 }

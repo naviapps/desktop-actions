@@ -43,18 +43,32 @@ final class ActionInputCodingTests: XCTestCase {
     XCTAssertEqual(try ActionCodec.decodeInput(string), .string(text))
     XCTAssertEqual(try JSONDecoder().decode(ActionInput.self, from: string), .string(text))
 
-    let placement = Data(
-      #"{"shape":"window-placement","value":{"placement":{"kind":"fill"},"screen":{"kind":"point","x":-0.0,"y":1.2345678901234567}}}"#
-        .utf8)
+    let placement = """
+      {
+        "shape": "window-placement",
+        "value": {
+          "placement": {"kind": "centered", "widthRatio": -0.0, "heightRatio": 5e-324},
+          "screen": {"kind": "point", "x": -0.0, "y": 1.2345678901234567},
+          "inset": -0.0
+        }
+      }
+      """
+    let metadata = Data(
+      #"{"name":"window","description":"Window target.","exampleInput":\#(placement)}"#.utf8)
+    let decoder = JSONDecoder()
     for input in [
-      try ActionCodec.decodeInput(placement),
-      try JSONDecoder().decode(ActionInput.self, from: placement),
+      try ActionCodec.decodeInput(Data(placement.utf8)),
+      try decoder.decode(ActionInput.self, from: Data(placement.utf8)),
+      try decoder.decode(ActionInputParameter.self, from: metadata).exampleInput,
     ] {
-      guard case .windowPlacement(let request) = input, case .point(let point) = request.display
-      else { return XCTFail("Expected a placement with a point display target") }
-      XCTAssertEqual(point.x, 0)
-      XCTAssertEqual(point.x.sign, .plus)
+      guard case .windowPlacement(let request) = input, case .point(let point) = request.display,
+        case .centered(let width, let height) = request.placement
+      else { return XCTFail("Expected a centered placement with a point display target") }
+      XCTAssertEqual(Double(point.x).bitPattern, Double(0).bitPattern)
       XCTAssertEqual(point.y, 1.2345678901234567)
+      XCTAssertEqual(Double(width).bitPattern, Double(0).bitPattern)
+      XCTAssertEqual(Double(height).bitPattern, Double.leastNonzeroMagnitude.bitPattern)
+      XCTAssertEqual(Double(request.inset).bitPattern, Double(0).bitPattern)
     }
   }
 
