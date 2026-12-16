@@ -493,9 +493,35 @@ static void subprocess_control(void) {
 #endif
 }
 
+static void subprocess_step_contract(void) {
+    const char *steps = "[{\"method\":{\"kind\":\"screen-capture\",\"arguments\":[]}}]";
+    DesktopActionsActionRun *run =
+        desktop_actions_run_create((const uint8_t *)steps, strlen(steps), 0, 1);
+    assert(run);
+    assert(desktop_actions_macos_perform_subprocess_step(run, 1, NULL, NULL, NULL) == 1);
+    char *instruction = take_json_text(desktop_actions_run_next(run), NULL);
+    assert(strstr(instruction, "\"kind\":\"screen-capture\",\"arguments\":[]"));
+    free(instruction);
+    assert(desktop_actions_macos_perform_step(run, 1, NULL, NULL, NULL) == 1);
+    assert(desktop_actions_macos_perform_subprocess_step(run, 2, NULL, NULL, NULL) == 1);
+#ifdef __APPLE__
+    assert(desktop_actions_macos_perform_subprocess_step(run, 1, NULL, NULL, NULL) == 0);
+    assert(desktop_actions_macos_perform_subprocess_step(run, 1, NULL, NULL, NULL) == 1);
+    assert(desktop_actions_run_record(run, 1, NULL, 0, 0.25, 1) == 0);
+    char *report = take_json_text(desktop_actions_run_report(run), NULL);
+    assert(strstr(report, "\"code\":\"screen-capture-failed\""));
+    assert(strstr(report, "\"diagnosticMessage\":\"Screen capture failed\""));
+    free(report);
+#else
+    assert(desktop_actions_macos_perform_subprocess_step(run, 1, NULL, NULL, NULL) == 2);
+    assert(desktop_actions_macos_perform_subprocess_step(run, 1, NULL, NULL, NULL) == 2);
+#endif
+    desktop_actions_run_destroy(run);
+}
+
 int main(void) {
     ordered_sequences();
-    _Static_assert(DESKTOP_ACTIONS_ABI_VERSION == 19u, "The generated header must declare ABI 19");
+    _Static_assert(DESKTOP_ACTIONS_ABI_VERSION == 20u, "The generated header must declare ABI 20");
     assert(desktop_actions_abi_version() == DESKTOP_ACTIONS_ABI_VERSION);
     assert(sizeof(DesktopActionsJsonView) == 32 && offsetof(DesktopActionsJsonView, data) == 16);
     DesktopActionsJson *catalog = desktop_actions_catalog();
@@ -511,6 +537,7 @@ int main(void) {
     keyboard_dispatch_contract();
     result_codecs();
     subprocess_control();
+    subprocess_step_contract();
     assert(desktop_actions_execution_create(0, 10) == NULL);
     assert(desktop_actions_execution_create(1, 0) == NULL);
     DesktopActionsExecutionPool *pool = desktop_actions_execution_create(1, 10);

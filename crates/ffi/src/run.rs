@@ -24,12 +24,74 @@ pub(super) enum NativeClaimError {
     Unavailable(&'static str),
 }
 
+fn is_subprocess_step(method: &Method) -> bool {
+    matches!(
+        method,
+        Method::AppleScript { .. } | Method::ScreenCapture { .. }
+    )
+}
+
 impl DesktopActionsActionRun {
     pub(super) fn take_native_step(
         &self,
         id: u64,
         on_main_thread: Option<bool>,
         has_check: bool,
+    ) -> Result<Method, NativeClaimError> {
+        self.claim_native_step(id, |method| {
+            if is_subprocess_step(method)
+                || !has_check
+                    && matches!(
+                        method,
+                        Method::KeyEvent { .. }
+                            | Method::MacosEditingKey { .. }
+                            | Method::SystemKey { .. }
+                    )
+            {
+                return Err(NativeClaimError::InvalidStep);
+            }
+            let Some(on_main_thread) = on_main_thread else {
+                return Err(NativeClaimError::Unavailable(
+                    "This instruction requires macOS.",
+                ));
+            };
+            if !on_main_thread {
+                let message = match method {
+                    Method::KeyEvent { .. } | Method::SystemKey { .. } => None,
+                    Method::MacosEditingKey { .. } => {
+                        Some("Native editing shortcut requires the main thread")
+                    }
+                    Method::WindowPlacement { .. } | Method::WindowMove { .. } => {
+                        Some("native window placement requires the main thread")
+                    }
+                    _ => Some("native window operation requires the main thread"),
+                };
+                if let Some(message) = message {
+                    return Err(NativeClaimError::Unavailable(message));
+                }
+            }
+            Ok(())
+        })
+    }
+
+    pub(super) fn take_subprocess_step(&self, id: u64) -> Result<Method, NativeClaimError> {
+        self.claim_native_step(id, |method| {
+            if !is_subprocess_step(method) {
+                return Err(NativeClaimError::InvalidStep);
+            }
+            if !cfg!(target_os = "macos") {
+                return Err(NativeClaimError::Unavailable(
+                    "This instruction requires macOS.",
+                ));
+            }
+            Ok(())
+        })
+    }
+
+    fn claim_native_step(
+        &self,
+        id: u64,
+        validate: impl FnOnce(&Method) -> Result<(), NativeClaimError>,
     ) -> Result<Method, NativeClaimError> {
         let mut run = self.0.lock().unwrap_or_else(|e| e.into_inner());
         if run.execution.pending_step_id() != Some(id) {
@@ -38,34 +100,7 @@ impl DesktopActionsActionRun {
         let Some(NativeStep::Ready(method)) = run.native_step.as_ref() else {
             return Err(NativeClaimError::InvalidStep);
         };
-        if !has_check
-            && matches!(
-                method,
-                Method::KeyEvent { .. } | Method::MacosEditingKey { .. } | Method::SystemKey { .. }
-            )
-        {
-            return Err(NativeClaimError::InvalidStep);
-        }
-        let Some(on_main_thread) = on_main_thread else {
-            return Err(NativeClaimError::Unavailable(
-                "This instruction requires macOS.",
-            ));
-        };
-        if !on_main_thread {
-            let message = match method {
-                Method::KeyEvent { .. } | Method::SystemKey { .. } => None,
-                Method::MacosEditingKey { .. } => {
-                    Some("Native editing shortcut requires the main thread")
-                }
-                Method::WindowPlacement { .. } | Method::WindowMove { .. } => {
-                    Some("native window placement requires the main thread")
-                }
-                _ => Some("native window operation requires the main thread"),
-            };
-            if let Some(message) = message {
-                return Err(NativeClaimError::Unavailable(message));
-            }
-        }
+        validate(method)?;
         let Some(NativeStep::Ready(method)) = run.native_step.replace(NativeStep::Running) else {
             unreachable!("checked outstanding native method");
         };
@@ -154,17 +189,19 @@ pub unsafe extern "C" fn desktop_actions_run_next(
     };
     let data = serde_json::to_vec(&next).expect("native step");
     if run.execution.platform() == desktop_actions::Platform::Macos {
-        run.native_step = match step.method {
-            Method::KeyEvent { .. }
-            | Method::MacosEditingKey { .. }
-            | Method::SystemKey { .. }
-            | Method::WindowPlacement { .. }
-            | Method::WindowMove { .. }
-            | Method::WindowClose {}
-            | Method::WindowMinimize {}
-            | Method::WindowToggleFullScreen {} => Some(NativeStep::Ready(step.method)),
-            _ => None,
-        };
+        let native = is_subprocess_step(&step.method)
+            || matches!(
+                step.method,
+                Method::KeyEvent { .. }
+                    | Method::MacosEditingKey { .. }
+                    | Method::SystemKey { .. }
+                    | Method::WindowPlacement { .. }
+                    | Method::WindowMove { .. }
+                    | Method::WindowClose {}
+                    | Method::WindowMinimize {}
+                    | Method::WindowToggleFullScreen {}
+            );
+        run.native_step = native.then_some(NativeStep::Ready(step.method));
     }
     DesktopActionsJson::result(Ok(data))
 }

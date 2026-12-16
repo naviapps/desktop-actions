@@ -1,4 +1,7 @@
+use crate::macos::DesktopActionsNativeDiagnostic;
+use crate::run::{DesktopActionsActionRun, NativeClaimError};
 use crate::{DesktopActionsJson, invalid_input};
+use std::ffi::c_void;
 
 #[cfg(target_os = "macos")]
 mod macos;
@@ -31,6 +34,54 @@ pub unsafe extern "C" fn desktop_actions_macos_subprocess_cancel(
     if let Some(control) = unsafe { _control.as_ref() } {
         control.native.cancel();
     }
+}
+
+/// Performs the outstanding macOS AppleScript or screen capture instruction once.
+/// Call on a blocking worker. The child is reaped before the outcome is ready.
+/// Zero means the native outcome is ready to record. One means an invalid,
+/// stale, or repeated claim. Two means the OS is unsupported, with the instruction
+/// still outstanding. A null control stages a launch failure without starting a child.
+/// A cancelled outcome can be discarded by abandoning the run.
+///
+/// # Safety
+/// The run must be live. Call after permission and host approval for this step.
+/// A non-null control must be live and unused and may be cancelled concurrently.
+/// Supplied callbacks and context must be valid for this call. Nothing is retained.
+/// Callbacks run without the run lock. Do not destroy the run or control during
+/// this synchronous operation or its callbacks.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn desktop_actions_macos_perform_subprocess_step(
+    run: *const DesktopActionsActionRun,
+    id: u64,
+    _control: *const DesktopActionsSubprocess,
+    context: *mut c_void,
+    diagnostic: DesktopActionsNativeDiagnostic,
+) -> u32 {
+    let Some(run) = (unsafe { run.as_ref() }) else {
+        return 1;
+    };
+    let report = |message: &str| {
+        if let Some(diagnostic) = diagnostic {
+            unsafe { diagnostic(context, 0, message.as_ptr(), message.len()) };
+        }
+    };
+    let _method = match run.take_subprocess_step(id) {
+        Ok(method) => method,
+        Err(NativeClaimError::InvalidStep) => return 1,
+        Err(NativeClaimError::Unavailable(message)) => {
+            report(message);
+            return 2;
+        }
+    };
+    #[cfg(target_os = "macos")]
+    {
+        let control = unsafe { _control.as_ref() }.map(|control| &control.native);
+        let result = macos::action::perform_step(control, _method, report);
+        run.finish_native_step(result);
+        0
+    }
+    #[cfg(not(target_os = "macos"))]
+    unreachable!("claimed subprocess steps require macOS")
 }
 
 /// Runs one literal absolute executable with inherited environment and working

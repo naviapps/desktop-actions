@@ -136,13 +136,19 @@ impl ActionError {
         match serde_json::from_slice(bytes) {
             Ok(spec) => Self::new(spec),
             Err(explicit_error) => serde_json::from_slice::<NativeFailure>(bytes)
-                .map(|failure| Self::apple_script_failure(failure.apple_script_failure))
+                .map(|failure| {
+                    let failure = failure.apple_script_failure;
+                    Self::apple_script_failure(
+                        failure.apple_script_error_number,
+                        failure.message.as_deref(),
+                    )
+                })
                 .map_err(|_| explicit_error.to_string()),
         }
     }
 
-    fn apple_script_failure(failure: AppleScriptFailure) -> Self {
-        let number = failure.apple_script_error_number;
+    /// Classifies a sanitized script failure, retaining its native AppleScript number.
+    pub fn apple_script_failure(number: Option<i64>, message: Option<&str>) -> Self {
         let (code, permission, diagnostic_message) = if number == Some(APPLE_EVENT_NOT_PERMITTED) {
             (
                 ErrorCode::PermissionDenied,
@@ -151,7 +157,7 @@ impl ActionError {
             )
         } else {
             // Preserve the macOS adapter's whitespace trimming, including the zero-width space.
-            let message = failure.message.as_deref().map(|message| {
+            let message = message.map(|message| {
                 message.trim_matches(|character: char| {
                     character.is_whitespace() || character == '\u{200b}'
                 })

@@ -2,9 +2,9 @@ package struct ActionExecutorDependencies: Sendable {
   let keyEventPoster: (any KeyEventPosting)?
   let workspace: any WorkspaceControlling
   let frontmostApplicationController: any FrontmostApplicationControlling
-  let appleScriptExecutor: any AppleScriptExecuting
+  let appleScriptExecutor: (any AppleScriptExecuting)?
   let systemEventsLauncher: any SystemEventsLaunching
-  let screenCaptureProcessRunner: any ScreenCaptureProcessRunning
+  let screenCaptureProcessRunner: (any ScreenCaptureProcessRunning)?
   let screenCaptureAccessChecker: any ScreenCaptureAccessChecking
   let makeFocusedWindowController: (@Sendable () -> any FocusedWindowControlling)?
 
@@ -12,9 +12,9 @@ package struct ActionExecutorDependencies: Sendable {
     keyEventPoster: (any KeyEventPosting)?,
     workspace: any WorkspaceControlling,
     frontmostApplicationController: any FrontmostApplicationControlling,
-    appleScriptExecutor: any AppleScriptExecuting,
+    appleScriptExecutor: (any AppleScriptExecuting)?,
     systemEventsLauncher: any SystemEventsLaunching,
-    screenCaptureProcessRunner: any ScreenCaptureProcessRunning,
+    screenCaptureProcessRunner: (any ScreenCaptureProcessRunning)?,
     screenCaptureAccessChecker: any ScreenCaptureAccessChecking,
     makeFocusedWindowController: (@Sendable () -> any FocusedWindowControlling)? = nil
   ) {
@@ -35,9 +35,9 @@ extension ActionExecutorDependencies {
       keyEventPoster: nil,
       workspace: LiveWorkspace(),
       frontmostApplicationController: LiveFrontmostApplicationController(),
-      appleScriptExecutor: LiveAppleScriptExecutor(),
+      appleScriptExecutor: nil,
       systemEventsLauncher: LiveSystemEventsLauncher.shared,
-      screenCaptureProcessRunner: LiveScreenCaptureProcessRunner(),
+      screenCaptureProcessRunner: nil,
       screenCaptureAccessChecker: LiveScreenCaptureAccessChecker()
     )
   }

@@ -119,7 +119,10 @@ public actor ActionExecutor {
     case .macosEditingKey:
       return invalidInputResult("Unexpected prepared keyboard instruction")
     case .appleScript(let source, _, _):
-      return try await runAppleScript(source)
+      if let executor = dependencies.appleScriptExecutor {
+        return try await runAppleScript(source, using: executor)
+      }
+      return try checkedNativeStepResult(await context.performSubprocessStep(id: next.id))
     case .openURL(let value):
       return try await executeOpenURL(value)
     case .openFolder(let value):
@@ -136,7 +139,10 @@ public actor ActionExecutor {
       return failureResult(
         .unsupportedAction("This instruction requires Windows."), logLevel: .warning)
     case .screenCapture(let arguments):
-      return try await executeScreenCapture(arguments: arguments)
+      if let runner = dependencies.screenCaptureProcessRunner {
+        return try await executeScreenCapture(arguments: arguments, using: runner)
+      }
+      return try checkedNativeStepResult(await context.performSubprocessStep(id: next.id))
     case .windowing(let execution):
       return try await executeWindowing(execution, context: context, id: next.id)
     }

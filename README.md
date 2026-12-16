@@ -114,7 +114,7 @@ xcrun clang -std=c17 -mmacosx-version-min=26.0 consumer.c \
   -Xlinker -rpath -Xlinker "$framework_dir" -o consumer
 ```
 
-The C ABI is 19. Keep the header and binary from the same SDK revision. A C client
+The C ABI is 20. Keep the header and binary from the same SDK revision. A C client
 needs neither Rust nor the SDK sources. Use `desktop_actions_inspect` with the
 mode in the header for action plans, catalog previews and permission metadata.
 `desktop_actions_action_is_executable` checks availability without building a
@@ -130,7 +130,12 @@ keyboard check returns one to proceed. The native dispatcher takes operands from
 the run and stages the outcome on a return of zero. Copy any diagnostic message
 before the callback returns. Record the staged outcome with null data and zero
 length, supplying the measured duration. An unavailable editing layout is reported
-as an unsupported action. Inspection and execution expose the same instructions.
+as an unsupported action. After the same permission and authorization checks, dispatch
+AppleScript and screen capture on a blocking worker with
+`desktop_actions_macos_perform_subprocess_step`, a run and a single-use subprocess
+control. Cancellation can signal the control concurrently. The call returns after
+reaping the child and stages the result for the same record operation.
+Inspection and execution expose the same instructions.
 Physical shortcuts use `key-event` with an ANSI key code on macOS and
 `windows-physical-key` with a HID usage on Windows. Media controls use `system-key`
 with the target platform's key code. Copy each

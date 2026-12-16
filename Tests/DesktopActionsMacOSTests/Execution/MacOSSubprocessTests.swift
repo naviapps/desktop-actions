@@ -1,22 +1,20 @@
 import Darwin
+import DesktopActions
 import Foundation
 import XCTest
 
-@testable import DesktopActionsMacOS
-
 @MainActor
-final class LiveScreenCaptureProcessRunnerTests: XCTestCase {
+final class MacOSSubprocessTests: XCTestCase {
   func testArgumentsAndExitStatusArePreservedWithoutCapturingTheScreen() async throws {
     let fixture = try makeTemporaryExecutable(
       "[ \"$1\" = '-i' ] && [ \"$2\" = '-W' ] && exit 0\nexit 2")
-    let runner = LiveScreenCaptureProcessRunner(executableURL: fixture)
-    try await runner.run(arguments: ["-i", "-W"])
-    do {
-      try await runner.run(arguments: ["unexpected"])
-      XCTFail("A nonzero exit must fail")
-    } catch let failure as ScreenCaptureProcessFailure {
-      XCTAssertEqual(failure.terminationStatus, 2)
+    let success = try await MacOSSubprocess.run(executable: fixture, arguments: ["-i", "-W"])
+    XCTAssertTrue(success.succeeded)
+    let failure = try await MacOSSubprocess.run(executable: fixture, arguments: ["unexpected"])
+    guard case .exited(let status) = failure.termination else {
+      return XCTFail("Expected a normal exit")
     }
+    XCTAssertEqual(status, 2)
   }
 
   func testCancellationStopsAndReapsTheOwnedChildIgnoringTerminate() async throws {
@@ -24,8 +22,7 @@ final class LiveScreenCaptureProcessRunnerTests: XCTestCase {
     let ready = directory.appendingPathComponent("ready")
     let fixture = try makeTemporaryExecutable(
       "trap '' TERM\necho $$ > '\(ready.path)'\nexec /bin/sleep 5", in: directory)
-    let runner = LiveScreenCaptureProcessRunner(executableURL: fixture)
-    let task = Task { try await runner.run(arguments: []) }
+    let task = Task { try await MacOSSubprocess.run(executable: fixture, arguments: []) }
     defer { task.cancel() }
     guard let pid = try await waitForFixturePID(at: ready) else {
       task.cancel()
@@ -35,7 +32,7 @@ final class LiveScreenCaptureProcessRunnerTests: XCTestCase {
     let cancelledAt = ContinuousClock.now
     task.cancel()
     do {
-      try await task.value
+      _ = try await task.value
       XCTFail("Cancelled capture must not succeed")
     } catch is CancellationError {
       XCTAssertLessThan(cancelledAt.duration(to: .now), .seconds(3))
@@ -50,13 +47,12 @@ final class LiveScreenCaptureProcessRunnerTests: XCTestCase {
     let directory = try makeTemporaryDirectory()
     let marker = directory.appendingPathComponent("started")
     let fixture = try makeTemporaryExecutable("touch '\(marker.path)'", in: directory)
-    let runner = LiveScreenCaptureProcessRunner(executableURL: fixture)
     let task = Task {
       withUnsafeCurrentTask { $0?.cancel() }
-      try await runner.run(arguments: [])
+      return try await MacOSSubprocess.run(executable: fixture, arguments: [])
     }
     do {
-      try await task.value
+      _ = try await task.value
       XCTFail("A cancelled capture must throw")
     } catch {
       XCTAssertTrue(error is CancellationError)

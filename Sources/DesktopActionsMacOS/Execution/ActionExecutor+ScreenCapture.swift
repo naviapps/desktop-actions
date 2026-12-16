@@ -1,9 +1,11 @@
 import DesktopActions
 
 extension ActionExecutor {
-  func executeScreenCapture(arguments: [String]) async throws(CancellationError) -> ActionResult {
+  func executeScreenCapture(arguments: [String], using runner: any ScreenCaptureProcessRunning)
+    async throws(CancellationError) -> ActionResult
+  {
     do {
-      try await dependencies.screenCaptureProcessRunner.run(arguments: arguments)
+      try await runner.run(arguments: arguments)
       return .success
     } catch let cancellation as CancellationError {
       throw cancellation

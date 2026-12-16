@@ -1,10 +1,12 @@
 import DesktopActions
 
 extension ActionExecutor {
-  func runAppleScript(_ source: String) async throws(CancellationError) -> ActionResult {
+  func runAppleScript(_ source: String, using executor: any AppleScriptExecuting)
+    async throws(CancellationError) -> ActionResult
+  {
     try checkCancellation()
 
-    switch try await dependencies.appleScriptExecutor.execute(source: source) {
+    switch try await executor.execute(source: source) {
     case .success:
       return .success
     case .failure(let error):

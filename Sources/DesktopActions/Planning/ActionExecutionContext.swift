@@ -68,16 +68,36 @@ package final class ActionExecutionContext: @unchecked Sendable {
     } catch { preconditionFailure("Native action run sequencing mismatch: \(error)") }
   }
   package func performNativeStep(id: UInt64) -> NativeOutcome {
+    dispatchNativeStep { storage in
+      desktop_actions_macos_perform_step(
+        owner, id, storage, { _ in Task.isCancelled ? 0 : 1 }, Self.receiveDiagnostic)
+    }
+  }
+
+  package func performSubprocessStep(id: UInt64) async throws(CancellationError) -> NativeOutcome {
+    try await MacOSSubprocess.runOnWorker { control in
+      self.dispatchNativeStep { storage in
+        desktop_actions_macos_perform_subprocess_step(
+          self.owner, id, control, storage, Self.receiveDiagnostic)
+      }
+    }
+  }
+
+  // The callback is synchronous. Copy the diagnostic before returning to Rust.
+  private static let receiveDiagnostic: DesktopActionsNativeDiagnostic = {
+    context, warning, bytes, count in
+    context?.assumingMemoryBound(to: NativeDiagnostic?.self).pointee = .init(
+      isWarning: warning != 0,
+      message: String(decoding: UnsafeBufferPointer(start: bytes, count: count), as: UTF8.self)
+    )
+  }
+
+  private func dispatchNativeStep(
+    _ perform: (UnsafeMutableRawPointer) -> UInt32
+  ) -> NativeOutcome {
     var diagnostic: NativeDiagnostic?
     let status = withUnsafeMutablePointer(to: &diagnostic) { storage in
-      // Both callbacks are synchronous on this thread. Copy the diagnostic before returning.
-      desktop_actions_macos_perform_step(owner, id, storage, { _ in Task.isCancelled ? 0 : 1 }) {
-        context, warning, bytes, count in
-        context?.assumingMemoryBound(to: NativeDiagnostic?.self).pointee = .init(
-          isWarning: warning != 0,
-          message: String(decoding: UnsafeBufferPointer(start: bytes, count: count), as: UTF8.self)
-        )
-      }
+      perform(UnsafeMutableRawPointer(storage))
     }
     guard status == 0 else {
       let reason =

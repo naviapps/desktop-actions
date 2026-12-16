@@ -1,32 +1,29 @@
 import Darwin
 import DesktopActions
+import DesktopActionsMacOS
 import Foundation
 import XCTest
 
-@testable import DesktopActionsMacOS
-
-final class LiveAppleScriptExecutorTests: XCTestCase {
+final class NativeAppleScriptStepTests: XCTestCase {
   func testOwnedScriptRunsWithoutOpeningApplicationsOrPostingInput() async throws {
-    let result = try await LiveAppleScriptExecutor().execute(source: "return 1 + 1")
-    guard case .success = result else { return XCTFail("Owned script failed: \(result)") }
+    let report = try await ActionExecutor().execute(plan: scriptPlan("return 1 + 1"))
+    XCTAssertEqual(report.finalResult, .success)
   }
 
   func testNativeErrorNumberSurvivesWithoutExposingScriptOrErrorText() async throws {
     let secret = "owned-sensitive-marker-" + UUID().uuidString
-    let executor = ActionExecutor(
-      dependencies: makeActionExecutorDependencies(appleScriptExecutor: LiveAppleScriptExecutor()))
     let cases: [(Int, ActionErrorCode, ActionPermission?)] = [
       (-1743, .permissionDenied, .automation),
       (-600, .appleScriptFailed, nil),
     ]
     for (number, code, permission) in cases {
-      let plan = ActionPlan(steps: [
-        .init(
-          method: .appleScript(
-            source: "error \"\(secret)\" number \(number)", launchesSystemEvents: false,
-            usesAccessibility: false))
-      ])
-      let report = try await executor.execute(plan: plan)
+      let recovery = AutomationDeniedRecorder()
+      let log = LogRecorder()
+      let executor = ActionExecutor(
+        configuration: .init(
+          permissions: .init(onAutomationDenied: recovery.record), log: log.record))
+      let report = try await executor.execute(
+        plan: scriptPlan("error \"\(secret)\" number \(number)"))
       guard case .failure(let error) = report.finalResult else {
         return XCTFail("Expected script failure")
       }
@@ -34,14 +31,17 @@ final class LiveAppleScriptExecutorTests: XCTestCase {
       XCTAssertEqual(error.permission, permission)
       XCTAssertEqual(error.appleScriptErrorNumber, number)
       XCTAssertFalse(error.diagnosticMessage.contains(secret))
+      XCTAssertTrue(log.contains(level: .error, message: error.diagnosticMessage))
+      let recoveryNumber = await recovery.appleScriptErrorNumber
+      XCTAssertEqual(recoveryNumber, permission == .automation ? number : nil)
     }
   }
 
   func testCancellationStopsAndReapsOnlyTheOwnedScriptBeforeReturning() async throws {
     let marker = "navi-owned-script-" + UUID().uuidString
+    let plan = scriptPlan("set ownedMarker to \"\(marker)\"\ndelay 30")
     let task = Task {
-      try await LiveAppleScriptExecutor().execute(
-        source: "set ownedMarker to \"\(marker)\"\ndelay 30")
+      try await ActionExecutor().execute(plan: plan)
     }
     defer { task.cancel() }
     let clock = ContinuousClock()
@@ -69,6 +69,13 @@ final class LiveAppleScriptExecutorTests: XCTestCase {
     XCTAssertEqual(status, -1)
     XCTAssertEqual(nativeError, ESRCH)
     XCTAssertNil(try process(matching: marker))
+  }
+
+  private func scriptPlan(_ source: String) -> ActionPlan {
+    ActionPlan(steps: [
+      .init(
+        method: .appleScript(source: source, launchesSystemEvents: false, usesAccessibility: false))
+    ])
   }
 
   private func process(matching marker: String) throws -> pid_t? {

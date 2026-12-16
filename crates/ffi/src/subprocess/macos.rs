@@ -1,3 +1,4 @@
+pub(super) mod action;
 mod child;
 mod shortcuts;
 

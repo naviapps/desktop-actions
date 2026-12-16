@@ -13,7 +13,7 @@ use desktop_actions::{
 use std::{ffi::c_void, sync::Mutex};
 
 /// Native ABI version shared by the C header and its consumers.
-pub const DESKTOP_ACTIONS_ABI_VERSION: u32 = 19u32;
+pub const DESKTOP_ACTIONS_ABI_VERSION: u32 = 20u32;
 
 pub const DESKTOP_ACTIONS_INSPECT_ACTION_PLAN: u32 = 0;
 pub const DESKTOP_ACTIONS_INSPECT_KIND_PLAN: u32 = 1;
