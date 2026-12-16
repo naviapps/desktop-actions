@@ -167,9 +167,10 @@ Read `action.plan(for: .macOS).permissionHints` before execution when the host a
 permission requirements to users.
 
 DesktopActionsMacOS keeps permission UX injectable instead of depending on a specific onboarding
-library. Hosts using `SystemPermissionsMacOS` can implement
-`ActionExecutorConfiguration.Permissions` hooks with its status checks, explicit requests and
-System Settings navigation. Its `ensureControl` hook receives `.syntheticKeyEvents` only
+library. Hosts can implement `ActionExecutorConfiguration.Permissions` hooks for status checks,
+explicit requests and System Settings navigation through a bridge to the
+[System Permissions Rust SDK](https://github.com/naviapps/system-permissions/blob/main/README.md#rust).
+Its `ensureControl` hook receives `.syntheticKeyEvents` only
 when every instruction in the prepared action, including fallback instructions, posts a key.
 Hosts can check event-posting access in this context. Plans with a mix of key and other
 operations use `.accessibility` for each of their control checks. Permission hints and
