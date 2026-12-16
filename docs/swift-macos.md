@@ -132,11 +132,16 @@ the native request was accepted; the transition may finish asynchronously.
 
 ## Responsibility Boundary
 
-Rust owns workspace input normalization. AppKit preserves the resulting folder,
-application and Shortcut names, including non-whitespace Unicode format characters.
-The AppKit adapter expands and checks folder paths. Desktop Applications owns
-application target resolution, bundle validation and opening. Desktop Actions
-maps those outcomes to action results.
+Rust normalizes workspace inputs and preserves non-whitespace Unicode format
+characters in folder, application and Shortcut names. The Rust workspace adapter
+handles `openURL`, `openFolder` and `runShortcut` through `NSWorkspace` on the main
+thread. Swift checks cancellation at dispatch and forwards a synchronous check
+to Rust before the workspace open. Rust expands and checks folder paths,
+encodes Shortcut names in the `shortcuts://run-shortcut` URL, and stages the
+result in the action run. Success means AppKit accepted the open request.
+
+Desktop Applications owns application target resolution, bundle validation
+and opening. Desktop Actions maps those outcomes to action results.
 
 DesktopActionsMacOS owns the default live macOS executor for DesktopActions actions,
 including AppKit, Core Graphics, AppleScript, Shortcuts URL, screen capture, and

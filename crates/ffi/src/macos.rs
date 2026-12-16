@@ -6,8 +6,12 @@ use desktop_actions::Method;
 use desktop_actions::{ActionError, ActionResult, ErrorCode, ErrorSpec, Permission};
 use std::ffi::c_void;
 
-/// A same-thread cancellation check for keyboard dispatch. Return 1 to proceed.
-/// The check must not dispatch another key step because it can hold the posting lock.
+#[cfg(target_os = "macos")]
+mod workspace;
+
+/// A same-thread cancellation check for keyboard and workspace dispatch. Return
+/// 1 to proceed. The check must not dispatch another key step because it can
+/// hold the posting lock.
 pub type DesktopActionsCancellationCheck =
     Option<unsafe extern "C" fn(context: *const c_void) -> u8>;
 
@@ -16,9 +20,10 @@ pub type DesktopActionsNativeDiagnostic = Option<
     unsafe extern "C" fn(context: *mut c_void, warning: u32, message: *const u8, length: usize),
 >;
 
-/// Performs the outstanding macOS keyboard or focused-window instruction once.
-/// Editing keys and focused-window instructions require the main thread.
-/// Keyboard steps require a check. A rejecting check stages a posting failure.
+/// Performs the outstanding macOS keyboard, focused-window or workspace instruction once.
+/// Editing keys, focused-window and workspace instructions require the main thread.
+/// Keyboard and workspace steps require a check. A rejecting check stages a
+/// failure without posting keys or opening the workspace URL.
 /// Zero means the native outcome is ready to record. One means an invalid,
 /// stale, or repeated claim. Two means the OS is unsupported or the step
 /// requires the main thread, with the instruction still outstanding.
@@ -111,6 +116,9 @@ fn execute(
                 ),
                 EditingPost::Failed => failure(ErrorCode::InternalError, KEY_POST_FAILURE, None),
             }
+        }
+        Method::OpenUrl { .. } | Method::OpenFolder { .. } | Method::RunShortcut { .. } => {
+            workspace::perform(require_main(), method, check)
         }
         _ => execute_window(require_main(), method),
     }
@@ -386,6 +394,18 @@ mod tests {
                 r#"{"kind":"macos-editing-key","letter":99,"shift":false}"#,
                 "Native editing shortcut requires the main thread",
             ),
+            (
+                r#"{"kind":"open-url","value":"https://example.com/"}"#,
+                "native workspace operation requires the main thread",
+            ),
+            (
+                r#"{"kind":"open-folder","value":"/fixture"}"#,
+                "native workspace operation requires the main thread",
+            ),
+            (
+                r#"{"kind":"run-shortcut","value":"Example"}"#,
+                "native workspace operation requires the main thread",
+            ),
         ] {
             let steps = format!(r#"[{{"method":{method}}}]"#);
             let run = run(steps.as_bytes());
@@ -407,6 +427,26 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn workspace_step_requires_a_check_and_preserves_the_claim_on_rejection() {
+        let run = run(br#"[{"method":{"kind":"open-folder","value":"  /fixture  "}}]"#);
+        claim(&run);
+        assert!(matches!(
+            run.take_native_step(1, Some(true), false),
+            Err(NativeClaimError::InvalidStep)
+        ));
+        let method = run.take_native_step(1, Some(true), true);
+        assert!(
+            matches!(method, Ok(desktop_actions::Method::OpenFolder { value }) if value == "/fixture")
+        );
+        run.finish_native_step(ActionResult::success());
+        assert_eq!(
+            unsafe { desktop_actions_run_record(&*run, 1, std::ptr::null(), 0, 0.0, 1) },
+            0
+        );
+        assert_eq!(dispatch(&run, 1), (1, None));
     }
 
     #[cfg(target_os = "macos")]

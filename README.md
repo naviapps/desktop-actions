@@ -11,8 +11,9 @@ coverage belongs to its recorded source, platform and test conditions.
 
 - `crates/core`: the authoritative catalog, action codec, input normalization,
   physical shortcut parser, execution plans, permission metadata, result codecs/reduction and bounded execution state.
-- `crates/ffi`: owned C JSON results, execution handles and macOS key input and subprocess adapters.
-- `Sources`: Swift values, optional SwiftUI inputs and the native macOS adapter.
+- `crates/ffi`: owned C JSON results, execution handles and macOS keyboard,
+  workspace, window and subprocess adapters.
+- `Sources`: Swift values, optional SwiftUI inputs and Swift host integration for macOS execution.
 - `crates/windows`: the native Windows adapter.
 - `Artifacts`: SwiftPM native frameworks and their build receipt.
 - `fixtures`: standalone SDK consumers and SDK-specific distribution checks.
@@ -124,10 +125,12 @@ ordered native prerequisites. On macOS these can be `accessibility`,
 Pass a sanitized failure to `desktop_actions_error_create` as
 `{"appleScriptFailure":{"appleScriptErrorNumber":-600}}` to classify it in Rust.
 After permission and authorization checks, call `desktop_actions_macos_perform_step`
-with the run and claimed step ID for focused-window and keyboard instructions.
-Use the main thread for focused windows and layout-aware editing. The synchronous
-keyboard check returns one to proceed. The native dispatcher takes operands from
-the run and stages the outcome on a return of zero. Copy any diagnostic message
+with the run and claimed step ID for focused-window, keyboard and workspace instructions.
+Workspace instructions cover URL opens, folder opens and Shortcut runs. Use the
+main thread for workspace instructions, focused windows and layout-aware editing.
+Keyboard and workspace instructions require a synchronous cancellation check that
+returns one to proceed. The native dispatcher takes operands from the run and
+stages the outcome on a return of zero. Copy any diagnostic message
 before the callback returns. Record the staged outcome with null data and zero
 length, supplying the measured duration. An unavailable editing layout is reported
 as an unsupported action. After the same permission and authorization checks, dispatch

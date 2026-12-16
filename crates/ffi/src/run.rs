@@ -31,6 +31,13 @@ fn is_subprocess_step(method: &Method) -> bool {
     )
 }
 
+fn is_workspace_step(method: &Method) -> bool {
+    matches!(
+        method,
+        Method::OpenUrl { .. } | Method::OpenFolder { .. } | Method::RunShortcut { .. }
+    )
+}
+
 impl DesktopActionsActionRun {
     pub(super) fn take_native_step(
         &self,
@@ -39,15 +46,14 @@ impl DesktopActionsActionRun {
         has_check: bool,
     ) -> Result<Method, NativeClaimError> {
         self.claim_native_step(id, |method| {
-            if is_subprocess_step(method)
-                || !has_check
-                    && matches!(
-                        method,
-                        Method::KeyEvent { .. }
-                            | Method::MacosEditingKey { .. }
-                            | Method::SystemKey { .. }
-                    )
-            {
+            let requires_check = is_workspace_step(method)
+                || matches!(
+                    method,
+                    Method::KeyEvent { .. }
+                        | Method::MacosEditingKey { .. }
+                        | Method::SystemKey { .. }
+                );
+            if is_subprocess_step(method) || (requires_check && !has_check) {
                 return Err(NativeClaimError::InvalidStep);
             }
             let Some(on_main_thread) = on_main_thread else {
@@ -63,6 +69,9 @@ impl DesktopActionsActionRun {
                     }
                     Method::WindowPlacement { .. } | Method::WindowMove { .. } => {
                         Some("native window placement requires the main thread")
+                    }
+                    method if is_workspace_step(method) => {
+                        Some("native workspace operation requires the main thread")
                     }
                     _ => Some("native window operation requires the main thread"),
                 };
@@ -190,6 +199,7 @@ pub unsafe extern "C" fn desktop_actions_run_next(
     let data = serde_json::to_vec(&next).expect("native step");
     if run.execution.platform() == desktop_actions::Platform::Macos {
         let native = is_subprocess_step(&step.method)
+            || is_workspace_step(&step.method)
             || matches!(
                 step.method,
                 Method::KeyEvent { .. }

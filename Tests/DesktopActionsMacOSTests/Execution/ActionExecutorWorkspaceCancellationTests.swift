@@ -1,7 +1,6 @@
 import DesktopActions
 import DesktopActionsMacOS
 import DesktopApplications
-import Foundation
 import XCTest
 
 final class ActionExecutorWorkspaceCancellationTests: XCTestCase {
@@ -63,27 +62,6 @@ final class ActionExecutorWorkspaceCancellationTests: XCTestCase {
     }
     XCTAssertEqual(logs.invocationCount, 0)
   }
-
-  func testCancellationWhileOpeningURLFolderOrShortcutDoesNotLogOpenFailure() async {
-    for action: ActionRequest in [
-      .openURL("https://example.com"),
-      .openFolder(FileManager.default.temporaryDirectory.path),
-      .runShortcut("Example"),
-    ] {
-      let logs = InvocationRecorder()
-      let executor = ActionExecutor(
-        configuration: .init(log: { _, _ in logs.record() }),
-        dependencies: makeActionExecutorDependencies(workspace: CancellingWorkspace()))
-      let task = Task { try await executor.execute(action) }
-      do {
-        _ = try await task.value
-        XCTFail("Cancelled workspace open must throw")
-      } catch {
-        XCTAssertTrue(error is CancellationError)
-      }
-      XCTAssertEqual(logs.invocationCount, 0)
-    }
-  }
 }
 
 private actor SuspendedWorkspace: WorkspaceControlling {
@@ -109,8 +87,6 @@ private actor SuspendedWorkspace: WorkspaceControlling {
     }
     return .failed(.unresolved)
   }
-
-  func open(_: URL) async -> Bool { false }
 }
 
 private struct CancellingWorkspace: WorkspaceControlling {
@@ -118,10 +94,5 @@ private struct CancellingWorkspace: WorkspaceControlling {
   {
     withUnsafeCurrentTask { $0?.cancel() }
     return .failed(.namedOpenFailed(.requestRejected))
-  }
-
-  func open(_: URL) async -> Bool {
-    withUnsafeCurrentTask { $0?.cancel() }
-    return false
   }
 }

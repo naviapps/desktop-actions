@@ -121,7 +121,7 @@ final class ActionExecutorFallbackTests: XCTestCase {
 
   func testSkippedPrimaryContinuesToFallbackStep() async throws {
     let dependencies = makeActionExecutorDependencies(
-      workspace: TestWorkspace(),
+      workspace: TestWorkspace(launchResult: .requestAccepted),
       frontmostApplicationController: TestFrontmostApplicationController(
         hideResult: .noFrontmostApplication)
     )
@@ -130,7 +130,7 @@ final class ActionExecutorFallbackTests: XCTestCase {
 
     let plan = ActionPlan(steps: [
       .init(method: .hideFrontmostApplication),
-      .init(method: .openURL("https://example.com"), isFallback: true),
+      .init(method: .launchApplication("Example"), isFallback: true),
     ])
 
     let outcome = try await executor.execute(plan: plan)
@@ -142,11 +142,12 @@ final class ActionExecutorFallbackTests: XCTestCase {
   }
 
   func testSuccessfulPrimaryDoesNotAttemptFallbackStep() async throws {
-    let dependencies = makeActionExecutorDependencies(workspace: TestWorkspace())
+    let dependencies = makeActionExecutorDependencies(
+      workspace: TestWorkspace(launchResult: .requestAccepted))
     let executor = ActionExecutor(configuration: .init(), dependencies: dependencies)
 
     let plan = ActionPlan(steps: [
-      .init(method: .openURL("https://example.com")),
+      .init(method: .launchApplication("Example")),
       .init(method: .invalidInput("Invalid fallback input"), isFallback: true),
     ])
 
@@ -180,7 +181,7 @@ final class ActionExecutorFallbackTests: XCTestCase {
 
   func testRepeatedExecutionsDoNotCarryAttemptState() async throws {
     let dependencies = makeActionExecutorDependencies(
-      workspace: TestWorkspace(),
+      workspace: TestWorkspace(launchResult: .requestAccepted),
       frontmostApplicationController: TestFrontmostApplicationController(
         hideResult: .noFrontmostApplication)
     )
@@ -193,7 +194,7 @@ final class ActionExecutorFallbackTests: XCTestCase {
     )
     let succeeded = try await executor.execute(
       plan: ActionPlan(steps: [
-        .init(method: .openURL("https://example.com"))
+        .init(method: .launchApplication("Example"))
       ])
     )
 

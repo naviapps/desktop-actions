@@ -123,14 +123,11 @@ public actor ActionExecutor {
         return try await runAppleScript(source, using: executor)
       }
       return try checkedNativeStepResult(await context.performSubprocessStep(id: next.id))
-    case .openURL(let value):
-      return try await executeOpenURL(value)
-    case .openFolder(let value):
-      return try await executeOpenFolder(value)
+    case .openURL, .openFolder, .runShortcut:
+      let outcome = try await Self.performWorkspaceStep(context: context, id: next.id)
+      return try checkedNativeStepResult(outcome)
     case .launchApplication(let value):
       return try await executeLaunchApplication(value)
-    case .runShortcut(let value):
-      return try await executeRunShortcut(value)
     case .hideFrontmostApplication:
       return try await executeHideFrontmostApplication()
     case .terminateFrontmostApplication:

@@ -123,18 +123,18 @@ final class ActionExecutorBeforeStepTests: XCTestCase {
     }
   }
 
-  func testBeforeStepRejectsPermissionlessDispatchAndLegacyStillOpens() async throws {
-    let workspace = TestWorkspace()
+  func testBeforeStepRejectsPermissionlessWorkspaceDispatch() async throws {
     let guardCalls = InvocationRecorder()
+    let logs = InvocationRecorder()
     let executor = ActionExecutor(
       configuration: .init(
         permissions: .init(ensureControl: { _ in
-          XCTFail("Opening a URL must not request Accessibility")
+          XCTFail("Opening a folder must not request Accessibility")
           return false
-        })),
-      dependencies: makeActionExecutorDependencies(workspace: workspace))
-    let value = "https://example.com/"
-    let action = ActionRequest.openURL(value)
+        }),
+        log: { _, _ in logs.record() }))
+    let missing = try makeTemporaryDirectory().appendingPathComponent("missing")
+    let action = ActionRequest.openFolder(missing.path)
 
     await assertRejected {
       try await executor.execute(
@@ -145,13 +145,11 @@ final class ActionExecutorBeforeStepTests: XCTestCase {
         })
     }
 
-    let beforeLegacy = await workspace.lastOpenedURL
-    XCTAssertNil(beforeLegacy)
+    XCTAssertEqual(logs.invocationCount, 0)
     XCTAssertEqual(guardCalls.invocationCount, 1)
     let report = try await executor.execute(action)
-    XCTAssertEqual(report.finalResult, .success)
-    let afterLegacy = await workspace.lastOpenedURL
-    XCTAssertEqual(afterLegacy, URL(string: value))
+    XCTAssertEqual(report.finalResult, .failure(.notFound("Folder does not exist")))
+    XCTAssertEqual(logs.invocationCount, 1)
     XCTAssertEqual(guardCalls.invocationCount, 1)
   }
 
@@ -185,13 +183,14 @@ final class ActionExecutorBeforeStepTests: XCTestCase {
     XCTAssertTrue(keys.postedEvents.isEmpty)
   }
 
-  func testCancellationInsideBeforeStepPreventsDispatchEvenWhenAllowed() async {
-    let workspace = TestWorkspace()
+  func testCancellationInsideBeforeStepPreventsDispatchEvenWhenAllowed() async throws {
+    let logs = InvocationRecorder()
     let executor = ActionExecutor(
-      dependencies: makeActionExecutorDependencies(workspace: workspace))
+      configuration: .init(log: { _, _ in logs.record() }))
+    let missing = try makeTemporaryDirectory().appendingPathComponent("missing")
     let task = Task {
       try await executor.execute(
-        .openURL("https://example.com"),
+        .openFolder(missing.path),
         beforeStep: {
           withUnsafeCurrentTask { $0?.cancel() }
           return true
@@ -199,8 +198,7 @@ final class ActionExecutorBeforeStepTests: XCTestCase {
     }
 
     await assertRejected { try await task.value }
-    let opened = await workspace.lastOpenedURL
-    XCTAssertNil(opened)
+    XCTAssertEqual(logs.invocationCount, 0)
   }
 
   private func assertRejected(_ operation: () async throws -> ActionExecutionReport) async {
