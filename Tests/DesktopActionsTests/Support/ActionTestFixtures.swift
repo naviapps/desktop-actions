@@ -1,6 +1,5 @@
 import DesktopActions
-import Synchronization
-import XCTest
+import Foundation
 
 enum ActionTestFixtures {
   static let gridPlacement =
@@ -12,24 +11,6 @@ enum ActionTestFixtures {
 
   static func windowInput(_ shape: ActionInputShape, value: String) throws -> ActionInput {
     try ActionCodec.decodeInput(Data(#"{"shape":"\#(shape.rawValue)","value":\#(value)}"#.utf8))
-  }
-
-  static func assertExecutionCapacityReleased(
-    _ runner: ActionRunner, report: ActionExecutionReport,
-    file: StaticString = #filePath, line: UInt = #line
-  ) async {
-    let clock = ContinuousClock()
-    let deadline = clock.now.advanced(by: .seconds(2))
-    repeat {
-      let outcome = await runner.run(.copy) { _ in report }
-      if case .busy = outcome {
-        await Task.yield()
-        continue
-      }
-      XCTAssertEqual(outcome, .completed(report), file: file, line: line)
-      return
-    } while clock.now < deadline
-    XCTFail("Worker did not acknowledge completion", file: file, line: line)
   }
 
   static var actionKindCases: [(action: ActionRequest, kind: ActionKind)] {
@@ -110,48 +91,4 @@ enum ActionTestFixtures {
 struct WindowMoveFields: Decodable, Equatable {
   let direction: String
   let preservesRelativePosition: Bool
-}
-
-final class ActionTestClock: Clock {
-  typealias Instant = ContinuousClock.Instant
-
-  private struct State {
-    var elapsed: Duration = .zero
-    var sleepers: [UUID: (deadline: Instant, signal: AsyncStream<Void>.Continuation)] = [:]
-  }
-
-  private let origin = ContinuousClock.now
-  private let state = Mutex(State())
-  private let onSleep: @Sendable () -> Void
-
-  init(onSleep: @escaping @Sendable () -> Void = {}) { self.onSleep = onSleep }
-
-  var minimumResolution: Duration { .nanoseconds(1) }
-  var now: Instant { state.withLock { origin.advanced(by: $0.elapsed) } }
-
-  func sleep(until deadline: Instant, tolerance _: Duration?) async throws {
-    try Task.checkCancellation()
-    let (waiting, signal) = AsyncStream<Void>.makeStream()
-    let id = UUID()
-    let registered = state.withLock { state in
-      guard origin.advanced(by: state.elapsed) < deadline else { return false }
-      state.sleepers[id] = (deadline, signal)
-      return true
-    }
-    guard registered else { return }
-    defer { state.withLock { _ = $0.sleepers.removeValue(forKey: id) } }
-    onSleep()
-    var waiter = waiting.makeAsyncIterator()
-    _ = await waiter.next()
-    try Task.checkCancellation()
-  }
-
-  func advance(by duration: Duration) {
-    let ready = state.withLock { state in
-      state.elapsed += duration
-      let deadline = origin.advanced(by: state.elapsed)
-      return state.sleepers.values.filter { $0.deadline <= deadline }.map(\.signal)
-    }
-    for signal in ready { signal.finish() }
-  }
 }

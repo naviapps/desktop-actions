@@ -888,6 +888,8 @@ static void result_codecs(void) {
     DesktopActionsJson *owner = desktop_actions_error_create((const uint8_t *)spec, strlen(spec));
     size_t length;
     char *copy = take_json_text(owner, &length);
+    assert(strstr(copy, "\"diagnosticMessage\":\"Native operation failed\""));
+    assert(strstr(copy, "\"nativeCode\":87"));
     owner = desktop_actions_result_normalize((const uint8_t *)copy, length, 0);
     assert(desktop_actions_json_view(owner).code == 0);
     desktop_actions_json_destroy(owner);
@@ -926,6 +928,41 @@ static void result_codecs(void) {
     expect_invalid_input(desktop_actions_result_normalize(NULL, 0, 0));
     expect_invalid_input(desktop_actions_error_create(NULL, SIZE_MAX));
     expect_invalid_input(desktop_actions_execution_report_create(NULL, SIZE_MAX));
+}
+
+static void result_codecs_reject_invalid_utf8(void) {
+    const char replacement[] = "\xef\xbf\xbd";
+    const char error[] = "{\"code\":\"invalid-input\",\"diagnosticMessage\":\"Caf\xef\xbf\xbd\"}";
+    char result[128];
+    int written = snprintf(result, sizeof(result), "{\"status\":\"failure\",\"error\":%s}", error);
+    assert(written > 0 && (size_t)written < sizeof(result));
+    char attempt[256];
+    written = snprintf(attempt, sizeof(attempt),
+                       "{\"requiredPermissions\":[],\"isFallback\":false,\"result\":%s}", result);
+    assert(written > 0 && (size_t)written < sizeof(attempt));
+    char report[512];
+    written =
+        snprintf(report, sizeof(report), "{\"finalResult\":%s,\"attempts\":[%s]}", result, attempt);
+    assert(written > 0 && (size_t)written < sizeof(report));
+
+    const char *const valid[] = {error, result, attempt, report};
+    for (uint32_t kind = 0; kind < sizeof(valid) / sizeof(valid[0]); ++kind) {
+        size_t length = strlen(valid[kind]);
+        char *canonical = take_json_text(
+            desktop_actions_result_normalize((const uint8_t *)valid[kind], length, kind), NULL);
+        assert(strstr(canonical, replacement));
+        free(canonical);
+
+        char malformed[sizeof(report)];
+        memcpy(malformed, valid[kind], length + 1);
+        char *diagnostic = strstr(malformed, replacement);
+        assert(diagnostic);
+        *diagnostic = (char)0xff;
+        DesktopActionsJson *owner =
+            desktop_actions_result_normalize((const uint8_t *)malformed, length, kind);
+        assert(desktop_actions_json_view(owner).code == 1);
+        desktop_actions_json_destroy(owner);
+    }
 }
 
 static void ordered_sequences(void) {
@@ -1045,6 +1082,7 @@ int main(void) {
     system_events_launch_contract();
     system_events_readiness_contract();
     result_codecs();
+    result_codecs_reject_invalid_utf8();
     subprocess_control();
     subprocess_step_contract();
     assert(desktop_actions_execution_create(0, 10) == NULL);
@@ -1059,6 +1097,18 @@ int main(void) {
     id = desktop_actions_execution_reserve(pool, 12, 0);
     assert(id != 0 && desktop_actions_execution_finish(pool, id, 13) == 1);
     assert(desktop_actions_execution_finish(pool, id, 12) == 0);
+
+    id = desktop_actions_execution_reserve(pool, 13, 1);
+    assert(id != 0 && desktop_actions_execution_deadline(pool, id) == 0);
+    assert(desktop_actions_execution_active(pool, id) == 1);
+    assert(desktop_actions_execution_timeout(pool, id, 24) == 0);
+    assert(desktop_actions_execution_cancel(pool, id, 24) == 2);
+    assert(desktop_actions_execution_active(pool, id) == 0);
+    assert(desktop_actions_execution_reserve(pool, 24, 0) == 0);
+    assert(desktop_actions_execution_cancel(pool, id, 24) == 0);
+    assert(desktop_actions_execution_finish(pool, id, 24) == 0);
+    id = desktop_actions_execution_reserve(pool, 24, 0);
+    assert(id != 0 && desktop_actions_execution_finish(pool, id, 25) == 1);
     desktop_actions_execution_destroy(pool);
     desktop_actions_execution_destroy(NULL);
     return 0;

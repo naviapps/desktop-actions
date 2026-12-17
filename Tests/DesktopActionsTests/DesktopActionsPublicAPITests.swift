@@ -85,11 +85,6 @@ final class DesktopActionsPublicAPITests: XCTestCase {
       ActionInputDescriptor(shape: .string, parameter: parameter)
     )
     let action = try XCTUnwrap(ActionKind.openURL.makeAction(input: ActionInput.string("url")))
-    let actionError = ActionError.permissionDenied(ActionPermission.accessibility)
-    let skipReason = ActionSkipReason.noFocusedWindow
-    let result = ActionResult.failure(actionError)
-    let outcome = try decodePublicOutcome()
-    let attempt = try XCTUnwrap(outcome.attempts.first)
     let codecData = try ActionCodec.encode(action)
     let codecError = ActionCodecError.unsupportedVersion(0)
 
@@ -97,50 +92,20 @@ final class DesktopActionsPublicAPITests: XCTestCase {
     XCTAssertEqual(ActionCodec.currentVersion, 1)
     XCTAssertEqual(ActionCategory.workspace, .workspace)
     XCTAssertEqual(ActionInputShape.string, descriptor.shape)
-    XCTAssertEqual(ActionErrorCode.permissionDenied, actionError.code)
-    XCTAssertEqual(ActionResult.skipped(skipReason), .skipped(.noFocusedWindow))
-    XCTAssertEqual(result, .failure(actionError))
-    XCTAssertEqual(outcome.finalResult, .skipped(.noFocusedWindow))
-    XCTAssertEqual(attempt.result, .skipped(.noFocusedWindow))
     XCTAssertEqual(codecError.errorDescription, "Unsupported action envelope version: 0.")
 
     try assertCodableHashableSendable(ActionRequest.self, action)
-    try assertCodableHashableSendable(ActionAttempt.self, attempt)
     try assertCodableHashableSendable(ActionCategory.self, ActionCategory.workspace)
-    try assertCodableHashableSendable(ActionError.self, actionError)
-    try assertCodableHashableSendable(ActionErrorCode.self, ActionErrorCode.permissionDenied)
     try assertCodableHashableSendable(ActionInput.self, .string("url"))
     try assertCodableHashableSendable(ActionInputDescriptor.self, descriptor)
     try assertCodableHashableSendable(ActionInputParameter.self, parameter)
     try assertCodableHashableSendable(ActionInputShape.self, ActionInputShape.string)
     try assertCodableHashableSendable(ActionKind.self, ActionKind.openURL)
     try assertCodableHashableSendable(ActionKindCapabilities.self, ActionKind.openURL.capabilities)
-    try assertCodableHashableSendable(ActionExecutionReport.self, outcome)
-    try assertCodableHashableSendable(ActionPermission.self, ActionPermission.accessibility)
-    try assertCodableHashableSendable(ActionResult.self, result)
     try assertCodableHashableSendable(ActionRetryBehavior.self, ActionRetryBehavior.safe)
-    try assertCodableHashableSendable(ActionSkipReason.self, skipReason)
     assertHashableSendable(ActionCodecError.self, codecError)
     assertLocalizedError(codecError)
-    assertLocalizedError(actionError)
   }
-}
-
-private func decodePublicOutcome() throws -> ActionExecutionReport {
-  let data = """
-    {
-      "finalResult": { "status": "skipped", "skipReason": "no-focused-window" },
-      "attempts": [
-        {
-          "requiredPermissions": ["accessibility"],
-          "isFallback": false,
-          "result": { "status": "skipped", "skipReason": "no-focused-window" }
-        }
-      ]
-    }
-    """.data(using: .utf8)!
-
-  return try JSONDecoder().decode(ActionExecutionReport.self, from: data)
 }
 
 private func assertCodableHashableSendable<T>(

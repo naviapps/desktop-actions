@@ -1,7 +1,6 @@
-# Swift action model and scheduling
+# Swift action model
 
-Describe desktop actions, evaluate drafts, serialize payloads and schedule
-operations supplied by the host.
+Describe desktop actions, evaluate drafts and serialize requests.
 
 ## Overview
 
@@ -17,11 +16,6 @@ The core target includes:
 - `ActionKindCapabilities` and `ActionRetryBehavior` for conservative host-policy metadata
 - `ActionPlatform` and `ActionKind.supportedPlatforms` for Rust-derived adapter availability
 - `ActionCodec` for versioned JSON action envelopes
-- `ActionResultCodec` for strict original-byte execution-report JSON
-- `ActionRunner` for host-configured deadlines and bounded worker lifetimes
-- `ActionResult`, `ActionError`, `ActionAttempt`, and `ActionExecutionReport` for execution
-  reporting
-- `ActionPermission` for identifying a permission in execution diagnostics
 
 ## Responsibility Boundary
 
@@ -30,12 +24,13 @@ capability metadata, JSON envelopes, strict action/input normalization, executio
 permission metadata, result validation/normalization, fallback progression and result reduction.
 Reusable window request values and geometry
 belong to the separate WindowManagement Rust core. The Swift facade supplies Codable
-projections and scheduling for explicit host callbacks.
+projections for requests and input metadata.
 
 Use the [C and Rust inspection APIs](../README.md#inspect-an-action) for native
 plans and permission requirements. Use the [C interface](../README.md#c) for
-live macOS effects.
-Hosts own permission policy and persistence.
+live macOS effects, [execution reports](../README.md#execution-reports) and
+[bounded execution and sequences](../README.md#host-scheduling). Hosts own worker
+scheduling, permission policy and persistence.
 
 Use `ActionKind` when building a picker or command catalog before input is available:
 
@@ -73,9 +68,6 @@ if let action = ActionKind.openURL.makeAction(input: .string("https://example.co
   // Store or execute the action.
 }
 ```
-
-Live execution reports `ActionExecutionReport` values with ordered `ActionAttempt` records,
-`ActionResult` summaries, and `ActionError` diagnostics.
 
 `ActionRequest.showWindowOverview` opens Mission Control on macOS and Task View on Windows.
 The macOS primary step launches `com.apple.exposelauncher` without Automation; its ordered
@@ -115,46 +107,10 @@ hardware handles it.
 Create an `ActionTextInputKind` for `.keyboardShortcut` and call `evaluate` with
 the draft and target platform. Saved requests retain their shortcut strings.
 
-## Results
-
-Use `ActionResultCodec` for original-byte errors, results, attempts and reports.
-`ActionAttempt.durationSeconds` retains the wire value. Its `duration` view
-rounds to the nearest attosecond.
-
-## Bounded Execution
-
-`ActionRunner` applies host-supplied capacity and deadlines around an explicit async
-operation. A worker waits for its cancellation handle to be registered before it
-can run the operation. The Rust pool arbitrates completion, cancellation and timeout
-exactly once. The runner signals
-worker cancellation before delivering a cancellation or timeout result.
-Cancellation handlers may finish after delivery. Cancelled or
-timed-out workers keep capacity until they return. Native effects already in progress
-cannot be undone by cancelling the caller.
-
-Completion checks the deadline even if timer scheduling is delayed, so a late result
-cannot become success. Interactive timeout exemptions are an explicit host choice.
-The C reducer rejects duplicate or out-of-order step results without advancing state.
-
-`ActionRunner.runSequence` delivers requests in order using the same bounded
-runner as individual requests. The host explicitly chooses whether completed
-failures and skipped operations stop the sequence. Cancellation, timeout and
-capacity rejection always stop: the native worker may still be acknowledging
-cancellation, so a later request must not overlap it. A completed sequence has
-delivered every request; inspect `allActionsSucceeded` for effect success. Empty
-captured sequences complete successfully without invoking an operation.
-Rust owns order, continuation and aggregate success. Bindings retain immutable
-request and result values.
-Hosts retain custom commands, permission guidance, logging and deadline exemptions.
-Use the static `ActionRunner.runSequence` with a collection when host commands
-and desktop requests share one sequence. The callback supplies the delivery for
-each step and can use `runner.run` for desktop requests that need worker capacity
-and a deadline.
-
 ## Coding
 
 For original UTF-8 bytes, follow the [saved action JSON contract](../README.md#saved-action-json)
-and use `ActionCodec` and `ActionResultCodec`. A generic Swift `Decoder` may consume
+and use `ActionCodec`. A generic Swift `Decoder` may consume
 duplicate keys or alter numeric spelling before nested `Codable` validation. When a
 Codable error comes from native validation, its underlying error is an
 `ActionCodecError`. The original-byte codec exposes that error directly.

@@ -2,40 +2,6 @@ import Foundation
 import XCTest
 
 final class DesktopActionsSourceBoundaryTests: XCTestCase {
-  func testExecutionResultInitializersStayOutOfInternalPublicSurface() throws {
-    let resultsRoot = Self.repositoryRoot().appendingPathComponent("Sources/DesktopActions/Results")
-    let attemptSource = try String(
-      contentsOf: resultsRoot.appendingPathComponent("ActionAttempt.swift"),
-      encoding: .utf8
-    )
-    let outcomeSource = try String(
-      contentsOf: resultsRoot.appendingPathComponent("ActionExecutionReport.swift"),
-      encoding: .utf8
-    )
-
-    XCTAssertFalse(
-      containsPublicInitializer(withParameterLabels: ["requiredPermissions"], in: attemptSource),
-      "ActionAttempt is an executor observation record; hosts should inspect and decode it, not fabricate execution attempts."
-    )
-    XCTAssertFalse(
-      containsPublicInitializer(withParameterLabels: ["attempts"], in: outcomeSource),
-      "ActionExecutionReport attempts should be decoded from validated execution payloads."
-    )
-  }
-
-  func testActionErrorRawInitializerStaysOutOfPublicSurface() throws {
-    let source = try String(
-      contentsOf: Self.repositoryRoot()
-        .appendingPathComponent("Sources/DesktopActions/Results/ActionError.swift"),
-      encoding: .utf8
-    )
-
-    XCTAssertFalse(
-      containsPublicInitializer(withParameterLabels: ["code"], in: source),
-      "ActionError should expose canonical factories, not a raw initializer that can create invalid code-specific payloads."
-    )
-  }
-
   func testCoreDoesNotImportNativeAdapters() throws {
     let sourceFiles = try swiftSourceFiles(under: "Sources/DesktopActions")
 
@@ -70,21 +36,6 @@ final class DesktopActionsSourceBoundaryTests: XCTestCase {
         )
       }
       .sorted { $0.relativePath < $1.relativePath }
-  }
-
-  private func containsPublicInitializer(
-    withParameterLabels labels: [String],
-    in source: String
-  ) -> Bool {
-    let labelPattern =
-      labels
-      .map { #"\b"# + NSRegularExpression.escapedPattern(for: $0) + #"\s*:"# }
-      .joined(separator: #"[^{}]*"#)
-    let pattern =
-      #"(?ms)^\s*(?:@[\w.]+(?:\([^)]*\))?\s*)*public\s+(?:convenience\s+)?init\b[^{}]*"#
-      + labelPattern
-
-    return source.range(of: pattern, options: .regularExpression) != nil
   }
 
   private static func repositoryRoot() -> URL {

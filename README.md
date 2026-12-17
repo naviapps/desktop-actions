@@ -13,7 +13,7 @@ coverage belongs to its recorded source, platform and test conditions.
   physical shortcut parser, execution plans, permission metadata, result codecs/reduction and bounded execution state.
 - `crates/ffi`: owned C JSON results, execution handles and macOS keyboard,
   workspace, application, window and subprocess adapters.
-- `Sources`: Swift action values, codecs, draft evaluation and host-configured scheduling.
+- `Sources`: Swift action values, codecs and draft evaluation.
 - `crates/windows`: the native Windows adapter.
 - `Artifacts`: SwiftPM native frameworks and their build receipt.
 - `fixtures`: standalone SDK consumers and SDK-specific distribution checks.
@@ -44,10 +44,10 @@ Check out the desired DesktopActions revision in a sibling directory. Install th
 `mise run prepare-native` in the SDK checkout. This builds the universal
 `CDesktopActions` framework using the Rust dependencies pinned in `Cargo.lock`.
 
-Use a local SwiftPM dependency to select `DesktopActions` for action values,
-codecs and scheduling. For plan inspection and native effects, select the
-`CDesktopActions` product and import the generated C interface directly. This
-example uses `Sources/ActionClient/main.swift` as its entry point.
+Use a local SwiftPM dependency to select `DesktopActions` for action values and
+codecs. Select the `CDesktopActions` product to inspect plans, advance runs and
+dispatch native effects through the generated C interface. This example uses
+`Sources/ActionClient/main.swift` as its entry point.
 
 ```swift
 // swift-tools-version: 6.3
@@ -174,6 +174,36 @@ with the target platform's key code. Copy each
 `desktop_actions_json_view` result before calling
 `desktop_actions_json_destroy` on its owner if the bytes are needed afterward.
 
+#### Execution reports
+
+`desktop_actions_run_report` returns a JSON object containing the `outcome` and
+the automation-denial metadata. The outcome contains ordered `attempts` and
+the `finalResult`. The final result matches the last attempt when the report
+contains attempts. Attempt duration is optional, finite and nonnegative.
+
+To validate original bytes for a standalone error, result, attempt, or outcome,
+use `desktop_actions_result_normalize` with kind 0, 1, 2, or 3 respectively.
+Rust rejects malformed UTF-8, duplicate fields and inconsistent report history.
+`desktop_actions_error_create` supplies the default diagnostic for an empty
+message and keeps native failure codes distinct from macOS privacy denials.
+
+#### Host scheduling
+
+The host owns workers and decides capacity, deadlines and interactive exemptions.
+Use `desktop_actions_execution_create` to create a pool and
+`desktop_actions_execution_reserve` to admit work. Supply time in nanoseconds
+from a consistent monotonic clock. Check for cancellation and expiration before
+starting the worker's native effects. Rust arbitrates terminal delivery and
+checks the deadline even if the timer is delayed. Call
+`desktop_actions_execution_finish` when the worker actually returns to release
+capacity, including after cancellation or timeout.
+
+Use `desktop_actions_sequence_create` and the C sequence functions to claim and
+record actions in order. The host chooses whether completed failures and skips
+stop the sequence. Cancellation, timeout and capacity rejection always stop it.
+Rust tracks progress and whether every action succeeded. An empty sequence
+completes successfully.
+
 ## Inspect an action
 
 Use the Swift package to construct a request, check adapter availability and
@@ -227,8 +257,7 @@ fields or action identifiers, unsupported versions, and missing, null, or
 mismatched action input.
 
 - In Swift, pass `Data` to `ActionCodec.decode` for an envelope, `decodeRequest`
-  for a bare action, or `decodeInput` for standalone input. Use
-  `ActionResultCodec` for errors, results, attempts and execution reports.
+  for a bare action, or `decodeInput` for standalone input.
 
 The codec trims Unicode whitespace from text and rejects text that becomes
 empty. Format characters such as U+200B keep their spelling. Planning rejects
@@ -238,16 +267,7 @@ input and capability metadata and permission sets. It validates labels, example
 values and each input descriptor's shape. Parameter metadata keeps the exact
 UTF-8 spelling of its normalized labels for equality and owns its example JSON.
 
-Rust validates result fields and orders permissions. Constructing an error with
-an empty diagnostic message uses the default for its error code. A report's
-final result must match its last attempt. Native failure codes remain distinct
-from macOS privacy denials. Round trips preserve
-finite duration and window-coordinate values exactly. Attempt duration is
-optional, finite and nonnegative when present. Errors, results, attempts and
-reports compare by value in Swift, including exact diagnostic spelling,
-attempt order, and the distinction between absent and zero durations. Run results
-compare their status and execution report. Sequence reports compare their status,
-aggregate success and ordered deliveries.
+Round trips preserve finite window coordinates exactly.
 
 For Swift's nested Codable behavior,
 see the [Swift coding guide](docs/swift.md#coding).
@@ -319,10 +339,8 @@ packages use the MIT terms from the [upstream license text](https://github.com/m
 
 ### Consumer installation checks
 
-The independent clients use injected desktop effects.
-
 - `mise run test-consumer` imports the Swift and C products and checks
-  codecs, draft evaluation, adapter availability, bounded scheduling and C ABI agreement.
+  codecs, draft evaluation, adapter availability and C ABI agreement.
 - `mise run sdk-tooling -- rust-c-consumers --language c` runs placement and
   Accessibility assertions against the copied framework, public header and
   retained notices. Prepare it first with `mise run sdk-tooling -- xcframework --ensure`.

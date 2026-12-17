@@ -221,22 +221,24 @@ fn results_round_trip_and_empty_internal_outcomes_remain_explicit_failures() {
     ));
 }
 #[test]
-fn finite_duration_round_trip_preserves_values_next_to_the_upper_bound() {
-    let value = f64::from_bits(9_223_372_036_854_775_808.0_f64.to_bits() - 1);
-    let attempt = Attempt::new(
-        Default::default(),
-        false,
-        ActionResult::success(),
-        Some(value),
-    )
-    .unwrap();
-    let bytes = serde_json::to_vec(&attempt).unwrap();
-    assert_eq!(
-        serde_json::from_slice::<Attempt>(&bytes).unwrap(),
-        attempt,
-        "{}",
-        String::from_utf8_lossy(&bytes)
-    );
+fn finite_duration_round_trip_preserves_tiny_and_near_limit_values() {
+    let near_limit = f64::from_bits(9_223_372_036_854_775_808.0_f64.to_bits() - 1);
+    for value in [1e-19, near_limit] {
+        let attempt = Attempt::new(
+            Default::default(),
+            false,
+            ActionResult::success(),
+            Some(value),
+        )
+        .unwrap();
+        let bytes = serde_json::to_vec(&attempt).unwrap();
+        assert_eq!(
+            serde_json::from_slice::<Attempt>(&bytes).unwrap(),
+            attempt,
+            "{}",
+            String::from_utf8_lossy(&bytes)
+        );
+    }
 }
 #[test]
 fn reducer_rejects_out_of_order_records_and_recovers_without_losing_the_step() {
