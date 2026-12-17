@@ -50,8 +50,6 @@ run = [
   { task = "sdk-tooling", args = [
     "clean",
     "target",
-    ".native-build",
-    "Artifacts",
     "fixtures/acceptance/windows/target-app/target",
     "fixtures/acceptance/windows/host/target",
   ] },
