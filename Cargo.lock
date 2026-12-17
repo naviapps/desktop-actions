@@ -59,6 +59,20 @@ name = "desktop-actions-ffi"
 version = "0.1.0"
 dependencies = [
  "desktop-actions",
+ "desktop-actions-macos",
+ "libc",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-core-foundation",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "desktop-actions-macos"
+version = "0.1.0"
+dependencies = [
+ "desktop-actions",
  "desktop-applications-macos",
  "dispatch2",
  "libc",

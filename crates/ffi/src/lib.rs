@@ -1,7 +1,5 @@
 //! C ABI for desktop action value and bounded execution reducers.
 mod macos;
-#[cfg(target_os = "macos")]
-mod macos_keys;
 mod macos_launch;
 mod result;
 mod run;

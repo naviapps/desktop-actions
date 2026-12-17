@@ -11,8 +11,9 @@ coverage belongs to its recorded source, platform and test conditions.
 
 - `crates/core`: the authoritative catalog, action codec, input normalization,
   physical shortcut parser, execution plans, permission metadata, result codecs/reduction and bounded execution state.
-- `crates/ffi`: owned C JSON results, execution handles and macOS keyboard,
-  workspace, application, window and subprocess adapters.
+- `crates/macos`: typed action runs and macOS keyboard, workspace, application,
+  window and subprocess workers.
+- `crates/ffi`: C declarations, ownership and JSON projections for the Rust implementation.
 - `crates/windows`: the native Windows adapter.
 - `Artifacts`: the native framework and its build receipt.
 - `fixtures`: standalone SDK consumers and SDK-specific distribution checks.
@@ -56,6 +57,16 @@ values. Use the exact revision in the selected DesktopActions commit's
 For native Windows execution, add `desktop-actions-windows` from the same
 repository and revision. See the [Windows guide](docs/WINDOWS.md) for available
 effects and target-checked execution.
+
+For native macOS execution, add `desktop-actions-macos` from that same revision.
+Construct an `ActionRun` and start it with `advance(0, AdvanceOutcome::Begin)`.
+For each returned step, obtain host approval and complete its prerequisites in
+order. Dispatch by `StepInfo::dispatch`, then advance with that step ID and
+`AdvanceOutcome::Commit` or the applicable preparation or dispatch failure.
+Read the completed report after `advance` returns `Ok(None)`. The host supplies
+main-thread scheduling, permission policy and cancellation. Use a blocking
+worker for subprocess steps and keep their control alive until the child is
+reaped. The C interface uses the same run and native workers.
 
 ### C
 

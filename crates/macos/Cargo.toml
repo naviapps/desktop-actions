@@ -1,0 +1,54 @@
+[package]
+name = "desktop-actions-macos"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+desktop-actions = { path = "../core" }
+serde.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+desktop-applications-macos.workspace = true
+dispatch2 = { version = "=0.3.1", default-features = false, features = ["std"] }
+libc = "0.2"
+objc2 = { version = "=0.6.5", default-features = false, features = ["std"] }
+objc2-app-kit = { version = "=0.3.2", default-features = false, features = [
+  "NSEvent",
+  "NSGraphicsContext",
+  "NSWorkspace",
+  "objc2-core-graphics",
+] }
+objc2-application-services = { version = "=0.3.2", default-features = false, features = [
+  "std",
+  "HIServices",
+  "AXError",
+] }
+objc2-core-foundation = { version = "=0.3.2", default-features = false, features = [
+  "CFData",
+  "CFString",
+  "std",
+] }
+objc2-core-graphics = { version = "=0.3.2", default-features = false, features = [
+  "CGEvent",
+  "CGEventSource",
+  "CGEventTypes",
+  "CGRemoteOperation",
+] }
+objc2-foundation = { version = "=0.3.2", default-features = false, features = [
+  "NSArray",
+  "NSData",
+  "NSFileManager",
+  "NSObjCRuntime",
+  "NSPathUtilities",
+  "NSString",
+  "NSURL",
+] }
+window-management-macos.workspace = true
+window-management.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

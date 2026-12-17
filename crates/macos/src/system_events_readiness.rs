@@ -1,3 +1,5 @@
+//! Shared launch and readiness polling for the macOS System Events process.
+
 use std::collections::HashMap;
 use std::time::Duration;
 
@@ -103,30 +105,42 @@ impl<T> Coordinator<T> {
 }
 
 #[cfg(target_os = "macos")]
-pub(in crate::macos_launch) mod macos {
+pub use macos::{begin, cancel, is_running};
+
+#[cfg(target_os = "macos")]
+mod macos {
     use super::{Coordinator, Duration, Next};
-    use crate::macos::application;
-    use crate::macos_launch::{
-        DesktopActionsSystemEventsReadinessCompletion, LaunchCallback,
-        desktop_actions_macos_system_events_is_running,
-    };
+    use crate::native::application;
     use dispatch2::{DispatchQueue, DispatchTime};
     use objc2::MainThreadMarker;
+    use std::panic::{AssertUnwindSafe, catch_unwind};
     use std::sync::Mutex;
 
-    type Callback = LaunchCallback<DesktopActionsSystemEventsReadinessCompletion>;
+    type Callback = Box<dyn FnOnce(bool) + Send>;
 
     static COORDINATOR: Mutex<Coordinator<Callback>> = Mutex::new(Coordinator::new());
 
-    pub(in crate::macos_launch) fn begin(callback: Callback) -> u64 {
-        let (waiter, attempt) = COORDINATOR.lock().unwrap().add(callback);
+    /// Returns whether System Events is running.
+    pub fn is_running(_main: MainThreadMarker) -> bool {
+        catch_unwind(application::system_events_is_running).unwrap_or(false)
+    }
+
+    /// Joins the shared readiness attempt after host approval and returns its
+    /// waiter ID. Process discovery and nonactivating launch are deferred to the
+    /// main queue. Completion receives `true` for a running process or `false`
+    /// on failure or cancellation, and may run on any thread.
+    pub fn begin(_main: MainThreadMarker, complete: impl FnOnce(bool) + Send + 'static) -> u64 {
+        let (waiter, attempt) = COORDINATOR.lock().unwrap().add(Box::new(complete));
         if let Some(attempt) = attempt {
             schedule_check(attempt, Duration::ZERO);
         }
         waiter
     }
 
-    pub(in crate::macos_launch) fn cancel(waiter: u64) {
+    /// Cancels a waiter from any thread. When cancellation removes the
+    /// waiter, it runs completion on the calling thread before returning.
+    /// A completion already committed to delivery can race this call.
+    pub fn cancel(waiter: u64) {
         let callback = COORDINATOR.lock().unwrap().cancel(waiter);
         if let Some(callback) = callback {
             complete(callback, false);
@@ -149,7 +163,8 @@ pub(in crate::macos_launch) mod macos {
         if !COORDINATOR.lock().unwrap().is_active(attempt) {
             return;
         }
-        let running = desktop_actions_macos_system_events_is_running() == 1;
+        let main = MainThreadMarker::new().expect("readiness checks run on the main queue");
+        let running = is_running(main);
         let next = COORDINATOR.lock().unwrap().checked(attempt, running);
         proceed(attempt, next);
     }
@@ -160,7 +175,7 @@ pub(in crate::macos_launch) mod macos {
             return;
         }
         let main = MainThreadMarker::new().expect("readiness checks run on the main queue");
-        let started = std::panic::catch_unwind(|| {
+        let started = catch_unwind(|| {
             application::launch_system_events(main, is_cancelled, move || launch_completed(attempt))
         })
         .unwrap_or(false);
@@ -188,9 +203,8 @@ pub(in crate::macos_launch) mod macos {
     }
 
     fn complete(callback: Callback, running: bool) {
-        if let Some(complete) = callback.complete {
-            unsafe { complete(callback.context, u8::from(running)) };
-        }
+        // A waiter can panic without disrupting the other completions.
+        let _ = catch_unwind(AssertUnwindSafe(|| callback(running)));
     }
 }
 

@@ -2,8 +2,8 @@ pub(super) mod action;
 mod child;
 mod shortcuts;
 
+use super::{Capture, Outcome, Request, Status};
 use child::Child;
-use serde::{Deserialize, Serialize};
 use std::{
     io::{self, PipeReader, Read},
     mem::MaybeUninit,
@@ -11,7 +11,6 @@ use std::{
         fd::{AsRawFd, FromRawFd, OwnedFd},
         unix::process::ExitStatusExt,
     },
-    path::Path,
     process::ExitStatus,
     ptr,
     sync::atomic::{AtomicBool, Ordering},
@@ -20,73 +19,6 @@ use std::{
 
 const GRACE: Duration = Duration::from_millis(100);
 const CANCEL_EVENT: usize = 1;
-
-#[derive(Clone, Copy, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "kebab-case")]
-enum Capture {
-    None,
-    Shortcuts,
-    AppleScriptError,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(super) struct Request {
-    executable: String,
-    arguments: Vec<String>,
-    capture: Capture,
-    maximum_output_bytes: usize,
-    timeout_nanoseconds: Option<u64>,
-}
-
-impl Request {
-    fn valid(&self) -> bool {
-        Path::new(&self.executable).is_absolute()
-            && !self.executable.contains('\0')
-            && self
-                .arguments
-                .iter()
-                .all(|argument| !argument.contains('\0'))
-            && (self.capture != Capture::Shortcuts || self.arguments.is_empty())
-            && (self.capture == Capture::None) == (self.maximum_output_bytes == 0)
-    }
-}
-
-#[derive(Clone, Copy, Serialize, PartialEq, Eq)]
-#[serde(rename_all = "kebab-case")]
-enum Status {
-    Exited,
-    Signaled,
-    Cancelled,
-    TimedOut,
-    OutputLimitExceeded,
-    ExecutionFailed,
-    Unavailable,
-    InvalidOutput,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(super) struct Outcome {
-    status: Status,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    termination_status: Option<i32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    shortcut_names: Option<Vec<String>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    error_number: Option<i64>,
-}
-
-impl From<Status> for Outcome {
-    fn from(status: Status) -> Self {
-        Self {
-            status,
-            termination_status: None,
-            shortcut_names: None,
-            error_number: None,
-        }
-    }
-}
 
 impl Outcome {
     fn completed(exit: ExitStatus, capture: Capture, bytes: Vec<u8>) -> Self {
@@ -132,14 +64,16 @@ fn apple_script_number(stderr: &[u8]) -> Option<i64> {
     number.parse().ok()
 }
 
-pub(super) struct Control {
+/// Single-use control for one child process. Create a new control for each request.
+pub struct Control {
     queue: Queue,
     cancelled: AtomicBool,
     admitted: AtomicBool,
 }
 
 impl Control {
-    pub(super) fn new() -> io::Result<Self> {
+    /// Allocates a control without launching a child.
+    pub fn new() -> io::Result<Self> {
         let queue = Queue::new()?;
         queue.change(
             CANCEL_EVENT,
@@ -154,14 +88,17 @@ impl Control {
         })
     }
 
-    pub(super) fn cancel(&self) {
+    /// Cancels the pending or running child without waiting for its exit.
+    pub fn cancel(&self) {
         self.cancelled.store(true, Ordering::Release);
         let _ = self
             .queue
             .change(CANCEL_EVENT, libc::EVFILT_USER, 0, libc::NOTE_TRIGGER);
     }
 
-    pub(super) fn run(&self, mut request: Request) -> Option<Outcome> {
+    /// Runs on a blocking worker and reaps the child before returning.
+    /// Returns `None` for an invalid request or an already-used control.
+    pub fn run(&self, mut request: Request) -> Option<Outcome> {
         if !request.valid() || self.admitted.swap(true, Ordering::AcqRel) {
             return None;
         }

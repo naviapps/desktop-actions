@@ -18,44 +18,17 @@ crate-type = ["cdylib"]
 
 [dependencies]
 desktop-actions = { path = "../core" }
+desktop-actions-macos = { path = "../macos" }
 serde.workspace = true
 serde_json.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
-desktop-applications-macos.workspace = true
-dispatch2 = { version = "=0.3.1", default-features = false, features = ["std"] }
-libc = "0.2"
 objc2 = { version = "=0.6.5", default-features = false, features = ["std"] }
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+libc = "0.2"
 objc2-app-kit = { version = "=0.3.2", default-features = false, features = [
-  "NSEvent",
-  "NSGraphicsContext",
+  "NSRunningApplication",
   "NSWorkspace",
-  "objc2-core-graphics",
 ] }
-objc2-application-services = { version = "=0.3.2", default-features = false, features = [
-  "std",
-  "HIServices",
-  "AXError",
-] }
-objc2-core-foundation = { version = "=0.3.2", default-features = false, features = [
-  "CFData",
-  "CFString",
-  "std",
-] }
-objc2-core-graphics = { version = "=0.3.2", default-features = false, features = [
-  "CGEvent",
-  "CGEventSource",
-  "CGEventTypes",
-  "CGRemoteOperation",
-] }
-objc2-foundation = { version = "=0.3.2", default-features = false, features = [
-  "NSArray",
-  "NSData",
-  "NSFileManager",
-  "NSObjCRuntime",
-  "NSPathUtilities",
-  "NSString",
-  "NSURL",
-] }
-window-management.workspace = true
-window-management-macos.workspace = true
+objc2-core-foundation = { version = "=0.3.2", default-features = false, features = ["CFRunLoop"] }

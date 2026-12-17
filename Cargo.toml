@@ -2,6 +2,7 @@
 members = [
   "crates/core",
   "crates/ffi",
+  "crates/macos",
   "crates/windows",
   "fixtures/acceptance/windows/host",
   "fixtures/acceptance/windows/target-app",

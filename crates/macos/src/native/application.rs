@@ -1,4 +1,4 @@
-use super::failure;
+use crate::failure;
 use desktop_actions::{ActionResult, ErrorCode, SkipReason};
 use desktop_applications_macos::{
     ApplicationControl, ApplicationControlError, ApplicationOpeningError, ApplicationOpeningSource,
@@ -10,7 +10,7 @@ use desktop_applications_macos::{
 use objc2::MainThreadMarker;
 use objc2_foundation::NSString;
 
-pub(in crate::macos) fn control_frontmost(
+pub(super) fn control_frontmost(
     main: MainThreadMarker,
     command: ApplicationControl,
     mut check: impl FnMut() -> bool,

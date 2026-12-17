@@ -1,22 +1,22 @@
 use crate::macos::DesktopActionsNativeDiagnostic;
-use crate::run::{DesktopActionsActionRun, NativeClaimError};
+use crate::run::DesktopActionsActionRun;
 use crate::{DesktopActionsJson, invalid_input};
-use std::ffi::c_void;
-
+use desktop_actions_macos::DispatchError;
 #[cfg(target_os = "macos")]
-mod macos;
+use desktop_actions_macos::subprocess::{Control, Request};
+use std::ffi::c_void;
 
 /// Single-use control for one native child. Cancellation may race with execution.
 pub struct DesktopActionsSubprocess {
     #[cfg(target_os = "macos")]
-    native: macos::Control,
+    native: Control,
 }
 
 /// Returns null when the control cannot be created or the host is not macOS.
 #[unsafe(no_mangle)]
 pub extern "C" fn desktop_actions_macos_subprocess_create() -> *mut DesktopActionsSubprocess {
     #[cfg(target_os = "macos")]
-    if let Ok(native) = macos::Control::new() {
+    if let Ok(native) = Control::new() {
         return Box::into_raw(Box::new(DesktopActionsSubprocess { native }));
     }
     std::ptr::null_mut()
@@ -65,23 +65,18 @@ pub unsafe extern "C" fn desktop_actions_macos_perform_subprocess_step(
             unsafe { diagnostic(context, 0, message.as_ptr(), message.len()) };
         }
     };
-    let _method = match run.take_subprocess_step(id) {
-        Ok(method) => method,
-        Err(NativeClaimError::InvalidStep) => return 1,
-        Err(NativeClaimError::Unavailable(message)) => {
-            report(message);
-            return 2;
-        }
-    };
     #[cfg(target_os = "macos")]
-    {
-        let control = unsafe { _control.as_ref() }.map(|control| &control.native);
-        let result = macos::action::perform_step(control, _method, report);
-        run.finish_native_step(id, result);
-        0
-    }
+    let control = unsafe { _control.as_ref() }.map(|control| &control.native);
     #[cfg(not(target_os = "macos"))]
-    unreachable!("claimed subprocess steps require macOS")
+    let control = None;
+    match run.0.perform_subprocess(id, control, report) {
+        Ok(()) => 0,
+        Err(DispatchError::InvalidStep | DispatchError::Cancelled) => 1,
+        Err(DispatchError::Unavailable(message)) => {
+            report(message);
+            2
+        }
+    }
 }
 
 /// Runs one literal absolute executable with inherited environment and working
@@ -104,7 +99,7 @@ pub unsafe extern "C" fn desktop_actions_macos_subprocess_run(
         DesktopActionsJson::with_input(data, length, |_bytes| {
             #[cfg(target_os = "macos")]
             if let Some(control) = _control.as_ref()
-                && let Ok(request) = serde_json::from_slice::<macos::Request>(_bytes)
+                && let Ok(request) = serde_json::from_slice::<Request>(_bytes)
                 && let Some(result) = control.native.run(request)
             {
                 return serde_json::to_vec(&result).map_err(|_| invalid_input());

@@ -1,9 +1,5 @@
 use super::names;
-use crate::subprocess::{
-    DesktopActionsSubprocess, desktop_actions_macos_subprocess_cancel,
-    desktop_actions_macos_subprocess_create, desktop_actions_macos_subprocess_run,
-};
-use serde_json::{Value, json};
+use crate::subprocess::{Control, Outcome, Request, Status};
 use std::{
     fs, io,
     os::unix::fs::{DirBuilderExt, PermissionsExt},
@@ -47,40 +43,27 @@ impl Drop for Fixture {
     }
 }
 
-fn control() -> Box<DesktopActionsSubprocess> {
-    let control = desktop_actions_macos_subprocess_create();
-    assert!(!control.is_null());
-    // SAFETY: Creation transferred this control's sole ownership to the caller.
-    unsafe { Box::from_raw(control) }
-}
-
-fn cancel(control: &DesktopActionsSubprocess) {
-    // SAFETY: The owner stays live throughout cancellation and any concurrent listing.
-    unsafe { desktop_actions_macos_subprocess_cancel(control) };
-}
-
 fn list(
-    control: &DesktopActionsSubprocess,
+    control: &Control,
     executable: &Path,
     maximum_output_bytes: usize,
     timeout: Duration,
-) -> Value {
-    let request = serde_json::to_vec(&json!({
-        "executable": executable.to_str().unwrap(),
-        "arguments": [],
-        "capture": "shortcuts",
-        "maximumOutputBytes": maximum_output_bytes,
-        "timeoutNanoseconds": u64::try_from(timeout.as_nanos()).unwrap(),
-    }))
-    .unwrap();
-    // SAFETY: The control and immutable request stay live throughout the call.
-    let outcome =
-        unsafe { desktop_actions_macos_subprocess_run(control, request.as_ptr(), request.len()) };
-    assert!(!outcome.is_null());
-    // SAFETY: The returned owner belongs to the caller.
-    let outcome = unsafe { Box::from_raw(outcome) };
-    assert_eq!(outcome.code, 0);
-    serde_json::from_slice(&outcome.data).unwrap()
+) -> Outcome {
+    control
+        .run(Request::shortcuts(
+            executable.to_str().unwrap(),
+            maximum_output_bytes,
+            timeout,
+        ))
+        .unwrap()
+}
+
+fn listed(names: &[&str]) -> Outcome {
+    Outcome {
+        termination_status: Some(0),
+        shortcut_names: Some(names.iter().copied().map(str::to_owned).collect()),
+        ..Status::Exited.into()
+    }
 }
 
 #[test]
@@ -91,8 +74,14 @@ fn listing_passes_only_list_and_splits_all_foundation_newlines() {
 printf 'Alpha\rBeta\r\nDelta\013Epsilon\014Gamma\302\205Kappa\342\200\250Zeta\342\200\251Alpha\n'"#,
     );
     assert_eq!(
-        list(&control(), &executable, 256, LISTING_TIMEOUT),
-        json!({
+        serde_json::to_value(list(
+            &Control::new().unwrap(),
+            &executable,
+            256,
+            LISTING_TIMEOUT,
+        ))
+        .unwrap(),
+        serde_json::json!({
             "status": "exited", "terminationStatus": 0,
             "shortcutNames": ["Alpha", "Beta", "Delta", "Epsilon", "Gamma", "Kappa", "Zeta"],
         })
@@ -125,13 +114,13 @@ fn listing_rejects_invalid_utf8_and_strips_only_the_leading_bom() {
     let fixture = Fixture::new();
     let executable = fixture.executable(r"printf '\377'");
     assert_eq!(
-        list(&control(), &executable, 256, LISTING_TIMEOUT),
-        json!({"status": "invalid-output"})
+        list(&Control::new().unwrap(), &executable, 256, LISTING_TIMEOUT),
+        Outcome::from(Status::InvalidOutput)
     );
     let executable = fixture.executable(r"printf '\357\273\277Alpha\357\273\277\n'");
     assert_eq!(
-        list(&control(), &executable, 256, LISTING_TIMEOUT),
-        json!({"status": "exited", "terminationStatus": 0, "shortcutNames": ["Alpha\u{feff}"]})
+        list(&Control::new().unwrap(), &executable, 256, LISTING_TIMEOUT),
+        listed(&["Alpha\u{feff}"])
     );
 }
 
@@ -139,14 +128,22 @@ fn listing_rejects_invalid_utf8_and_strips_only_the_leading_bom() {
 fn listing_failure_omits_output_and_missing_executable_is_unavailable() {
     let fixture = Fixture::new();
     assert_eq!(
-        list(&control(), &fixture.0.join("missing"), 256, LISTING_TIMEOUT),
-        json!({"status": "unavailable"})
+        list(
+            &Control::new().unwrap(),
+            &fixture.0.join("missing"),
+            256,
+            LISTING_TIMEOUT,
+        ),
+        Outcome::from(Status::Unavailable)
     );
     let executable =
         fixture.executable("printf 'private-name\\n'\nprintf 'private-diagnostic\\n' >&2\nexit 1");
     assert_eq!(
-        list(&control(), &executable, 256, LISTING_TIMEOUT),
-        json!({"status": "exited", "terminationStatus": 1})
+        list(&Control::new().unwrap(), &executable, 256, LISTING_TIMEOUT),
+        Outcome {
+            termination_status: Some(1),
+            ..Status::Exited.into()
+        }
     );
 }
 
@@ -158,8 +155,13 @@ fn listing_drains_large_stdout_and_discards_large_stderr() {
 exec /usr/bin/awk 'BEGIN { for (i=0; i<30000; i++) print "Alpha"; }'"#,
     );
     assert_eq!(
-        list(&control(), &executable, 180_000, LISTING_TIMEOUT),
-        json!({"status": "exited", "terminationStatus": 0, "shortcutNames": ["Alpha"]})
+        list(
+            &Control::new().unwrap(),
+            &executable,
+            180_000,
+            LISTING_TIMEOUT
+        ),
+        listed(&["Alpha"])
     );
 }
 
@@ -168,12 +170,12 @@ fn listing_accepts_exact_output_limit_and_discards_output_on_overflow() {
     let fixture = Fixture::new();
     let executable = fixture.executable(r"printf 'abc\n'");
     assert_eq!(
-        list(&control(), &executable, 4, LISTING_TIMEOUT),
-        json!({"status": "exited", "terminationStatus": 0, "shortcutNames": ["abc"]})
+        list(&Control::new().unwrap(), &executable, 4, LISTING_TIMEOUT),
+        listed(&["abc"])
     );
     assert_eq!(
-        list(&control(), &executable, 3, LISTING_TIMEOUT),
-        json!({"status": "output-limit-exceeded"})
+        list(&Control::new().unwrap(), &executable, 3, LISTING_TIMEOUT),
+        Outcome::from(Status::OutputLimitExceeded)
     );
 }
 
@@ -186,8 +188,13 @@ fn listing_deadline_applies_even_after_stdout_closes() {
         ));
         let start = Instant::now();
         assert_eq!(
-            list(&control(), &executable, 256, Duration::from_millis(500)),
-            json!({"status": "timed-out"})
+            list(
+                &Control::new().unwrap(),
+                &executable,
+                256,
+                Duration::from_millis(500),
+            ),
+            Outcome::from(Status::TimedOut)
         );
         assert!(fixture.0.join("fixture.ready").is_file());
         assert!(start.elapsed() < Duration::from_secs(3));
@@ -198,11 +205,11 @@ fn listing_deadline_applies_even_after_stdout_closes() {
 fn cancellation_before_listing_does_not_launch_the_executable() {
     let fixture = Fixture::new();
     let executable = fixture.executable(r#": > "$0.ready""#);
-    let control = control();
-    cancel(&control);
+    let control = Control::new().unwrap();
+    control.cancel();
     assert_eq!(
         list(&control, &executable, 256, LISTING_TIMEOUT),
-        json!({"status": "cancelled"})
+        Outcome::from(Status::Cancelled)
     );
     assert!(!fixture.0.join("fixture.ready").exists());
 }
@@ -215,7 +222,7 @@ fn cancelling_listing_reaps_the_owned_child_ignoring_terminate() {
 printf '%s\n' "$$" > "$0.ready"
 exec /bin/sleep 10"#,
     );
-    let control = control();
+    let control = Control::new().unwrap();
     thread::scope(|scope| {
         let listing = scope.spawn(|| list(&control, &executable, 256, LISTING_TIMEOUT));
         let ready = fixture.0.join("fixture.ready");
@@ -227,15 +234,15 @@ exec /bin/sleep 10"#,
                 break line.parse().unwrap();
             }
             if Instant::now() >= deadline {
-                cancel(&control);
+                control.cancel();
                 panic!("owned listing never published its PID");
             }
             thread::sleep(Duration::from_millis(10));
         };
         assert!(pid > 0);
         let start = Instant::now();
-        cancel(&control);
-        assert_eq!(listing.join().unwrap(), json!({"status": "cancelled"}));
+        control.cancel();
+        assert_eq!(listing.join().unwrap(), Outcome::from(Status::Cancelled));
         assert!(start.elapsed() < Duration::from_secs(3));
         // SAFETY: Signal 0 only checks existence of the PID written by the owned fixture.
         assert_eq!(unsafe { libc::kill(pid, 0) }, -1);

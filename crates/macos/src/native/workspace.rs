@@ -1,4 +1,4 @@
-use super::failure;
+use crate::failure;
 use desktop_actions::{ActionResult, ErrorCode, Method};
 use objc2::{MainThreadMarker, rc::Retained, rc::autoreleasepool, runtime::Bool};
 use objc2_app_kit::NSWorkspace;

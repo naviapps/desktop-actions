@@ -1,9 +1,10 @@
 use std::collections::BTreeSet;
 
 use desktop_actions::{
-    ActionInput, ActionKind, ActionRequest, ENVELOPE_VERSION, Method, Permission, PermissionHint,
-    PermissionReason, Plan, Platform, Step,
+    ActionInput, ActionKind, ActionRequest, ActionResult, ENVELOPE_VERSION, ErrorCode, Method,
+    Permission, PermissionHint, PermissionReason, Plan, Platform, Step,
 };
+use desktop_actions_macos::{ActionRun, AdvanceOutcome, Dispatch};
 use window_management::{DisplayArea, DisplayTarget, Placement, PlacementRequest};
 
 fn main() {
@@ -67,7 +68,25 @@ fn main() {
     assert!(windows.metadata.permissions.fallback.is_empty());
     assert!(windows.metadata.hints.is_empty());
 
+    let run = ActionRun::from_draft(
+        br#"{"kind":"action.workspace.open-url","input":"invalid URL"}"#,
+        Platform::Macos,
+    );
+    let rejected = run.advance(0, AdvanceOutcome::Begin).unwrap().unwrap();
+    assert_eq!(rejected.dispatch, Dispatch::Host);
+    assert_eq!(rejected.prerequisites, [None; 3]);
+    assert!(
+        run.advance(rejected.id, AdvanceOutcome::Commit)
+            .unwrap()
+            .is_none()
+    );
+    let report = run.report().unwrap();
+    assert!(matches!(
+        report.outcome.final_result(),
+        ActionResult::Failure { error } if error.spec().code == ErrorCode::InvalidInput
+    ));
+
     println!(
-        "Standalone Rust Git DesktopActions consumer passed WindowManagement request roundtrip and platform permission planning."
+        "Standalone Rust Git DesktopActions consumer passed planning and typed run reporting."
     );
 }

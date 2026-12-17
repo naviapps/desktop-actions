@@ -1,10 +1,10 @@
 use crate::macos::{DesktopActionsCancellationCheck, DesktopActionsNativeDiagnostic};
-use crate::run::{DesktopActionsActionRun, NativeClaimError};
+use crate::run::DesktopActionsActionRun;
+use desktop_actions_macos::{DispatchError, LaunchDiagnostic};
 use std::ffi::c_void;
 
-#[cfg(any(target_os = "macos", test))]
-#[path = "system_events_readiness.rs"]
-mod system_events_readiness;
+#[cfg(target_os = "macos")]
+use desktop_actions_macos::system_events_readiness;
 
 /// Releases the host-owned context exactly once on an arbitrary thread.
 pub type DesktopActionsLaunchContextRelease = Option<unsafe extern "C" fn(context: *mut c_void)>;
@@ -17,9 +17,7 @@ struct LaunchCallback<Completion> {
 
 // The host transfers an owned context and makes it safe to complete and release
 // on an arbitrary thread. Rust state admits a single completion.
-#[cfg(target_os = "macos")]
 unsafe impl<Completion: Send> Send for LaunchCallback<Completion> {}
-#[cfg(target_os = "macos")]
 unsafe impl<Completion: Sync> Sync for LaunchCallback<Completion> {}
 
 impl<Completion> Drop for LaunchCallback<Completion> {
@@ -66,67 +64,32 @@ pub unsafe extern "C" fn desktop_actions_macos_begin_application_launch(
         release,
         complete,
     };
-    let (Some(run), Some(_check), Some(_complete)) =
+    let (Some(run), Some(check), Some(_complete)) =
         (unsafe { run.as_ref() }, check, callback.complete)
     else {
         return 1;
     };
-    #[cfg(target_os = "macos")]
-    let main = objc2::MainThreadMarker::new();
-    #[cfg(target_os = "macos")]
-    let on_main_thread = Some(main.is_some());
-    #[cfg(not(target_os = "macos"))]
-    let on_main_thread = None;
-    let _method = match run.take_application_launch(id, on_main_thread) {
-        Ok(method) => method,
-        Err(NativeClaimError::InvalidStep) => return 1,
-        Err(NativeClaimError::Unavailable(_)) => return 2,
-    };
-    #[cfg(target_os = "macos")]
-    {
-        use desktop_actions::{ActionResult, ErrorCode, Method};
-        let Method::LaunchApplication { value } = _method else {
-            unreachable!("only application launches are admitted");
-        };
-        let step = run.native_completion(id);
-        let started = crate::macos::application::launch(
-            main.expect("application launch requires the main thread"),
-            &value,
-            || unsafe { _check(context.cast_const()) != 1 },
-            move |result| {
-                let diagnostic = match &result {
-                    ActionResult::Failure { error } => {
-                        let error = error.spec();
-                        Some((
-                            error.code == ErrorCode::InvalidInput,
-                            error.diagnostic_message.clone(),
-                        ))
-                    }
-                    _ => None,
-                };
-                if step.finish(result) {
-                    callback.notify(diagnostic);
-                }
-            },
-        );
-        if !started {
-            run.restore_application_launch(id, value);
-            return 3;
-        }
-        0
+    match run.0.begin_application_launch(
+        id,
+        || unsafe { check(context.cast_const()) != 1 },
+        move |diagnostic| callback.notify(diagnostic),
+    ) {
+        Ok(()) => 0,
+        Err(DispatchError::InvalidStep) => 1,
+        Err(DispatchError::Unavailable(_)) => 2,
+        Err(DispatchError::Cancelled) => 3,
     }
-    #[cfg(not(target_os = "macos"))]
-    unreachable!("claimed application launches require macOS")
 }
 
-#[cfg(target_os = "macos")]
 impl LaunchCallback<DesktopActionsNativeDiagnostic> {
-    fn notify(&self, diagnostic: Option<(bool, String)>) {
-        let (warning, bytes, length) = diagnostic
-            .as_ref()
-            .map_or((0, std::ptr::null(), 0), |(warning, message)| {
-                (u32::from(*warning), message.as_ptr(), message.len())
-            });
+    fn notify(&self, diagnostic: Option<LaunchDiagnostic<'_>>) {
+        let (warning, bytes, length) = diagnostic.map_or((0, std::ptr::null(), 0), |diagnostic| {
+            (
+                u32::from(diagnostic.warning),
+                diagnostic.message.as_ptr(),
+                diagnostic.message.len(),
+            )
+        });
         if let Some(complete) = self.complete {
             unsafe { complete(self.context, warning, bytes, length) };
         }
@@ -141,11 +104,8 @@ pub type DesktopActionsSystemEventsLaunchCompletion =
 #[unsafe(no_mangle)]
 pub extern "C" fn desktop_actions_macos_system_events_is_running() -> u8 {
     #[cfg(target_os = "macos")]
-    if objc2::MainThreadMarker::new().is_some() {
-        return u8::from(
-            std::panic::catch_unwind(crate::macos::application::system_events_is_running)
-                .unwrap_or(false),
-        );
+    if let Some(main) = objc2::MainThreadMarker::new() {
+        return u8::from(system_events_readiness::is_running(main));
     }
     0
 }
@@ -185,7 +145,7 @@ pub unsafe extern "C" fn desktop_actions_macos_begin_system_events_launch(
             return 2;
         };
         match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            crate::macos::application::launch_system_events(
+            desktop_actions_macos::launch_system_events(
                 main,
                 || unsafe { _check(context.cast_const()) != 1 },
                 move || callback.notify_system_events_launch(),
@@ -242,8 +202,10 @@ pub unsafe extern "C" fn desktop_actions_macos_begin_system_events_readiness(
         return 0;
     }
     #[cfg(target_os = "macos")]
-    if objc2::MainThreadMarker::new().is_some() {
-        return system_events_readiness::macos::begin(callback);
+    if let Some(main) = objc2::MainThreadMarker::new() {
+        return system_events_readiness::begin(main, move |ready| {
+            callback.notify_system_events_readiness(ready);
+        });
     }
     0
 }
@@ -254,7 +216,16 @@ pub unsafe extern "C" fn desktop_actions_macos_begin_system_events_readiness(
 #[unsafe(no_mangle)]
 pub extern "C" fn desktop_actions_macos_cancel_system_events_readiness(waiter: u64) {
     #[cfg(target_os = "macos")]
-    system_events_readiness::macos::cancel(waiter);
+    system_events_readiness::cancel(waiter);
     #[cfg(not(target_os = "macos"))]
     let _ = waiter;
+}
+
+#[cfg(target_os = "macos")]
+impl LaunchCallback<DesktopActionsSystemEventsReadinessCompletion> {
+    fn notify_system_events_readiness(&self, ready: bool) {
+        if let Some(complete) = self.complete {
+            unsafe { complete(self.context, u8::from(ready)) };
+        }
+    }
 }
