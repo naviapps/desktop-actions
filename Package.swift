@@ -12,6 +12,7 @@ let package = Package(
   name: "DesktopActions",
   platforms: [.macOS(.v26)],
   products: [
+    .library(name: "CDesktopActions", targets: ["CDesktopActions"]),
     .library(
       name: "DesktopActions",
       targets: ["DesktopActions"]
@@ -20,7 +21,6 @@ let package = Package(
       name: "DesktopActionsMacOS",
       targets: ["DesktopActionsMacOS"]
     ),
-    .library(name: "DesktopActionsSwiftUI", targets: ["DesktopActionsSwiftUI"]),
   ],
   dependencies: [dependency("window-management", environment: "WINDOW_MANAGEMENT_PACKAGE_PATH")],
   targets: [
@@ -34,11 +34,6 @@ let package = Package(
     .target(
       name: "DesktopActionsMacOS",
       dependencies: ["DesktopActions"]
-    ),
-    .target(name: "DesktopActionsSwiftUI", dependencies: ["DesktopActions"]),
-    .testTarget(
-      name: "DesktopActionsSwiftUITests",
-      dependencies: ["DesktopActionsSwiftUI", "DesktopActions"]
     ),
     .testTarget(
       name: "DesktopActionsTests",

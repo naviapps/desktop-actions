@@ -13,7 +13,7 @@ coverage belongs to its recorded source, platform and test conditions.
   physical shortcut parser, execution plans, permission metadata, result codecs/reduction and bounded execution state.
 - `crates/ffi`: owned C JSON results, execution handles and macOS keyboard,
   workspace, application, window and subprocess adapters.
-- `Sources`: Swift values, optional SwiftUI inputs and Swift host integration for macOS execution.
+- `Sources`: Swift values and host integration for macOS execution.
 - `crates/windows`: the native Windows adapter.
 - `Artifacts`: SwiftPM native frameworks and their build receipt.
 - `fixtures`: standalone SDK consumers and SDK-specific distribution checks.
@@ -32,9 +32,8 @@ gesture matching and product UI.
   and [saved-data migrations](#saved-data-migrations)
 - [Development and validation](#development-and-validation)
 - [Windows execution and acceptance](docs/WINDOWS.md)
-- Swift guides for [the shared action model](docs/swift.md),
-  [macOS execution](docs/swift-macos.md)
-  and [SwiftUI controls](docs/swiftui.md)
+- Swift guides for [the shared action model](docs/swift.md)
+  and [macOS execution](docs/swift-macos.md)
 - [C installation](#c)
 
 ## Installation
@@ -46,8 +45,9 @@ Check out the desired DesktopActions revision in a sibling directory. Install th
 `mise run prepare-native` in the SDK checkout. This builds the universal
 DesktopActions framework and prepares WindowManagement at the revision in `Cargo.lock`.
 
-Use a local SwiftPM dependency to select `DesktopActions`, `DesktopActionsMacOS`
-or `DesktopActionsSwiftUI`. This example selects all three products and uses
+Use a local SwiftPM dependency to select `DesktopActions` and
+`DesktopActionsMacOS`. Native callers can depend on the `CDesktopActions`
+product and import the generated C interface directly. This example uses
 `Sources/ActionClient/main.swift` as its entry point.
 
 ```swift
@@ -66,7 +66,6 @@ let package = Package(
       dependencies: [
         .product(name: "DesktopActions", package: "desktop-actions"),
         .product(name: "DesktopActionsMacOS", package: "desktop-actions"),
-        .product(name: "DesktopActionsSwiftUI", package: "desktop-actions"),
       ]),
   ]
 )

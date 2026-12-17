@@ -11,7 +11,7 @@ let package = Package(
       dependencies: [
         .product(name: "DesktopActions", package: "desktop-actions"),
         .product(name: "DesktopActionsMacOS", package: "desktop-actions"),
-        .product(name: "DesktopActionsSwiftUI", package: "desktop-actions"),
+        .product(name: "CDesktopActions", package: "desktop-actions"),
       ])
   ]
 )

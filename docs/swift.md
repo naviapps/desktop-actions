@@ -228,5 +228,4 @@ Swift `ActionTextInputKind.evaluate` and C
 catalogs and directory observations. The Swift directory lookup and C
 `desktop_actions_text_input_evaluate_with_directory_lookup` receive the normalized folder path
 at most once during evaluation. Drafts and saved payloads stay untouched.
-The optional `DesktopActionsSwiftUI` product supplies standard controls and symbols;
-hosts retain localized copy, loading state, picker commands and acceptance policy.
+Hosts supply controls and symbols alongside localized copy, loading state and picker commands.

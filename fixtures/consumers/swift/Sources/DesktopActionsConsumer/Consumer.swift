@@ -1,6 +1,6 @@
+import CDesktopActions
 import DesktopActions
 import DesktopActionsMacOS
-import DesktopActionsSwiftUI
 import Foundation
 
 private struct AcceptanceFailure: Error {
@@ -106,9 +106,9 @@ struct DesktopActionsConsumer {
     let accessibilityReady = await configuration.permissions.ensureControl(.accessibility)
     let automationReady = await configuration.permissions.ensureAutomation()
     try require(!accessibilityReady && !automationReady, "The injected permission hooks changed")
-    try require(ActionKind.openURL.standardSystemImage == "link", "The standard symbol changed")
-    print(
-      "Standalone DesktopActions, DesktopActionsMacOS and DesktopActionsSwiftUI acceptance passed."
-    )
+    try require(
+      desktop_actions_abi_version() == DESKTOP_ACTIONS_ABI_VERSION,
+      "The direct C product does not match the generated header")
+    print("Standalone DesktopActions, DesktopActionsMacOS and CDesktopActions acceptance passed.")
   }
 }
