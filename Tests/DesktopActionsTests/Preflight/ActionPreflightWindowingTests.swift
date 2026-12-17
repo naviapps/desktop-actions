@@ -33,25 +33,18 @@ final class ActionPreflightWindowingTests: XCTestCase {
     }
   }
 
-  func testRustPlanAndRunPreserveExactWindowPointCoordinates() {
+  func testPlanPreservesExactWindowPointCoordinates() {
     let action = ActionRequest.windowPlacement(
       .init(placement: .fill, display: .point(.init(x: -0.0, y: .leastNonzeroMagnitude))))
     let plan = action.plan(for: .macOS)
-    let actionRun = ActionExecutionContext(action: action)
-    let planRun = ActionExecutionContext(plan: plan)
-    for step in [
-      plan.steps.first, actionRun.next(includeStep: true)?.step,
-      planRun.next(includeStep: true)?.step,
-    ] {
-      guard case .windowing(.placeFocusedWindow(let request)) = step?.method,
-        case .point(let point) = request.display
-      else {
-        XCTFail("Expected a window placement with a point target")
-        continue
-      }
-      XCTAssertEqual(Double(point.x).bitPattern, (-0.0).bitPattern)
-      XCTAssertEqual(Double(point.y).bitPattern, Double.leastNonzeroMagnitude.bitPattern)
+    guard case .windowing(.placeFocusedWindow(let request)) = plan.steps.first?.method,
+      case .point(let point) = request.display
+    else {
+      XCTFail("Expected a window placement with a point target")
+      return
     }
+    XCTAssertEqual(Double(point.x).bitPattern, (-0.0).bitPattern)
+    XCTAssertEqual(Double(point.y).bitPattern, Double.leastNonzeroMagnitude.bitPattern)
   }
 
   private func assertWindowingExecution(

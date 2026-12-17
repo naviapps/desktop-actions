@@ -511,53 +511,110 @@ mod tests {
 
     fn run(step: &str) -> Box<DesktopActionsActionRun> {
         let input = format!(r#"[{{"method":{step}}}]"#);
-        let run = unsafe { desktop_actions_run_create(input.as_ptr(), input.len(), 0, 1) };
+        run_from_input(&input, 1)
+    }
+
+    fn run_from_input(input: &str, kind: u32) -> Box<DesktopActionsActionRun> {
+        let run = unsafe { desktop_actions_run_create(input.as_ptr(), input.len(), 0, kind) };
         assert!(!run.is_null());
         unsafe { Box::from_raw(run) }
     }
 
     #[test]
-    fn typed_claim_routes_normalized_native_methods_without_a_json_owner() {
+    fn typed_claim_routes_normalized_methods_and_prepares_prerequisites() {
         use DesktopActionsMacosDispatch::{
-            ApplicationLaunch, Editing, MainThread, Native, Subprocess,
+            ApplicationLaunch, Editing, Host, MainThread, Native, Subprocess,
         };
         use DesktopActionsMacosPrerequisite::{
-            Accessibility, None, ScreenRecording, SyntheticKeyEvents,
+            Accessibility, Automation, None, ScreenRecording, StartSystemEvents, SyntheticKeyEvents,
         };
 
-        for (method, dispatch, prerequisite) in [
+        for (method, dispatch, prerequisites) in [
             (
                 r#"{"kind":"keyboard-shortcut","value":"cmd+c"}"#,
                 Native,
-                SyntheticKeyEvents,
+                [SyntheticKeyEvents, None, None],
             ),
             (
-                r#"{"kind":"macos-editing-key","letter":99,"shift":false}"#,
+                r#"{"kind":"macos-editing-key","letter":122,"shift":true}"#,
                 Editing,
-                SyntheticKeyEvents,
+                [SyntheticKeyEvents, None, None],
             ),
-            (r#"{"kind":"window-close"}"#, MainThread, Accessibility),
+            (
+                r#"{"kind":"apple-script","source":"return 1","launchesSystemEvents":false,"usesAccessibility":false}"#,
+                Subprocess,
+                [Automation, None, None],
+            ),
+            (
+                r#"{"kind":"apple-script","source":"return 1","launchesSystemEvents":true,"usesAccessibility":true}"#,
+                Subprocess,
+                [Accessibility, StartSystemEvents, Automation],
+            ),
             (
                 r#"{"kind":"screen-capture","arguments":[]}"#,
                 Subprocess,
-                ScreenRecording,
+                [ScreenRecording, None, None],
             ),
             (
                 r#"{"kind":"launch-application","value":"Example"}"#,
                 ApplicationLaunch,
-                None,
+                [None; 3],
             ),
-        ] {
+            (
+                r#"{"kind":"window-close"}"#,
+                MainThread,
+                [Accessibility, None, None],
+            ),
+            (
+                r#"{"kind":"window-move","request":{"direction":"next"}}"#,
+                MainThread,
+                [Accessibility, None, None],
+            ),
+            (
+                r#"{"kind":"invalid-input","message":"Invalid input"}"#,
+                Host,
+                [None; 3],
+            ),
+        ]
+        .into_iter()
+        .chain(
+            [
+                r#"{"kind":"open-url","value":"https://example.com"}"#,
+                r#"{"kind":"open-folder","value":"/Applications"}"#,
+                r#"{"kind":"run-shortcut","value":"Example"}"#,
+                r#"{"kind":"hide-frontmost-application"}"#,
+                r#"{"kind":"terminate-frontmost-application"}"#,
+            ]
+            .map(|method| (method, MainThread, [None; 3])),
+        ) {
             let run = run(method);
             let claimed = unsafe { desktop_actions_macos_run_next(&*run, 0) };
             assert_eq!(claimed.id, 1, "{method}");
             assert_eq!(claimed.dispatch, dispatch, "{method}");
+            assert_eq!(claimed.prerequisites, prerequisites, "{method}");
+            assert_eq!(claimed.step.is_null(), dispatch != Host, "{method}");
+            unsafe { crate::desktop_actions_json_destroy(claimed.step) };
+        }
+    }
+
+    #[test]
+    fn typed_claim_preserves_exact_placement_coordinates() {
+        let request =
+            r#"{"placement":{"kind":"fill"},"screen":{"kind":"point","x":-0.0,"y":5e-324}}"#;
+        let action = format!(r#"{{"kind":"action.window.placement","input":{request}}}"#);
+        let step = format!(r#"{{"kind":"window-placement","request":{request}}}"#);
+        for run in [run_from_input(&action, 0), run(&step)] {
+            let claimed = unsafe { desktop_actions_macos_run_next(&*run, 1) };
+            assert_eq!(claimed.dispatch, DesktopActionsMacosDispatch::MainThread);
+            assert!(!claimed.step.is_null());
+            let step = unsafe { Box::from_raw(claimed.step) };
+            let step: serde_json::Value = serde_json::from_slice(&step.data).unwrap();
+            let screen = &step["method"]["request"]["screen"];
             assert_eq!(
-                claimed.prerequisites,
-                [prerequisite, None, None],
-                "{method}"
+                screen["x"].as_f64().unwrap().to_bits(),
+                (-0.0_f64).to_bits()
             );
-            assert!(claimed.step.is_null(), "{method}");
+            assert_eq!(screen["y"].as_f64().unwrap().to_bits(), 1);
         }
     }
 

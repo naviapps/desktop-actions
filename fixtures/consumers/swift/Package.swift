@@ -10,7 +10,6 @@ let package = Package(
       name: "DesktopActionsConsumer",
       dependencies: [
         .product(name: "DesktopActions", package: "desktop-actions"),
-        .product(name: "DesktopActionsMacOS", package: "desktop-actions"),
         .product(name: "CDesktopActions", package: "desktop-actions"),
       ])
   ]

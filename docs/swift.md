@@ -36,10 +36,8 @@ Reusable window request values and geometry
 belong to the separate WindowManagement Rust core. The Swift facade supplies Codable
 projections and scheduling for explicit host callbacks.
 
-DesktopActions does not request permissions, post events, run commands, execute
-AppleScript, open URLs, control windows, collect analytics, transmit data, or
-persist action history. Those live integrations are provided by
-`DesktopActionsMacOS` or the host app.
+For live macOS effects, use the [C interface](../README.md#c).
+Hosts own permission policy and persistence.
 
 Use `ActionKind` when building a picker or command catalog before input is available:
 

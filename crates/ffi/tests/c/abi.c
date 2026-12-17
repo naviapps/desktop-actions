@@ -6,6 +6,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef __APPLE__
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 
 static char *take_json_text(DesktopActionsJson *owner, size_t *length) {
     DesktopActionsJsonView view = desktop_actions_json_view(owner);
@@ -432,11 +436,67 @@ static void keyboard_dispatch_contract(void) {
     }
 }
 
+#ifdef __APPLE__
+static const char missing_display[] = "Window screen not found: displayIdentifier(18446744073709551615)";
+
+static void missing_display_diagnostic(void *context, uint32_t warning, const uint8_t *message,
+                                       size_t length) {
+    unsigned *diagnostics = context;
+    assert(++*diagnostics == 1);
+    assert(warning == 0 && length == sizeof(missing_display) - 1);
+    assert(memcmp(message, missing_display, length) == 0);
+}
+
+static void window_placement_failure_contract(void) {
+    // macOS display IDs are 32-bit. This placement fails before capturing a window.
+    const char steps[] =
+        "[{\"method\":{\"kind\":\"window-placement\",\"request\":{\"placement\":{\"kind\":\"fill\"},"
+        "\"screen\":{\"kind\":\"display-identifier\",\"displayIdentifier\":18446744073709551615}}}},"
+        "{\"method\":{\"kind\":\"key-event\",\"keyCode\":0,\"modifiers\":0},\"isFallback\":true}]";
+    DesktopActionsActionRun *run =
+        desktop_actions_run_create((const uint8_t *)steps, strlen(steps), 0, 1);
+    assert(run);
+    DesktopActionsMacosRunStep primary = desktop_actions_macos_run_next(run, 0);
+    assert(primary.id == 1 && primary.dispatch == DESKTOP_ACTIONS_MACOS_DISPATCH_MAIN_THREAD);
+    assert(primary.prerequisites[0] == DESKTOP_ACTIONS_MACOS_PREREQUISITE_ACCESSIBILITY);
+    unsigned diagnostics = 0;
+    assert(desktop_actions_macos_perform_step(run, primary.id, &diagnostics, NULL,
+                                              missing_display_diagnostic) == 0);
+    assert(diagnostics == 1);
+    assert(desktop_actions_run_record(run, primary.id, NULL, 0, 0.25, 1) == 0);
+
+    DesktopActionsMacosRunStep fallback = desktop_actions_macos_run_next(run, 1);
+    assert(fallback.id == 2 && fallback.dispatch == DESKTOP_ACTIONS_MACOS_DISPATCH_NATIVE);
+    assert(fallback.prerequisites[0] == DESKTOP_ACTIONS_MACOS_PREREQUISITE_ACCESSIBILITY);
+    char *detail = take_json_text(fallback.step, NULL);
+    assert(strstr(detail, "\"method\":{\"kind\":\"key-event\",\"keyCode\":0,\"modifiers\":0}"));
+    assert(strstr(detail, "\"isFallback\":true"));
+    free(detail);
+    // Simulate the successful key dispatch without posting an event.
+    const char success[] = "{\"status\":\"success\"}";
+    assert(desktop_actions_run_record(run, fallback.id, (const uint8_t *)success, strlen(success),
+                                     0.5, 1) == 0);
+    expect_terminal_macos_step(desktop_actions_macos_run_next(run, 0),
+                               DESKTOP_ACTIONS_MACOS_DISPATCH_FINISHED);
+    char *report = take_json_text(desktop_actions_run_report(run), NULL);
+    assert(strstr(report, "\"finalResult\":{\"status\":\"success\"}"));
+    const char *failed = strstr(report, "\"isFallback\":false,\"result\":{\"status\":\"failure\",");
+    assert(failed && strstr(failed, "\"code\":\"not-found\"") && strstr(failed, missing_display));
+    assert(strstr(failed, "\"durationSeconds\":0.25},{\"requiredPermissions\":[\"accessibility\"],"
+                          "\"isFallback\":true,\"result\":{\"status\":\"success\"},"
+                          "\"durationSeconds\":0.5}]"));
+    free(report);
+    desktop_actions_run_destroy(run);
+}
+#endif
+
 struct LaunchDispatch {
     DesktopActionsActionRun *run;
     unsigned releases;
     unsigned completions;
     uint8_t proceed;
+    const char *message;
+    uint32_t warning;
 };
 
 static uint8_t check_launch(const void *context) {
@@ -447,13 +507,12 @@ static void release_launch(void *context) {
     ++((struct LaunchDispatch *)context)->releases;
 }
 
-static void complete_invalid_launch(void *context, uint32_t warning, const uint8_t *message,
-                                    size_t length) {
+static void complete_failed_launch(void *context, uint32_t warning, const uint8_t *message,
+                                   size_t length) {
     struct LaunchDispatch *dispatch = context;
-    const char expected[] = "Application path must point to an .app bundle";
     assert(++dispatch->completions == 1);
-    assert(warning == 1 && length == sizeof(expected) - 1);
-    assert(memcmp(message, expected, length) == 0);
+    assert(warning == dispatch->warning && length == strlen(dispatch->message));
+    assert(memcmp(message, dispatch->message, length) == 0);
     // Completion runs after staging and outside the run lock.
     assert(desktop_actions_run_record(dispatch->run, 1, NULL, 0, 0.25, 1) == 0);
 }
@@ -463,19 +522,21 @@ static void application_launch_contract(void) {
     DesktopActionsActionRun *run =
         desktop_actions_run_create((const uint8_t *)input, strlen(input), 0, 1);
     assert(run);
-    struct LaunchDispatch dispatch = {run, 0, 0, 0};
+    struct LaunchDispatch dispatch = {
+        .run = run, .message = "Application path must point to an .app bundle", .warning = 1,
+    };
     assert(desktop_actions_macos_begin_application_launch(run, 1, &dispatch, check_launch,
-                                                         complete_invalid_launch, release_launch) == 1);
+                                                         complete_failed_launch, release_launch) == 1);
     assert(dispatch.releases == 1 && dispatch.completions == 0);
     free(take_json_text(desktop_actions_run_next(run), NULL));
     assert(desktop_actions_macos_perform_step(run, 1, NULL, check_launch, NULL) == 1);
 #ifdef __APPLE__
     assert(desktop_actions_macos_begin_application_launch(run, 1, &dispatch, check_launch,
-                                                         complete_invalid_launch, release_launch) == 3);
+                                                         complete_failed_launch, release_launch) == 3);
     assert(dispatch.releases == 2 && dispatch.completions == 0);
     dispatch.proceed = 1;
     assert(desktop_actions_macos_begin_application_launch(run, 1, &dispatch, check_launch,
-                                                         complete_invalid_launch, release_launch) == 0);
+                                                         complete_failed_launch, release_launch) == 0);
     assert(dispatch.releases == 3 && dispatch.completions == 1);
     char *report = take_json_text(desktop_actions_run_report(run), NULL);
     assert(strstr(report, "\"code\":\"invalid-input\""));
@@ -483,11 +544,66 @@ static void application_launch_contract(void) {
     free(report);
 #else
     assert(desktop_actions_macos_begin_application_launch(run, 1, &dispatch, check_launch,
-                                                         complete_invalid_launch, release_launch) == 2);
+                                                         complete_failed_launch, release_launch) == 2);
     assert(dispatch.releases == 2 && dispatch.completions == 0);
 #endif
     desktop_actions_run_destroy(run);
 }
+
+#ifdef __APPLE__
+static void application_launch_resolution_failures(void) {
+    char directory[] = "/tmp/desktop-actions-launch-XXXXXX";
+    assert(mkdtemp(directory));
+    char empty_bundle[sizeof(directory) + sizeof("/empty.app")];
+    int length = snprintf(empty_bundle, sizeof(empty_bundle), "%s/empty.app", directory);
+    assert(length > 0 && (size_t)length < sizeof(empty_bundle));
+    assert(mkdir(empty_bundle, 0700) == 0);
+    const struct {
+        const char *bundle;
+        const char *code;
+        const char *message;
+    } cases[] = {
+        {"missing.app", "not-found", "Application path does not exist"},
+        {"empty.app", "open-failed", "Failed to launch application at path"},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+        char input[160];
+        length = snprintf(input, sizeof(input),
+                          "[{\"method\":{\"kind\":\"launch-application\",\"value\":\"%s/%s\"}}]",
+                          directory, cases[i].bundle);
+        assert(length > 0 && (size_t)length < sizeof(input));
+        DesktopActionsActionRun *run =
+            desktop_actions_run_create((const uint8_t *)input, (size_t)length, 0, 1);
+        assert(run);
+        DesktopActionsMacosRunStep step = desktop_actions_macos_run_next(run, 0);
+        assert(step.id == 1 && step.dispatch == DESKTOP_ACTIONS_MACOS_DISPATCH_APPLICATION_LAUNCH);
+        struct LaunchDispatch dispatch = {.run = run, .proceed = 1, .message = cases[i].message};
+        // Missing and empty bundles fail validation before opening is submitted.
+        assert(desktop_actions_macos_begin_application_launch(
+                   run, step.id, &dispatch, check_launch, complete_failed_launch, release_launch) == 0);
+        assert(dispatch.releases == 1 && dispatch.completions == 1);
+        expect_terminal_macos_step(desktop_actions_macos_run_next(run, 0),
+                                   DESKTOP_ACTIONS_MACOS_DISPATCH_FINISHED);
+        char failure[160];
+        length = snprintf(failure, sizeof(failure),
+                          "{\"status\":\"failure\",\"error\":{\"code\":\"%s\",\"diagnosticMessage\":\"%s\"}}",
+                          cases[i].code, cases[i].message);
+        assert(length > 0 && (size_t)length < sizeof(failure));
+        char *report = take_json_text(desktop_actions_run_report(run), NULL);
+        const char *final = strstr(report, "\"finalResult\":");
+        const char *attempt = strstr(report, "\"result\":");
+        assert(final && strncmp(final + strlen("\"finalResult\":"), failure, (size_t)length) == 0);
+        assert(attempt && strncmp(attempt + strlen("\"result\":"), failure, (size_t)length) == 0);
+        assert(strstr(attempt, "\"durationSeconds\":0.25}]"));
+        assert(!strstr(attempt + 1, "\"result\":"));
+        assert(!strstr(report, directory));
+        free(report);
+        desktop_actions_run_destroy(run);
+    }
+    assert(rmdir(empty_bundle) == 0);
+    assert(rmdir(directory) == 0);
+}
+#endif
 
 static void complete_system_events_launch(void *context) {
     ++((struct LaunchDispatch *)context)->completions;
@@ -718,6 +834,10 @@ int main(void) {
     action_run_ownership();
     typed_macos_run();
     keyboard_dispatch_contract();
+#ifdef __APPLE__
+    window_placement_failure_contract();
+    application_launch_resolution_failures();
+#endif
     application_launch_contract();
     system_events_launch_contract();
     system_events_readiness_contract();

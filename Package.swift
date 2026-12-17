@@ -17,10 +17,6 @@ let package = Package(
       name: "DesktopActions",
       targets: ["DesktopActions"]
     ),
-    .library(
-      name: "DesktopActionsMacOS",
-      targets: ["DesktopActionsMacOS"]
-    ),
   ],
   dependencies: [dependency("window-management", environment: "WINDOW_MANAGEMENT_PACKAGE_PATH")],
   targets: [
@@ -31,22 +27,10 @@ let package = Package(
         "CDesktopActions", .product(name: "WindowManagement", package: "window-management"),
       ]
     ),
-    .target(
-      name: "DesktopActionsMacOS",
-      dependencies: ["DesktopActions"]
-    ),
     .testTarget(
       name: "DesktopActionsTests",
       dependencies: [
         "DesktopActions",
-        .product(name: "WindowManagement", package: "window-management"),
-      ]
-    ),
-    .testTarget(
-      name: "DesktopActionsMacOSTests",
-      dependencies: [
-        "DesktopActions",
-        "DesktopActionsMacOS",
         .product(name: "WindowManagement", package: "window-management"),
       ]
     ),

@@ -23,7 +23,7 @@ final class DesktopActionsSourceBoundaryTests: XCTestCase {
     )
     XCTAssertFalse(
       containsPublicInitializer(withParameterLabels: ["attempts"], in: outcomeSource),
-      "ActionExecutionReport should be produced by ActionExecutor or decoded from payloads, not constructed as host input."
+      "ActionExecutionReport attempts should be decoded from validated execution payloads."
     )
   }
 
@@ -53,48 +53,16 @@ final class DesktopActionsSourceBoundaryTests: XCTestCase {
     }
   }
 
-  func testInternalSourceTreesDoNotExposePublicDeclarations() throws {
-    for relativeRoot in [
-      "Sources/DesktopActions/Planning",
-      "Sources/DesktopActionsMacOS/Execution/Dependencies",
-      "Sources/DesktopActionsMacOS/Execution/Adapters",
-    ] {
-      let sourceFiles = try swiftSourceFiles(under: relativeRoot)
+  func testPlanningInternalsDoNotExposePublicDeclarations() throws {
+    let sourceFiles = try swiftSourceFiles(under: "Sources/DesktopActions/Planning")
 
-      XCTAssertFalse(sourceFiles.isEmpty, "\(relativeRoot) should contain internal source files.")
-      for sourceFile in sourceFiles {
-        XCTAssertFalse(
-          containsPublicOrOpenDeclaration(in: sourceFile.source),
-          "\(sourceFile.relativePath) exposes public API from an internal source tree."
-        )
-      }
+    XCTAssertFalse(sourceFiles.isEmpty)
+    for sourceFile in sourceFiles {
+      XCTAssertFalse(
+        containsPublicOrOpenDeclaration(in: sourceFile.source),
+        "\(sourceFile.relativePath) exposes public API from an internal source tree."
+      )
     }
-  }
-
-  func testActionExecutorDependencyInjectionStaysOutOfPublicSurface() throws {
-    let source = try readRepositoryFile(
-      "Sources/DesktopActionsMacOS/Execution/ActionExecutor.swift")
-
-    XCTAssertFalse(
-      containsPublicProperty(named: "configuration", in: source),
-      "Executor configuration should be supplied at construction, not exposed as mutable host API."
-    )
-    XCTAssertFalse(
-      containsPublicProperty(named: "dependencies", in: source),
-      "Live executor dependencies are package internals for test seams and platform adapters."
-    )
-    XCTAssertFalse(
-      containsPublicInitializer(
-        withParameterLabels: ["configuration", "dependencies"], in: source),
-      "Dependency injection is for package tests; host apps should use init(configuration:)."
-    )
-  }
-
-  private func readRepositoryFile(_ relativePath: String) throws -> String {
-    try String(
-      contentsOf: Self.repositoryRoot().appendingPathComponent(relativePath),
-      encoding: .utf8
-    )
   }
 
   private func swiftSourceFiles(under relativeRoot: String) throws -> [SourceFile] {
@@ -143,16 +111,6 @@ final class DesktopActionsSourceBoundaryTests: XCTestCase {
       + labelPattern
 
     return source.range(of: pattern, options: .regularExpression) != nil
-  }
-
-  private func containsPublicProperty(named name: String, in source: String) -> Bool {
-    let pattern =
-      #"^\s*(?:@[\w.]+(?:\([^)]*\))?\s*)*public\s+(?:static\s+)?(?:let|var)\s+"#
-      + NSRegularExpression.escapedPattern(for: name)
-      + #"\b"#
-    return source.split(separator: "\n").contains { line in
-      line.range(of: pattern, options: .regularExpression) != nil
-    }
   }
 
   private static func repositoryRoot() -> URL {

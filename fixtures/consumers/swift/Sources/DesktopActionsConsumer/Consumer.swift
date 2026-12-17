@@ -1,6 +1,5 @@
 import CDesktopActions
 import DesktopActions
-import DesktopActionsMacOS
 import Foundation
 
 private struct AcceptanceFailure: Error {
@@ -98,17 +97,9 @@ struct DesktopActionsConsumer {
       Set([failure, decodedFailure, differentSpelling]).count == 2,
       "Execution report equality did not preserve the Rust diagnostic spelling")
 
-    // Construct configuration only; no live executor or permission API is invoked.
-    let configuration = ActionExecutorConfiguration(
-      permissions: .init(
-        ensureControl: { _ in false }, ensureAutomation: { false },
-        onAutomationDenied: { _ in }, onScreenRecordingRequired: {}))
-    let accessibilityReady = await configuration.permissions.ensureControl(.accessibility)
-    let automationReady = await configuration.permissions.ensureAutomation()
-    try require(!accessibilityReady && !automationReady, "The injected permission hooks changed")
     try require(
       desktop_actions_abi_version() == DESKTOP_ACTIONS_ABI_VERSION,
       "The direct C product does not match the generated header")
-    print("Standalone DesktopActions, DesktopActionsMacOS and CDesktopActions acceptance passed.")
+    print("Standalone DesktopActions and CDesktopActions acceptance passed.")
   }
 }

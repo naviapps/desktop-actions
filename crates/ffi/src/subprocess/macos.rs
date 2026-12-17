@@ -399,6 +399,33 @@ mod tests {
     }
 
     #[test]
+    fn subprocess_without_capture_preserves_argument_boundaries_and_exit_status() {
+        let script = r#"[ "$#" -eq 3 ] && [ "$1" = '-i' ] && [ "$2" = '-W' ] &&
+[ "$3" = 'literal * argument' ] || exit 2"#;
+        for (arguments, expected_status) in [
+            (["-i", "-W", "literal * argument"], 0),
+            (["-W", "-i", "literal * argument"], 2),
+        ] {
+            let result = Control::new()
+                .unwrap()
+                .run(Request {
+                    executable: "/bin/sh".into(),
+                    arguments: ["-c", script, "owned-argv-fixture"]
+                        .into_iter()
+                        .chain(arguments)
+                        .map(str::to_owned)
+                        .collect(),
+                    capture: Capture::None,
+                    maximum_output_bytes: 0,
+                    timeout_nanoseconds: Some(3_000_000_000),
+                })
+                .unwrap();
+            assert!(result.status == Status::Exited);
+            assert_eq!(result.termination_status, Some(expected_status));
+        }
+    }
+
+    #[test]
     fn rapid_exits_without_a_capture_or_deadline_are_reaped() {
         for _ in 0..32 {
             let control = Control::new().unwrap();

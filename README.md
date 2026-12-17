@@ -2,7 +2,7 @@
 
 Desktop action SDK with Rust interfaces on Windows and Rust, Swift and C
 interfaces on macOS.
-The macOS adapter uses AppKit and Accessibility. The Rust Windows adapter performs
+The Rust macOS adapter uses AppKit and Accessibility. The Rust Windows adapter performs
 native effects through the same plans and result reducer. Catalog presence alone
 does not mean that an operation is available on a particular OS. Native runtime
 coverage belongs to its recorded source, platform and test conditions.
@@ -13,7 +13,7 @@ coverage belongs to its recorded source, platform and test conditions.
   physical shortcut parser, execution plans, permission metadata, result codecs/reduction and bounded execution state.
 - `crates/ffi`: owned C JSON results, execution handles and macOS keyboard,
   workspace, application, window and subprocess adapters.
-- `Sources`: Swift values and host integration for macOS execution.
+- `Sources`: Swift action values, planning and host-configured scheduling.
 - `crates/windows`: the native Windows adapter.
 - `Artifacts`: SwiftPM native frameworks and their build receipt.
 - `fixtures`: standalone SDK consumers and SDK-specific distribution checks.
@@ -32,9 +32,8 @@ gesture matching and product UI.
   and [saved-data migrations](#saved-data-migrations)
 - [Development and validation](#development-and-validation)
 - [Windows execution and acceptance](docs/WINDOWS.md)
-- Swift guides for [the shared action model](docs/swift.md)
-  and [macOS execution](docs/swift-macos.md)
-- [C installation](#c)
+- [Swift action model](docs/swift.md)
+- [C installation and macOS execution](#c)
 
 ## Installation
 
@@ -45,10 +44,10 @@ Check out the desired DesktopActions revision in a sibling directory. Install th
 `mise run prepare-native` in the SDK checkout. This builds the universal
 DesktopActions framework and prepares WindowManagement at the revision in `Cargo.lock`.
 
-Use a local SwiftPM dependency to select `DesktopActions` and
-`DesktopActionsMacOS`. Native callers can depend on the `CDesktopActions`
-product and import the generated C interface directly. This example uses
-`Sources/ActionClient/main.swift` as its entry point.
+Use a local SwiftPM dependency to select `DesktopActions` for action values and
+planning. For native effects, select the `CDesktopActions` product and import
+the generated C interface directly. This example uses `Sources/ActionClient/main.swift`
+as its entry point.
 
 ```swift
 // swift-tools-version: 6.3
@@ -65,7 +64,6 @@ let package = Package(
       name: "ActionClient",
       dependencies: [
         .product(name: "DesktopActions", package: "desktop-actions"),
-        .product(name: "DesktopActionsMacOS", package: "desktop-actions"),
       ]),
   ]
 )
@@ -157,6 +155,18 @@ AppleScript and screen capture on a blocking worker with
 `desktop_actions_macos_perform_subprocess_step`, a run and a single-use subprocess
 control. Cancellation can signal the control concurrently. The call returns after
 reaping the child and stages the result for the same record operation.
+AppleScript preserves the native error number while discarding captured diagnostics.
+For a Shortcut picker, call `desktop_actions_macos_subprocess_run` with the
+`shortcuts` capture, a timeout and an output limit. Rust runs the fixed `list`
+command, returns sorted names and reaps the child before delivering the result.
+
+Hosts own approval, permission prompts, recovery, and deadlines. Recheck approval
+after awaiting permissions and immediately before dispatching a native effect.
+If approval expires or the caller cancels, stop advancing the run and cancel
+pending subprocess or readiness work. An OS request already accepted may complete.
+Use the [System Permissions SDK](https://github.com/naviapps/system-permissions/blob/main/README.md#rust)
+for platform permission queries.
+
 Inspection and execution expose the same instructions.
 Physical shortcuts use `key-event` with an ANSI key code on macOS and
 `windows-physical-key` with a HID usage on Windows. Media controls use `system-key`
@@ -187,8 +197,7 @@ does not query permissions, discover installed targets or execute the request.
 before the host collects input.
 Plan an actual request to validate its input and inspect its instructions.
 
-For live macOS execution and host permission hooks, see the
-[macOS API guide](docs/swift-macos.md).
+For live macOS execution, use the [C interface](#c).
 For live Windows execution, see the [Windows guide](docs/WINDOWS.md).
 
 ## Platform boundaries
@@ -205,7 +214,7 @@ installed targets or successful effects.
 | `toggleFocusedWindowFullScreen` | macOS Accessibility only, with no keyboard fallback. Retrying can reverse the transition or affect a different window.                                                              |
 | `launchApplication`             | macOS accepts a name, bundle identifier or `.app` path; an explicit path targets only that installation, allowing reuse of that copy. Windows requires an absolute `.exe` path.     |
 
-The default macOS executor resolves explicit `.main` placement to the system's primary
+The macOS adapter resolves explicit `.main` placement to the system's primary
 display, independently of the display containing the key window.
 
 ## Saved action JSON
@@ -323,8 +332,8 @@ packages use the MIT terms from the [upstream license text](https://github.com/m
 
 The independent clients use injected desktop effects.
 
-- `mise run test-consumer` imports every public Swift product and checks
-  codecs, validation, platform planning and consumer-owned permission hooks.
+- `mise run test-consumer` imports the Swift and C products and checks
+  codecs, validation, platform planning, bounded scheduling and C ABI agreement.
 - `mise run sdk-tooling -- rust-c-consumers --language c` runs placement and
   Accessibility assertions against the copied framework, public header and
   retained notices. Prepare it first with `mise run sdk-tooling -- xcframework --ensure`.
@@ -340,6 +349,18 @@ mise run sdk-tooling -- rust-c-consumers --language rust --git-dependencies-from
 Run the Rust and C checks from a clean committed checkout. Shallow producer
 checkouts also need a complete mirror or bundle via `--git-source`. A fresh
 Cargo cache may fetch public crates.
+
+### Native System Events acceptance
+
+The Rust readiness probe requires a naturally cold graphical session in an owned
+macOS VM. Build it with
+`cargo build --locked -p desktop-actions-ffi --lib --example system_events_readiness_acceptance`.
+Use a [VM Runner source snapshot](https://github.com/naviapps/vm-runner/blob/main/docs/LOCAL-VERIFICATION.md)
+and pass the lease as `NAVI_DESKTOP_ACTIONS_OWNED_SYSTEM_EVENTS`. Run
+`target/debug/examples/system_events_readiness_acceptance target/debug/libdesktop_actions_ffi.dylib`.
+Require `DESKTOP_ACTIONS_NATIVE_SYSTEM_EVENTS_COLD_START_CHECKED` for cold-start
+evidence. The probe reports a skip if System Events is running or the session
+has no foreground application.
 
 ### Distribution verification
 

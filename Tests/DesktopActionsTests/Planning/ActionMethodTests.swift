@@ -27,52 +27,6 @@ final class ActionMethodTests: XCTestCase {
       .screenCapture(arguments: ["-x", composed]))
   }
 
-  func testRunDispatchAndPrerequisitesAreDerivedFromExecutionSemantics() throws {
-    let expectations:
-      [(ActionMethod, ActionExecutionContext.Dispatch, [ActionExecutionContext.Prerequisite])] = [
-        (.keyEvent(virtualKeyCode: 1), .native, [.syntheticKeyEvents]),
-        (.macosEditingKey(letter: 0x61, shift: false), .editing, [.syntheticKeyEvents]),
-        (
-          .appleScript(
-            source: "tell app",
-            launchesSystemEvents: false,
-            usesAccessibility: false
-          ),
-          .subprocess,
-          [.automation]
-        ),
-        (
-          .appleScript(
-            source: "tell app",
-            launchesSystemEvents: true,
-            usesAccessibility: true
-          ),
-          .subprocess,
-          [.accessibility, .startSystemEvents, .automation]
-        ),
-        (.openURL("https://example.com"), .mainThread, []),
-        (.openFolder("/Applications"), .mainThread, []),
-        (.launchApplication("Safari"), .applicationLaunch, []),
-        (.runShortcut("Morning Routine"), .mainThread, []),
-        (.hideFrontmostApplication, .mainThread, []),
-        (.terminateFrontmostApplication, .mainThread, []),
-        (.windowing(.closeForegroundWindow), .mainThread, [.accessibility]),
-        (.screenCapture(arguments: ["-x"]), .subprocess, [.screenRecording]),
-        (.windowing(.moveFocusedWindow(.init(direction: .next))), .mainThread, [.accessibility]),
-        (.invalidInput("Invalid input"), .host, []),
-      ]
-
-    for (method, dispatch, prerequisites) in expectations {
-      let step = ActionStep(method: method)
-      let context = ActionExecutionContext(plan: .init(steps: [step]))
-      let next = try XCTUnwrap(context.next(), "Missing prepared step for \(method)")
-      XCTAssertEqual(next.dispatch, dispatch, "Unexpected dispatch for \(method)")
-      XCTAssertEqual(next.prerequisites, prerequisites, "Unexpected preparation for \(method)")
-      XCTAssertEqual(
-        next.step, dispatch == .host ? step : nil, "Unexpected projection for \(method)")
-    }
-  }
-
   func testPublicWindowMethodDecodingAppliesDefaultsAndRejectsUnknownRequestFields() throws {
     let decoder = JSONDecoder()
     let placement = Data(

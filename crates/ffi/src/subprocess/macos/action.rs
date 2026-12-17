@@ -90,6 +90,29 @@ fn screen_capture_failure(outcome: Option<Outcome>) -> ActionError {
 mod tests {
     use super::*;
     use desktop_actions::Permission;
+    use std::{
+        io,
+        process::Command,
+        thread,
+        time::{Duration, Instant},
+    };
+
+    fn owned_script(source: impl Into<String>) -> Method {
+        Method::AppleScript {
+            source: source.into(),
+            launches_system_events: false,
+            uses_accessibility: false,
+        }
+    }
+
+    #[test]
+    fn owned_apple_script_succeeds() {
+        let control = Control::new().unwrap();
+        let result = perform_step(Some(&control), owned_script("return 1 + 1"), |_| {
+            panic!("a successful script must not produce a diagnostic");
+        });
+        assert_eq!(result, ActionResult::success());
+    }
 
     #[test]
     fn screen_capture_completion_reports_only_the_termination_status() {
@@ -147,25 +170,77 @@ mod tests {
     }
 
     #[test]
-    fn apple_script_automation_denial_retains_its_number_and_diagnostic() {
-        let mut log = None;
-        let ActionResult::Failure { error } = complete(
-            Some(Outcome {
-                termination_status: Some(1),
-                error_number: Some(-1743),
-                ..Status::Exited.into()
-            }),
-            apple_script_failure,
-            |message| log = Some(message.to_owned()),
-        ) else {
-            panic!("expected a permission failure");
-        };
-        assert_eq!(error.spec().code, ErrorCode::PermissionDenied);
-        assert_eq!(error.spec().permission, Some(Permission::Automation));
-        assert_eq!(error.spec().apple_script_error_number, Some(-1743));
-        assert_eq!(
-            log.as_deref(),
-            Some("Permission denied: automation (AppleScript error number -1743)")
-        );
+    fn native_apple_script_errors_preserve_the_number_and_redact_the_script_and_stderr() {
+        let private_source = "owned private source";
+        let private_detail = "owned private error detail";
+        for (number, code, permission) in [
+            (
+                -1743,
+                ErrorCode::PermissionDenied,
+                Some(Permission::Automation),
+            ),
+            (-600, ErrorCode::AppleScriptFailed, None),
+            (42, ErrorCode::AppleScriptFailed, None),
+        ] {
+            let source = format!("-- {private_source}\nerror \"{private_detail}\" number {number}");
+            let control = Control::new().unwrap();
+            let mut log = None;
+            let ActionResult::Failure { error } =
+                perform_step(Some(&control), owned_script(source), |message| {
+                    log = Some(message.to_owned());
+                })
+            else {
+                panic!("expected a script failure");
+            };
+            let error = error.spec();
+            assert_eq!(error.code, code);
+            assert_eq!(error.permission, permission);
+            assert_eq!(error.apple_script_error_number, Some(number));
+            assert!(!error.diagnostic_message.contains(private_source));
+            assert!(!error.diagnostic_message.contains(private_detail));
+            assert_eq!(log.as_deref(), Some(error.diagnostic_message.as_str()));
+        }
+    }
+
+    #[test]
+    fn cancelling_an_apple_script_reaps_its_process_before_returning() {
+        let marker = "desktop-actions-owned-script-cancellation";
+        let script = owned_script(format!("set ownedMarker to \"{marker}\"\ndelay 30"));
+        let control = Control::new().unwrap();
+        thread::scope(|scope| {
+            let task = scope.spawn(|| {
+                perform_step(Some(&control), script, |_| {
+                    panic!("a cancelled script must not produce a diagnostic");
+                })
+            });
+            let pid = wait_for_owned_script(marker);
+            let cancelled_at = Instant::now();
+            control.cancel();
+            let result = task.join().unwrap();
+            let pid = pid.expect("owned script never started");
+            assert!(pid > 0);
+            assert!(matches!(result, ActionResult::Failure { .. }));
+            assert!(cancelled_at.elapsed() < Duration::from_secs(2));
+            // SAFETY: Signal 0 only checks the existence of the identified child.
+            assert_eq!(unsafe { libc::kill(pid, 0) }, -1);
+            assert_eq!(io::Error::last_os_error().raw_os_error(), Some(libc::ESRCH));
+        });
+    }
+
+    fn wait_for_owned_script(marker: &str) -> Option<libc::pid_t> {
+        let parent_pid = std::process::id().to_string();
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline {
+            let output = Command::new("/usr/bin/pgrep")
+                .args(["-P", &parent_pid, "-f", marker])
+                .output()
+                .ok()?;
+            match output.status.code() {
+                Some(0) => return str::from_utf8(&output.stdout).ok()?.trim().parse().ok(),
+                Some(1) => thread::sleep(Duration::from_millis(10)),
+                _ => return None,
+            }
+        }
+        None
     }
 }
