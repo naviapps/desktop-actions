@@ -199,15 +199,20 @@ fn directory_lookup_uses_the_validated_folder_path() {
         shortcuts: None,
         directory_exists: None,
     };
-    let evaluation = request(ActionKind::OpenFolder, " \u{2003}/fixture/例 \n")
-        .evaluate_with_directory_lookup(|path| {
-            assert_eq!(path, "/fixture/例");
-            Some(false)
-        })
-        .unwrap();
-    assert_eq!(evaluation.confirmed_value, "/fixture/例");
-    assert_eq!(evaluation.issue, Some(TextInputIssue::DirectoryUnavailable));
-    assert!(!evaluation.can_confirm);
+    for (available, issue) in [
+        (true, None),
+        (false, Some(TextInputIssue::DirectoryUnavailable)),
+    ] {
+        let evaluation = request(ActionKind::OpenFolder, " \u{2003}/fixture/例 \n")
+            .evaluate_with_directory_lookup(|path| {
+                assert_eq!(path, "/fixture/例");
+                Some(available)
+            })
+            .unwrap();
+        assert_eq!(evaluation.confirmed_value, "/fixture/例");
+        assert_eq!(evaluation.issue, issue);
+        assert_eq!(evaluation.can_confirm, available);
+    }
     for (kind, value) in [
         (ActionKind::OpenFolder, " \n"),
         (ActionKind::OpenFolder, "bad\0path"),

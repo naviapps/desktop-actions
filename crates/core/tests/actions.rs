@@ -186,6 +186,7 @@ fn strict_action_boundaries_reject_typos_nulls_mismatched_shapes_and_duplicate_k
         r#"{"kind":"action.editing.copy","kind":"action.editing.paste"}"#,
         r#"{"kind":"action.workspace.open-url"}"#,
         r#"{"kind":"action.workspace.open-url","input":null}"#,
+        r#"{"kind":"action.workspace.open-url","input":"one","input":"two"}"#,
         r#"{"kind":"action.workspace.open-url","input":" \n\t "}"#,
         r#"{"kind":"action.window.placement","input":{"placement":{"kind":"fill","columns":2}}}"#,
         r#"{"kind":"action.window.placement","input":{"placement":{"kind":"fill"},"area":null}}"#,
@@ -194,8 +195,14 @@ fn strict_action_boundaries_reject_typos_nulls_mismatched_shapes_and_duplicate_k
         r#"{"kind":"action.window.placement","input":{"placement":{"kind":"centered","widthRatio":0.4,"widthRatio":0.5,"heightRatio":1}}}"#,
         r#"{"kind":"action.window.move","input":{"direction":"next","preservesRelativePosition":null}}"#,
         r#"{"kind":"action.window.move","input":{"direction":"next","extra":true}}"#,
+        r#"{"kind":"action.window.move","input":{"direction":"next","direction":"previous"}}"#,
     ] {
         assert!(ActionRequest::decode(bad.as_bytes()).is_err(), "{bad}");
+        let envelope = format!(r#"{{"version":1,"action":{bad}}}"#);
+        assert!(
+            ActionRequest::decode_envelope(envelope.as_bytes()).is_err(),
+            "{envelope}"
+        );
     }
     let unknown = ActionRequest::decode(br#"{"kind":"action.future.new"}"#).unwrap_err();
     assert_eq!(unknown.code, CodecErrorCode::UnknownAction);

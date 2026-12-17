@@ -63,6 +63,37 @@ static void canonical_json(void) {
     desktop_actions_json_destroy(NULL);
 }
 
+static void action_codecs_reject_invalid_utf8(void) {
+    const char replacement[] = "\xef\xbf\xbd";
+    const char *const valid[] = {
+        "{\"kind\":\"action.workspace.open-folder\",\"input\":\"/fixture/\xef\xbf\xbd\"}",
+        ("{\"version\":1,\"action\":{\"kind\":\"action.workspace.open-folder\","
+         "\"input\":\"/fixture/\xef\xbf\xbd\"}}"),
+        "{\"shape\":\"string\",\"value\":\"/fixture/\xef\xbf\xbd\"}",
+    };
+    for (uint32_t kind = 0; kind < sizeof(valid) / sizeof(valid[0]); ++kind) {
+        char wire[128];
+        size_t length = strlen(valid[kind]);
+        assert(length < sizeof wire);
+        memcpy(wire, valid[kind], length + 1);
+        DesktopActionsJson *owner =
+            kind < 2 ? desktop_actions_action_normalize((const uint8_t *)wire, length, kind)
+                     : desktop_actions_input_normalize((const uint8_t *)wire, length);
+        char *canonical = take_json_text(owner, NULL);
+        assert(strcmp(canonical, wire) == 0);
+        free(canonical);
+
+        char *text = strstr(wire, replacement);
+        assert(text);
+        *text = (char)0xff;
+        owner = kind < 2 ? desktop_actions_action_normalize((const uint8_t *)wire, length, kind)
+                         : desktop_actions_input_normalize((const uint8_t *)wire, length);
+        DesktopActionsJsonView error = desktop_actions_json_view(owner);
+        assert(error.code == 1 && error.has_version == 0 && error.data && error.length > 0);
+        desktop_actions_json_destroy(owner);
+    }
+}
+
 static uint8_t missing_directory(const void *context, const uint8_t *path, size_t length) {
     const char *expected = context;
     assert(strlen(expected) == length && memcmp(expected, path, length) == 0);
@@ -1064,6 +1095,7 @@ int main(void) {
     assert(view.code == 0 && view.length > 0 && view.data[0] == '[');
     desktop_actions_json_destroy(catalog);
     canonical_json();
+    action_codecs_reject_invalid_utf8();
     text_input();
     input_metadata();
     planning();

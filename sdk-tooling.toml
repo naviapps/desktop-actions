@@ -6,10 +6,6 @@ id = "sdk"
 symbol_prefix = "desktop_actions_"
 minimum_macos = "26.0"
 
-[checks.swift]
-inputs = ["Package.swift", "Sources", "Artifacts", "ThirdParty"]
-executable = "DesktopActionsConsumer"
-
 [checks.rust_c]
 git_url = "https://github.com/naviapps/desktop-actions.git"
 rust_packages = ["desktop-actions"]
@@ -24,11 +20,9 @@ abi_fixture = "crates/ffi/tests/c/abi.c"
 
 [distribution.macos]
 commands = [
-  ["xcrun", "swift", "--version"],
   ["rustup", "target", "add", "aarch64-apple-darwin", "x86_64-apple-darwin"],
   ["cargo", "fetch", "--locked"],
   ["sdk-tooling", "xcframework", "--ensure"],
-  ["swift", "build", "-c", "release", "-Xswiftc", "-warnings-as-errors"],
   ["python", "-m", "unittest", "discover", "-s", "distribution/tests", "-v"],
   ["sdk-tooling", "rust-c-consumers", "--git-dependencies-from-lock"],
 ]

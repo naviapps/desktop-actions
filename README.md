@@ -1,7 +1,7 @@
 # DesktopActions
 
-Desktop action SDK with Rust interfaces on Windows and Rust, Swift and C
-interfaces on macOS.
+Desktop action SDK with Rust interfaces on Windows and macOS and a C interface on
+macOS. Swift hosts can import the C interface through SwiftPM.
 The Rust macOS adapter uses AppKit and Accessibility. The Rust Windows adapter performs
 native effects through the same plans and result reducer. Catalog presence alone
 does not mean that an operation is available on a particular OS. Native runtime
@@ -13,9 +13,8 @@ coverage belongs to its recorded source, platform and test conditions.
   physical shortcut parser, execution plans, permission metadata, result codecs/reduction and bounded execution state.
 - `crates/ffi`: owned C JSON results, execution handles and macOS keyboard,
   workspace, application, window and subprocess adapters.
-- `Sources`: Swift action values, codecs and draft evaluation.
 - `crates/windows`: the native Windows adapter.
-- `Artifacts`: SwiftPM native frameworks and their build receipt.
+- `Artifacts`: the native framework and its build receipt.
 - `fixtures`: standalone SDK consumers and SDK-specific distribution checks.
 
 Window geometry, placement requests and display selection belong to the separate
@@ -28,26 +27,23 @@ gesture matching and product UI.
 ## Contents
 
 - [Installation](#installation) and [inspect an action](#inspect-an-action)
-- [Platform boundaries](#platform-boundaries), [saved action JSON](#saved-action-json)
+- [Draft input evaluation](#draft-input-evaluation), [platform boundaries](#platform-boundaries), [saved action JSON](#saved-action-json)
   and [saved-data migrations](#saved-data-migrations)
 - [Development and validation](#development-and-validation)
 - [Windows execution and acceptance](docs/WINDOWS.md)
-- [Swift action model](docs/swift.md)
 - [C installation and macOS execution](#c)
 
 ## Installation
 
-### Swift
+### SwiftPM
 
 Check out the desired DesktopActions revision in a sibling directory. Install the
 [development tools](#development-and-validation) and run
 `mise run prepare-native` in the SDK checkout. This builds the universal
 `CDesktopActions` framework using the Rust dependencies pinned in `Cargo.lock`.
 
-Use a local SwiftPM dependency to select `DesktopActions` for action values and
-codecs. Select the `CDesktopActions` product to inspect plans, advance runs and
-dispatch native effects through the generated C interface. This example uses
-`Sources/ActionClient/main.swift` as its entry point.
+Select the `CDesktopActions` product from a local SwiftPM dependency and use
+`import CDesktopActions` to call the [C interface](#c).
 
 ```swift
 // swift-tools-version: 6.3
@@ -63,7 +59,7 @@ let package = Package(
     .executableTarget(
       name: "ActionClient",
       dependencies: [
-        .product(name: "DesktopActions", package: "desktop-actions"),
+        .product(name: "CDesktopActions", package: "desktop-actions"),
       ]),
   ]
 )
@@ -167,10 +163,7 @@ pending subprocess or readiness work. An OS request already accepted may complet
 Use the [System Permissions SDK](https://github.com/naviapps/system-permissions/blob/main/README.md#rust)
 for platform permission queries.
 
-Inspection and execution expose the same instructions.
-Physical shortcuts use `key-event` with an ANSI key code on macOS and
-`windows-physical-key` with a HID usage on Windows. Media controls use `system-key`
-with the target platform's key code. Copy each
+Inspection and execution expose the same instructions. Copy each
 `desktop_actions_json_view` result before calling
 `desktop_actions_json_destroy` on its owner if the bytes are needed afterward.
 
@@ -206,32 +199,35 @@ completes successfully.
 
 ## Inspect an action
 
-Use the Swift package to construct a request, check adapter availability and
-round-trip the saved payload.
-
-```swift
-import DesktopActions
-
-let action = ActionRequest.openURL("https://example.com")
-let supportedOnMacOS = action.kind.supportedPlatforms.contains(.macOS)
-let saved = try ActionCodec.encode(action)
-let restored = try ActionCodec.decode(saved)
-```
+Read `desktop_actions_catalog` in C or `catalog()` in Rust for stable identifiers,
+input descriptors and capability metadata. Capabilities describe host-policy
+considerations such as focused-window availability, interactive selection,
+destructive actions and retry behavior.
 
 Use `desktop_actions_inspect` in the [C interface](#c) or `Plan::for_kind` and
 `Plan::for_action` in [Rust](#rust) to inspect the selected adapter. A kind preview
 uses catalog input to describe availability and permission requirements. Inspect an
 actual request to check its input and read its ordered instructions, fallback roles
-and permission metadata.
+and permission metadata. `supportedPlatforms` in the C catalog and
+`ActionKind::supported_platforms` in Rust describe adapter availability for the input
+form. Successful execution also depends on input, permissions and installed targets.
 
 For live macOS execution, use the [C interface](#c).
 For live Windows execution, see the [Windows guide](docs/WINDOWS.md).
 
-## Platform boundaries
+## Draft input evaluation
 
-`ActionKind.supportedPlatforms` derives adapter availability from Rust plans.
-The result does not prove valid input, permission,
-installed targets or successful effects.
+Use `desktop_actions_text_input_evaluate` in C or `TextInputRequest::evaluate` in Rust
+to get normalized and confirmed text proposals for a draft. Provide the target
+platform and any known Shortcut names or directory observations. Evaluation checks
+the request against the executable plan and leaves the original draft with the host.
+The host owns localized copy, picker commands and when to apply the result.
+
+Use `desktop_actions_text_input_evaluate_with_directory_lookup` for a synchronous
+host directory check. The callback receives the normalized UTF-8 path at most once,
+only for a valid folder request with no prior directory observation.
+
+## Platform boundaries
 
 | Action                          | Boundary                                                                                                                                                                            |
 | ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -243,10 +239,24 @@ installed targets or successful effects.
 The macOS adapter resolves explicit `.main` placement to the system's primary
 display, independently of the display containing the key window.
 
+### Keyboard input
+
+Shortcuts describe physical US-ANSI positions using USB HID usages. Meta means
+Command on macOS and the Windows key on Windows. Control stays Control. Rust
+parses F1–F24. The macOS ANSI adapter rejects unmapped positions. Windows supports
+F1–F24 and rejects Fn combinations, including `fn+f11`. Return accepts `return`,
+`enter`, `↩` (U+21A9) and `↩︎` (U+21A9 U+FE0E).
+
+At dispatch, macOS resolves dedicated editing actions in the current input layout.
+Explicit shortcuts use ANSI key codes on macOS and USB HID usages on Windows.
+Plans label those instructions `key-event` and `windows-physical-key`, respectively.
+Windows Select All and Find send Ctrl+A and Ctrl+F. The target application handles
+Find. `SystemKey` maps consumer controls to macOS NX events or Windows media
+virtual keys and reports unavailable brightness mappings.
+
 ## Saved action JSON
 
-Use the stable catalog identifier, such as `ActionKind.identifier` in Swift, for
-`kind` in storage and IPC. The version 1 envelope contains `version` and
+Use the stable catalog identifier for `kind` in storage and IPC. The version 1 envelope contains `version` and
 `action`. A bare action contains `kind` and, when required, an untagged
 `input`. The input shape must match the selected kind. Omit `input` for
 input-free actions. Standalone inputs use the tagged `shape` and `value` form.
@@ -256,8 +266,12 @@ language-level parsing. Rust rejects malformed UTF-8, duplicate fields, unknown
 fields or action identifiers, unsupported versions, and missing, null, or
 mismatched action input.
 
-- In Swift, pass `Data` to `ActionCodec.decode` for an envelope, `decodeRequest`
-  for a bare action, or `decodeInput` for standalone input.
+- In Rust, use `ActionRequest::decode_envelope` for an envelope, `ActionRequest::decode`
+  for a bare action and `ActionInput::decode` for tagged input.
+- In C, use `desktop_actions_action_normalize` with envelope flag 1 for an envelope
+  or 0 for a bare action. Use `desktop_actions_input_normalize` for tagged input.
+  `desktop_actions_string_input_range` locates normalized text in the original UTF-8
+  bytes without making a copy.
 
 The codec trims Unicode whitespace from text and rejects text that becomes
 empty. Format characters such as U+200B keep their spelling. Planning rejects
@@ -268,9 +282,6 @@ values and each input descriptor's shape. Parameter metadata keeps the exact
 UTF-8 spelling of its normalized labels for equality and owns its example JSON.
 
 Round trips preserve finite window coordinates exactly.
-
-For Swift's nested Codable behavior,
-see the [Swift coding guide](docs/swift.md#coding).
 
 ## Saved-data migrations
 
@@ -305,11 +316,8 @@ cargo clippy --workspace --all-targets --locked --offline -- -D warnings
 cargo test --workspace --locked --offline
 ```
 
-Run `mise run test` for strict Swift tests with Xcode and Swift 6.3 or
-newer on macOS 26 or newer.
-
-The full check also needs the [pinned Rust toolchain](rust-toolchain.toml) and
-mise 2026.10.15 or later. [`sdk-tooling.toml`](sdk-tooling.toml) pins
+The full check also needs Xcode on macOS 26 or newer and mise 2026.10.15 or
+later. [`sdk-tooling.toml`](sdk-tooling.toml) pins
 public SDK Tooling and declares SDK-owned fixtures. Run from the repository root.
 
 ```sh
@@ -322,12 +330,12 @@ mise run check
 
 `mise install` may download tools. Select Xcode with `DEVELOPER_DIR` when needed.
 
-`mise run check` runs the Rust source checks, binding validation, strict Swift tests
-and the standalone Swift consumer. Run `mise run check-bindings` for
-shared lint and generated C header validation. The first invocation of the
-shared tool can fetch its pinned revision without private credentials. The
-[SDK workflow](.github/workflows/check.yml) runs the Swift tests and consumer on
-macOS 26 and 27 and the Rust workspace tests on Windows x64.
+`mise run check` runs the Rust source checks and C binding validation. Run
+`mise run check-bindings` for shared lint, binary package manifest parsing and
+generated C header validation.
+The first invocation of SDK Tooling can fetch its pinned revision without
+private credentials. The [SDK workflow](.github/workflows/check.yml) checks Rust
+and the native framework on macOS 26 and the Rust workspace on Windows x64.
 
 SDK Tooling extracts the selected Cargo dependency notices from the locked crate
 archives during native builds. It verifies the standard library notice from the
@@ -339,8 +347,6 @@ packages use the MIT terms from the [upstream license text](https://github.com/m
 
 ### Consumer installation checks
 
-- `mise run test-consumer` imports the Swift and C products and checks
-  codecs, draft evaluation, adapter availability and C ABI agreement.
 - `mise run sdk-tooling -- rust-c-consumers --language c` runs placement and
   Accessibility assertions against the copied framework, public header and
   retained notices. Prepare it first with `mise run sdk-tooling -- xcframework --ensure`.
@@ -384,7 +390,7 @@ gh workflow run check-sdk-distribution.yml -R naviapps/sdk-tooling \
 
 The Windows job runs the Rust workspace checks and builds the x64 Rust desktop
 fixture. The macOS job checks the installed
-Rust, C and Swift clients and archives the universal framework with its receipt.
+Rust and C clients and archives the universal framework with its receipt.
 
 Run the macOS commands from the distribution plan locally on a clean commit:
 
@@ -392,11 +398,8 @@ Run the macOS commands from the distribution plan locally on a clean commit:
 mise run check-distribution
 ```
 
-This prepares the framework, builds the Swift products in release mode,
-tests the [distribution drivers](distribution/), and runs the installed Rust and
+This prepares the framework, tests the [distribution drivers](distribution/), and runs the installed Rust and
 C consumers with the public WindowManagement mirror in a temporary directory.
-For a detailed Swift dependency-graph check, run `mise run prepare-native` followed by
-`mise run sdk-tooling -- swift-consumer --distribution`.
 
 Independent package consumers live in [`fixtures/consumers/`](https://github.com/naviapps/desktop-actions/tree/main/fixtures/consumers).
 See the [Windows acceptance guide](docs/WINDOWS.md#windows-ci-and-owned-acceptance)
@@ -421,7 +424,7 @@ Keep `Resources/ThirdPartyNotices.txt` with the framework.
 
 ### Documentation and static checks
 
-Run `mise run sdk-tooling -- quality check` to check source and workflows or
+Run `mise run check-bindings` to check documentation formatting and workflows or
 `mise run sdk-tooling -- quality format` to format source files.
 
 ## License

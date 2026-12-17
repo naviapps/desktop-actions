@@ -98,8 +98,7 @@ arguments. Native worker acknowledgement may wait for a foreign window or shell
 extension.
 
 Hosts retain draft input for editing. Request construction and codecs normalize
-text and placement values in Rust. Swift convenience constructors can retain raw
-text until a coding or execution boundary. Persisted requests use canonical values. Executable
+text and placement values in Rust. Persisted requests use canonical values. Executable
 URL validation uses the shared Rust URL parser before either platform performs a workspace effect.
 Directly decoded/custom native plans pass through the same executable-value boundary.
 The Windows desktop fixture uses owned processes, folder windows and a unique

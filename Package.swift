@@ -6,20 +6,8 @@ let package = Package(
   platforms: [.macOS(.v26)],
   products: [
     .library(name: "CDesktopActions", targets: ["CDesktopActions"]),
-    .library(
-      name: "DesktopActions",
-      targets: ["DesktopActions"]
-    ),
   ],
   targets: [
     .binaryTarget(name: "CDesktopActions", path: "Artifacts/CDesktopActions.xcframework"),
-    .target(
-      name: "DesktopActions",
-      dependencies: ["CDesktopActions"]
-    ),
-    .testTarget(
-      name: "DesktopActionsTests",
-      dependencies: ["DesktopActions"]
-    ),
   ]
 )
