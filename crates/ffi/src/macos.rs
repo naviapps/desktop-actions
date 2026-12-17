@@ -243,7 +243,7 @@ fn windowing_failure(reason: impl std::fmt::Display) -> ActionResult {
     )
 }
 
-fn failure(
+pub(super) fn failure(
     code: ErrorCode,
     message: impl Into<String>,
     permission: Option<Permission>,

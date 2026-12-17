@@ -8,6 +8,7 @@
 #include <string.h>
 #ifdef __APPLE__
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 #endif
 
@@ -341,6 +342,169 @@ static void typed_macos_run(void) {
     }
 }
 
+static void managed_macos_progression(void) {
+    const char request[] = "{\"kind\":\"action.system.show-desktop\"}";
+    const char success[] = "{\"status\":\"success\"}";
+    const DesktopActionsMacosDispatch invalid = DESKTOP_ACTIONS_MACOS_DISPATCH_INVALID;
+    expect_terminal_macos_step(
+        desktop_actions_macos_run_advance(NULL, 0, DESKTOP_ACTIONS_MACOS_ADVANCE_BEGIN), invalid);
+
+    DesktopActionsActionRun *run =
+        desktop_actions_run_create((const uint8_t *)request, sizeof(request) - 1, 0, 0);
+    assert(run);
+    expect_terminal_macos_step(
+        desktop_actions_macos_run_advance(run, 1, DESKTOP_ACTIONS_MACOS_ADVANCE_BEGIN), invalid);
+    expect_terminal_macos_step(
+        desktop_actions_macos_run_advance(run, 0, DESKTOP_ACTIONS_MACOS_ADVANCE_COMMIT), invalid);
+
+    DesktopActionsMacosRunStep primary =
+        desktop_actions_macos_run_advance(run, 0, DESKTOP_ACTIONS_MACOS_ADVANCE_BEGIN);
+    assert(primary.id == 1 && primary.dispatch == DESKTOP_ACTIONS_MACOS_DISPATCH_SUBPROCESS);
+    assert(primary.step == NULL);
+    assert(primary.prerequisites[0] == DESKTOP_ACTIONS_MACOS_PREREQUISITE_ACCESSIBILITY);
+    assert(primary.prerequisites[1] == DESKTOP_ACTIONS_MACOS_PREREQUISITE_START_SYSTEM_EVENTS);
+    assert(primary.prerequisites[2] == DESKTOP_ACTIONS_MACOS_PREREQUISITE_AUTOMATION);
+    expect_invalid_input(desktop_actions_run_next(run));
+    expect_terminal_macos_step(desktop_actions_macos_run_next(run, 0), invalid);
+    assert(desktop_actions_run_record(run, primary.id, (const uint8_t *)success,
+                                     sizeof(success) - 1, 0.0, 1) == 1);
+    expect_terminal_macos_step(
+        desktop_actions_macos_run_advance(run, primary.id, DESKTOP_ACTIONS_MACOS_ADVANCE_COMMIT),
+        invalid);
+    expect_terminal_macos_step(
+        desktop_actions_macos_run_advance(run, primary.id, UINT32_MAX), invalid);
+    expect_invalid_input(desktop_actions_run_report(run));
+
+    DesktopActionsMacosRunStep fallback = desktop_actions_macos_run_advance(
+        run, primary.id, DESKTOP_ACTIONS_MACOS_ADVANCE_DENIED_AUTOMATION);
+    assert(fallback.id == 2 && fallback.dispatch == DESKTOP_ACTIONS_MACOS_DISPATCH_NATIVE);
+    assert(fallback.step == NULL);
+    assert(fallback.prerequisites[0] == DESKTOP_ACTIONS_MACOS_PREREQUISITE_ACCESSIBILITY);
+    assert(fallback.prerequisites[1] == DESKTOP_ACTIONS_MACOS_PREREQUISITE_NONE);
+    assert(fallback.prerequisites[2] == DESKTOP_ACTIONS_MACOS_PREREQUISITE_NONE);
+    expect_terminal_macos_step(
+        desktop_actions_macos_run_advance(run, primary.id,
+                                          DESKTOP_ACTIONS_MACOS_ADVANCE_DISPATCH_FAILED),
+        invalid);
+    expect_terminal_macos_step(
+        desktop_actions_macos_run_advance(run, fallback.id,
+                                          DESKTOP_ACTIONS_MACOS_ADVANCE_DENIED_AUTOMATION),
+        invalid);
+    expect_terminal_macos_step(
+        desktop_actions_macos_run_advance(run, fallback.id,
+                                          DESKTOP_ACTIONS_MACOS_ADVANCE_DISPATCH_FAILED),
+        DESKTOP_ACTIONS_MACOS_DISPATCH_FINISHED);
+    expect_terminal_macos_step(
+        desktop_actions_macos_run_advance(run, fallback.id,
+                                          DESKTOP_ACTIONS_MACOS_ADVANCE_DISPATCH_FAILED),
+        invalid);
+
+    char *report = take_json_text(desktop_actions_run_report(run), NULL);
+    const char *attempt = strstr(report, "\"attempts\":[");
+    assert(attempt && strstr(attempt, "\"requiredPermissions\":[\"accessibility\",\"automation\"],"
+                                      "\"isFallback\":false,\"result\":{\"status\":\"failure\","
+                                      "\"error\":{\"code\":\"permission-denied\","
+                                      "\"diagnosticMessage\":\"Permission denied: automation\","
+                                      "\"permission\":\"automation\"}}"));
+    assert(strstr(attempt, "\"requiredPermissions\":[\"accessibility\"],\"isFallback\":true,"
+                           "\"result\":{\"status\":\"failure\",\"error\":{\"code\":\"internal-error\","
+                           "\"diagnosticMessage\":\"Native action dispatch failed.\"}}"));
+    assert(strstr(report, "\"finalResult\":{\"status\":\"failure\",\"error\":{"
+                          "\"code\":\"internal-error\","
+                          "\"diagnosticMessage\":\"Native action dispatch failed.\"}}"));
+    assert(strstr(report, "\"notifyAutomationDenied\":true"));
+    assert(!strstr(report, "\"automationErrorNumber\":"));
+    free(report);
+    desktop_actions_run_destroy(run);
+
+    for (uint32_t platform = 0; platform < 2; ++platform) {
+        run = desktop_actions_run_create((const uint8_t *)request, sizeof(request) - 1, platform, 0);
+        assert(run);
+        if (platform == 1) {
+            expect_terminal_macos_step(
+                desktop_actions_macos_run_advance(run, 0, DESKTOP_ACTIONS_MACOS_ADVANCE_BEGIN),
+                invalid);
+        }
+        free(take_json_text(desktop_actions_run_next(run), NULL));
+        expect_terminal_macos_step(
+            desktop_actions_macos_run_advance(run, 0, DESKTOP_ACTIONS_MACOS_ADVANCE_BEGIN), invalid);
+        assert(desktop_actions_run_record(run, 1, (const uint8_t *)success, sizeof(success) - 1,
+                                         0.0, 1) == 0);
+        expect_terminal_macos_step(
+            desktop_actions_macos_run_advance(run, 0, DESKTOP_ACTIONS_MACOS_ADVANCE_BEGIN), invalid);
+        desktop_actions_run_destroy(run);
+    }
+}
+
+static void managed_macos_classification(void) {
+    const struct {
+        const char *method;
+        DesktopActionsMacosDispatch dispatch;
+        DesktopActionsMacosPrerequisite prerequisites[2];
+        uint32_t outcome;
+        const char *error;
+    } cases[] = {
+        {"{\"kind\":\"macos-editing-key\",\"letter\":99,\"shift\":false}",
+         DESKTOP_ACTIONS_MACOS_DISPATCH_EDITING,
+         {DESKTOP_ACTIONS_MACOS_PREREQUISITE_SYNTHETIC_KEY_EVENTS},
+         DESKTOP_ACTIONS_MACOS_ADVANCE_DENIED_ACCESSIBILITY,
+         "\"code\":\"permission-denied\",\"diagnosticMessage\":\"Permission denied: accessibility\","
+         "\"permission\":\"accessibility\""},
+        {"{\"kind\":\"screen-capture\",\"arguments\":[]}", DESKTOP_ACTIONS_MACOS_DISPATCH_SUBPROCESS,
+         {DESKTOP_ACTIONS_MACOS_PREREQUISITE_SCREEN_RECORDING},
+         DESKTOP_ACTIONS_MACOS_ADVANCE_DENIED_SCREEN_RECORDING,
+         "\"code\":\"permission-denied\",\"diagnosticMessage\":\"Permission denied: screen-recording\","
+         "\"permission\":\"screen-recording\""},
+        {"{\"kind\":\"apple-script\",\"source\":\"return 1\",\"launchesSystemEvents\":true,"
+         "\"usesAccessibility\":false}",
+         DESKTOP_ACTIONS_MACOS_DISPATCH_SUBPROCESS,
+         {DESKTOP_ACTIONS_MACOS_PREREQUISITE_START_SYSTEM_EVENTS,
+          DESKTOP_ACTIONS_MACOS_PREREQUISITE_AUTOMATION},
+         DESKTOP_ACTIONS_MACOS_ADVANCE_SYSTEM_EVENTS_UNAVAILABLE,
+         "\"code\":\"internal-error\",\"diagnosticMessage\":\"System Events is not running.\""},
+        {"{\"kind\":\"invalid-input\",\"message\":\"Malformed action\"}",
+         DESKTOP_ACTIONS_MACOS_DISPATCH_HOST, {DESKTOP_ACTIONS_MACOS_PREREQUISITE_NONE},
+         DESKTOP_ACTIONS_MACOS_ADVANCE_COMMIT,
+         "\"code\":\"invalid-input\",\"diagnosticMessage\":\"Malformed action\""},
+        {"{\"kind\":\"lock-session\"}", DESKTOP_ACTIONS_MACOS_DISPATCH_HOST,
+         {DESKTOP_ACTIONS_MACOS_PREREQUISITE_NONE}, DESKTOP_ACTIONS_MACOS_ADVANCE_COMMIT,
+         "\"code\":\"unsupported-action\",\"diagnosticMessage\":\"This instruction requires Windows.\""},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+        char steps[160];
+        int length = snprintf(steps, sizeof(steps), "[{\"method\":%s}]", cases[i].method);
+        assert(length > 0 && (size_t)length < sizeof(steps));
+        DesktopActionsActionRun *run =
+            desktop_actions_run_create((const uint8_t *)steps, (size_t)length, 0, 1);
+        assert(run);
+        DesktopActionsMacosRunStep step =
+            desktop_actions_macos_run_advance(run, 0, DESKTOP_ACTIONS_MACOS_ADVANCE_BEGIN);
+        assert(step.id == 1 && step.dispatch == cases[i].dispatch && step.step == NULL);
+        assert(step.prerequisites[0] == cases[i].prerequisites[0]);
+        assert(step.prerequisites[1] == cases[i].prerequisites[1]);
+        assert(step.prerequisites[2] == DESKTOP_ACTIONS_MACOS_PREREQUISITE_NONE);
+        expect_invalid_input(desktop_actions_run_report(run));
+        expect_terminal_macos_step(desktop_actions_macos_run_advance(run, step.id, cases[i].outcome),
+                                   DESKTOP_ACTIONS_MACOS_DISPATCH_FINISHED);
+        char *report = take_json_text(desktop_actions_run_report(run), NULL);
+        assert(strstr(report, cases[i].error));
+        assert(strstr(report, "\"notifyAutomationDenied\":false"));
+        free(report);
+        desktop_actions_run_destroy(run);
+    }
+
+    // Approval can be withdrawn while a host instruction is outstanding.
+    const char malformed[] = "{";
+    DesktopActionsActionRun *run =
+        desktop_actions_run_create((const uint8_t *)malformed, sizeof(malformed) - 1, 0, 0);
+    assert(run);
+    DesktopActionsMacosRunStep step =
+        desktop_actions_macos_run_advance(run, 0, DESKTOP_ACTIONS_MACOS_ADVANCE_BEGIN);
+    assert(step.id == 1 && step.dispatch == DESKTOP_ACTIONS_MACOS_DISPATCH_HOST && !step.step);
+    expect_invalid_input(desktop_actions_run_report(run));
+    desktop_actions_run_destroy(run);
+}
+
 struct CancelledKeyboardDispatch {
     DesktopActionsActionRun *run;
     const char *message;
@@ -353,6 +517,9 @@ static uint8_t cancel_keyboard_dispatch(const void *context) {
     ++*dispatch->checks;
     expect_invalid_input(desktop_actions_run_next(dispatch->run));
     assert(desktop_actions_run_record(dispatch->run, 1, NULL, 0, 0.0, 0) == 1);
+    expect_terminal_macos_step(
+        desktop_actions_macos_run_advance(dispatch->run, 1, DESKTOP_ACTIONS_MACOS_ADVANCE_COMMIT),
+        DESKTOP_ACTIONS_MACOS_DISPATCH_INVALID);
     return 0;
 }
 
@@ -437,6 +604,39 @@ static void keyboard_dispatch_contract(void) {
 }
 
 #ifdef __APPLE__
+static void managed_macos_native_duration(void) {
+    const char input[] = "{\"kind\":\"action.editing.copy\"}";
+    DesktopActionsActionRun *run =
+        desktop_actions_run_create((const uint8_t *)input, sizeof(input) - 1, 0, 0);
+    assert(run);
+    DesktopActionsMacosRunStep step =
+        desktop_actions_macos_run_advance(run, 0, DESKTOP_ACTIONS_MACOS_ADVANCE_BEGIN);
+    assert(step.id == 1 && step.dispatch == DESKTOP_ACTIONS_MACOS_DISPATCH_EDITING);
+    assert(step.step == NULL);
+    const struct timespec wait = {.tv_nsec = 20000000};
+    assert(nanosleep(&wait, NULL) == 0);
+    unsigned checks = 0;
+    struct CancelledKeyboardDispatch dispatch = {
+        .run = run, .message = "Failed to post key stroke event", .checks = &checks};
+    assert(desktop_actions_macos_perform_step(run, step.id, &dispatch, cancel_keyboard_dispatch,
+                                              keyboard_dispatch_diagnostic) == 0);
+    assert(checks == 1 && dispatch.diagnostics == 1);
+    assert(desktop_actions_run_record(run, step.id, NULL, 0, 0.0, 1) == 1);
+    expect_terminal_macos_step(
+        desktop_actions_macos_run_advance(run, step.id, DESKTOP_ACTIONS_MACOS_ADVANCE_DISPATCH_FAILED),
+        DESKTOP_ACTIONS_MACOS_DISPATCH_INVALID);
+    expect_terminal_macos_step(
+        desktop_actions_macos_run_advance(run, step.id, DESKTOP_ACTIONS_MACOS_ADVANCE_COMMIT),
+        DESKTOP_ACTIONS_MACOS_DISPATCH_FINISHED);
+
+    char *report = take_json_text(desktop_actions_run_report(run), NULL);
+    assert(strstr(report, "\"code\":\"internal-error\"") && strstr(report, dispatch.message));
+    const char *duration = strstr(report, "\"durationSeconds\":");
+    assert(duration && strtod(duration + sizeof("\"durationSeconds\":") - 1, NULL) >= 0.01);
+    free(report);
+    desktop_actions_run_destroy(run);
+}
+
 static const char missing_display[] = "Window screen not found: displayIdentifier(18446744073709551615)";
 
 static void missing_display_diagnostic(void *context, uint32_t warning, const uint8_t *message,
@@ -815,7 +1015,7 @@ static void subprocess_step_contract(void) {
 
 int main(void) {
     ordered_sequences();
-    _Static_assert(DESKTOP_ACTIONS_ABI_VERSION == 24u, "The generated header must declare ABI 24");
+    _Static_assert(DESKTOP_ACTIONS_ABI_VERSION == 25u, "The generated header must declare ABI 25");
     _Static_assert(sizeof(DesktopActionsMacosRunStep) == 32 &&
                        offsetof(DesktopActionsMacosRunStep, prerequisites) == 12 &&
                        offsetof(DesktopActionsMacosRunStep, step) == 24,
@@ -833,8 +1033,11 @@ int main(void) {
     semantic_editing_contract();
     action_run_ownership();
     typed_macos_run();
+    managed_macos_progression();
+    managed_macos_classification();
     keyboard_dispatch_contract();
 #ifdef __APPLE__
+    managed_macos_native_duration();
     window_placement_failure_contract();
     application_launch_resolution_failures();
 #endif

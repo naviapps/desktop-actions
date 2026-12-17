@@ -111,22 +111,28 @@ xcrun clang -std=c17 -mmacosx-version-min=26.0 consumer.c \
   -Xlinker -rpath -Xlinker "$framework_dir" -o consumer
 ```
 
-The C ABI is 24. Keep the header and binary from the same SDK revision. A C client
-needs neither Rust nor the SDK sources. Use `desktop_actions_inspect` with the
-mode in the header for action plans, catalog previews and permission metadata.
-`desktop_actions_action_is_executable` checks availability without building a
-plan or returning JSON. For a run targeting macOS, `desktop_actions_macos_run_next`
-returns the claimed ID, dispatch handler and ordered native prerequisites, with
-unused slots set to `DESKTOP_ACTIONS_MACOS_PREREQUISITE_NONE`. The prerequisites
-can require Accessibility, synthetic key events, starting System Events,
-Automation or Screen Recording. Set `include_step` to 0 for native dispatch
-without serializing the operands. Host steps always include standalone Step JSON,
-and setting `include_step` to 1 includes that JSON for native steps as well.
-Destroy a non-null `step` with `desktop_actions_json_destroy`. Its bytes remain
-available after destroying the run. `Finished` and `Invalid` return ID zero
-and a null step. `desktop_actions_run_next` continues to return the full JSON
-envelope with the ID, step and prerequisites. Both functions share one pending
-step, which must be recorded before claiming another.
+The C ABI is 25. Keep the header and binary from the same SDK revision. Use
+`desktop_actions_inspect` for action plans, catalog previews and permission
+metadata. `desktop_actions_action_is_executable` checks availability directly.
+
+For a managed macOS run, call `desktop_actions_macos_run_advance` with ID zero
+and `DESKTOP_ACTIONS_MACOS_ADVANCE_BEGIN`. Each claimed step supplies its ID,
+dispatch handler and ordered prerequisites. Unused prerequisite slots use
+`DESKTOP_ACTIONS_MACOS_PREREQUISITE_NONE`. Authorize each step and handle its
+prerequisites in order. Advance with that ID and `DESKTOP_ACTIONS_MACOS_ADVANCE_COMMIT`
+after native dispatch stages its result. Use the same outcome to approve a
+host instruction for Rust classification, or supply a typed denial, unavailable
+System Events or dispatch failure. On cancellation, abandon the run after
+ending or handing off outstanding native work. Rust measures attempts and
+owns fallback selection. On `FINISHED`, read the report with
+`desktop_actions_run_report`. `FINISHED` and `INVALID` return ID zero.
+
+Clients that supply their own outcomes and timing can use the manual
+`desktop_actions_macos_run_next` with `desktop_actions_run_record`. Set
+`include_step` to 1 for every step's JSON or 0 to receive JSON for host
+steps only. `desktop_actions_run_next` provides the full JSON envelope. Both
+claim functions share one pending step. Release owned JSON with
+`desktop_actions_json_destroy`. Use one progression protocol for each run.
 
 For `start-system-events`, approve the prerequisite in the host, then call
 `desktop_actions_macos_begin_system_events_readiness` on the main thread. The SDK
@@ -143,9 +149,9 @@ main thread for workspace instructions, frontmost application control, focused w
 and layout-aware editing. Keyboard, workspace and application control instructions require a synchronous cancellation check that
 returns one to proceed. The native dispatcher takes operands from the run and
 stages the outcome on a return of zero. Copy any diagnostic message
-before the callback returns. Record the staged outcome with null data and zero
-length, supplying the measured duration. An unavailable editing layout is reported
-as an unsupported action. For an application launch, call
+before the callback returns. In the manual protocol, record a staged outcome
+with null data and zero length, supplying the measured duration. An unavailable
+editing layout yields an unsupported-action outcome. For an application launch, call
 `desktop_actions_macos_begin_application_launch` on the main thread with an owned completion
 context and a synchronous cancellation check. The callback can run inline or on a different
 thread and receives any diagnostic after Rust stages the outcome. Record the staged result
