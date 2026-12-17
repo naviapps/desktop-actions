@@ -300,8 +300,8 @@ gh workflow run check-sdk-distribution.yml -R naviapps/sdk-tooling \
   -f sdk=desktop-actions -f "revision=$(git rev-parse HEAD)"
 ```
 
-The macOS job tests the [Python distribution drivers](distribution/) and runs
-the [installed Rust consumer](fixtures/consumers/) with public Git mirrors.
+The macOS job runs the [installed Rust consumer](fixtures/consumers/) with
+public Git mirrors.
 The Windows job runs the Rust workspace checks and builds the x64 Rust desktop
 fixture. See the [Windows acceptance guide](docs/WINDOWS.md#windows-ci-and-owned-acceptance)
 for live desktop checks on an owned worker.

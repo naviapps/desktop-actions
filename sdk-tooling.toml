@@ -1,21 +1,41 @@
 [tooling]
-revision = "99c117a687697144291906af1a136a8b9752e6d0"
+revision = "003c292c55d9a5e4afc73a4c546539eaada33266"
 
 [checks.rust_c]
 git_url = "https://github.com/naviapps/desktop-actions.git"
 rust_packages = ["desktop-actions", "desktop-actions-macos"]
 rust_git_dependencies = ["desktop-applications", "window-management"]
 
+[checks.windows_rust]
+name = "desktop-actions-windows"
+check = ["--workspace", "--exclude=desktop_acceptance", "--exclude=test_owned_input_target"]
+build = [
+  "--profile",
+  "windows-fixture",
+  "--package=desktop_acceptance",
+  "--package=test_owned_input_target",
+]
+controller = "windows-fixture/desktop_acceptance.exe"
+target = "windows-fixture/test_owned_input_target.exe"
+desktop_report = true
+allow_hosted_desktop = false
+detached_source = true
+disable_incremental = true
+git_dependencies = [
+  "desktop-applications",
+  "desktop-applications-windows",
+  "window-management",
+  "window-management-windows",
+]
+
 [distribution.macos]
 commands = [
   ["cargo", "fetch", "--locked"],
-  ["python", "-m", "unittest", "discover", "-s", "distribution/tests", "-v"],
   ["sdk-tooling", "rust-c-consumers", "--language", "rust", "--git-dependencies-from-lock"],
 ]
 
 [distribution.windows]
 commands = [
   ["rustup", "install", "--no-self-update"],
-  ["python", "-m", "unittest", "discover", "-s", "distribution/tests"],
-  ["python", "-m", "distribution.verify_windows"],
+  ["sdk-tooling", "windows-rust"],
 ]

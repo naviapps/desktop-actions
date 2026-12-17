@@ -10,7 +10,6 @@ xcuserdata/
 
 /target/
 /.deps/
+/.native-build/
 /fixtures/acceptance/windows/host/target/
 /fixtures/acceptance/windows/target-app/target/
-
-__pycache__/

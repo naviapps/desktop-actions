@@ -134,14 +134,15 @@ collect its logs after it exits.
 mise trust mise.toml
 mise install python uv
 rustup target add x86_64-pc-windows-msvc
-mise run sdk-tooling -- python -m distribution.verify_windows --desktop
+mise run sdk-tooling -- windows-rust --desktop
 ```
 
 Acceptance builds a shallow checkout of the selected commit and records its
-source, tool inputs and x64 executable hashes. It verifies the Git checkouts
-resolved by Cargo. VM Runner verifies captured Git sources while preparing the
-guest's local mirrors.
+source, tool inputs and x64 executable hashes. The receipt's `gitSources`
+records the verified Cargo Git package revisions. VM Runner verifies captured
+Git sources while preparing the guest's local mirrors.
 Set `VM_RUNNER_ARTIFACTS_DIR` to a private artifact directory to retain local
 results. Each new `desktop-actions-windows-*` directory contains
 `desktop-actions-windows.json`. An owned desktop run also records its results
-in `desktop/result.json`.
+in `desktop/result.json` and includes the report and its SHA-256 in the receipt's
+`desktopFixture` field.

@@ -100,9 +100,10 @@ fn entry() -> Result<()> {
             .write_all(bytes.as_bytes())?;
         return Ok(());
     }
-    let [output] = arguments.as_slice() else {
-        return Err("Provide an owned output directory".into());
+    let [target, output] = arguments.as_slice() else {
+        return Err("Provide the owned sibling target and an output directory".into());
     };
+    let target = Path::new(target);
     let output = PathBuf::from(output);
     require(
         output.is_absolute(),
@@ -117,7 +118,15 @@ fn entry() -> Result<()> {
     }
     let capture_desktop_on_failure =
         artifact_root.is_some() && env::var("VM_RUNNER_OWNED_VM").as_deref() == Ok("1");
-    run(output, capture_desktop_on_failure)
+    let executable = env::current_exe()?;
+    let target_exe = executable.with_file_name("test_owned_input_target.exe");
+    require(
+        target.is_absolute()
+            && fs::symlink_metadata(&target_exe)?.is_file()
+            && fs::canonicalize(target)? == fs::canonicalize(&target_exe)?,
+        "The separate owned x64 desktop target is required",
+    )?;
+    run(output, target_exe, capture_desktop_on_failure)
 }
 
 #[cfg(windows)]
@@ -302,17 +311,8 @@ impl Snapshot {
 }
 
 #[cfg(windows)]
-fn run(output: PathBuf, capture_desktop_on_failure: bool) -> Result<()> {
+fn run(output: PathBuf, target_exe: PathBuf, capture_desktop_on_failure: bool) -> Result<()> {
     fs::create_dir(&output)?;
-    let executable = env::current_exe()?;
-    let target_exe = executable
-        .parent()
-        .ok_or("Host executable has no parent directory")?
-        .join("test_owned_input_target.exe");
-    require(
-        fs::symlink_metadata(&target_exe)?.is_file(),
-        "The separate owned x64 desktop target is required",
-    )?;
     let context = Context {
         output,
         target_exe,
