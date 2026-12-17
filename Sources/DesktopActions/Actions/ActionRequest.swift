@@ -1,5 +1,3 @@
-import WindowManagement
-
 /// A desktop action kind with its host-supplied input.
 ///
 /// Use ``ActionKind`` for catalog surfaces, and its `makeAction` methods to
@@ -75,11 +73,4 @@ extension ActionRequest {
     Self(kind: .openFolder, rawInput: .string(input))
   }
 
-  public static func windowPlacement(_ input: WindowPlacementRequest) -> Self {
-    Self(kind: .windowPlacement, rawInput: .windowPlacement(input))
-  }
-
-  public static func windowMove(_ input: WindowMoveRequest) -> Self {
-    Self(kind: .windowMove, rawInput: .windowMove(input))
-  }
 }

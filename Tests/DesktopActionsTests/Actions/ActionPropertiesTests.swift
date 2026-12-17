@@ -1,10 +1,9 @@
 import DesktopActions
-import WindowManagement
 import XCTest
 
 final class ActionPropertiesTests: XCTestCase {
-  func testActionKindMatchesEveryActionCase() {
-    let cases = ActionTestFixtures.actionKindCases
+  func testActionKindMatchesEveryActionCase() throws {
+    let cases = try ActionTestFixtures.actionKindCases
 
     XCTAssertEqual(cases.count, ActionKind.allCases.count)
     XCTAssertEqual(Set(cases.map(\.kind)), Set(ActionKind.allCases))
@@ -13,8 +12,8 @@ final class ActionPropertiesTests: XCTestCase {
     }
   }
 
-  func testActionInputIsNilForInputFreeActions() {
-    let inputFreeActions = ActionTestFixtures.actionKindCases.filter {
+  func testActionInputIsNilForInputFreeActions() throws {
+    let inputFreeActions = try ActionTestFixtures.actionKindCases.filter {
       !$0.kind.inputDescriptor.requiresInput
     }
 
@@ -71,12 +70,11 @@ final class ActionPropertiesTests: XCTestCase {
     }
   }
 
-  func testActionInputPreservesWindowRequests() {
-    let placement = WindowPlacementRequest(
-      placement: .grid(columns: 2, rows: 1, column: 0, row: 0, columnSpan: 1, rowSpan: 1))
-    let move = WindowMoveRequest(direction: .next, preservesRelativePosition: false)
-
-    XCTAssertEqual(ActionRequest.windowPlacement(placement).input, .windowPlacement(placement))
-    XCTAssertEqual(ActionRequest.windowMove(move).input, .windowMove(move))
+  func testActionInputPreservesWindowRequests() throws {
+    for (_, input, action) in try ActionTestFixtures.inputActionCases
+    where input.shape == .windowPlacement || input.shape == .windowMove {
+      XCTAssertEqual(action.rawInput, input)
+      XCTAssertEqual(action.input, input)
+    }
   }
 }

@@ -23,10 +23,6 @@ The core target includes:
   reporting
 - `ActionPermission` for identifying a permission in execution diagnostics
 
-Windowing actions carry `WindowPlacementRequest` and `WindowMoveRequest` values from
-the separate `WindowManagement` module. Import that module when constructing those
-payloads; its Rust core owns their normalization.
-
 ## Responsibility Boundary
 
 The Rust core owns the action catalog, canonical identifiers, input descriptors,
@@ -79,9 +75,7 @@ if let action = ActionKind.openURL.makeAction(input: .string("https://example.co
 ```
 
 Live execution reports `ActionExecutionReport` values with ordered `ActionAttempt` records,
-`ActionResult` summaries, and `ActionError` diagnostics. Windowing actions use explicit
-`WindowPlacementRequest` and `WindowMoveRequest` payloads instead of duplicate fixed-placement
-catalog cases.
+`ActionResult` summaries, and `ActionError` diagnostics.
 
 `ActionRequest.showWindowOverview` opens Mission Control on macOS and Task View on Windows.
 The macOS primary step launches `com.apple.exposelauncher` without Automation; its ordered
@@ -180,8 +174,21 @@ requests. Use `ActionCodec` for saved actions.
 
 ## Windowing
 
-Import `WindowManagement` for window request values. Their API documentation is
-owned by the [WindowManagement package](https://github.com/naviapps/window-management).
+Construct a placement or movement request with `ActionCodec.decodeRequest` and
+a bare action payload. Use `ActionCodec.decodeInput` for tagged inputs.
+
+```swift
+import DesktopActions
+import Foundation
+
+let json = #"{"kind":"action.window.placement","input":{"placement":{"kind":"fill"}}}"#
+let action = try ActionCodec.decodeRequest(Data(json.utf8))
+```
+
+Both request types use `ActionInput.window`. The `WindowActionInput.shape`
+property identifies the input as `.windowPlacement` or `.windowMove`.
+Use `decode(_:)` with a host-defined `Decodable` type to read fields from the
+payload normalized by the WindowManagement Rust core.
 
 On macOS, `ActionRequest.toggleFocusedWindowFullScreen` requests the opposite of
 the focused window's native full-screen state. It requires Accessibility and takes no input.

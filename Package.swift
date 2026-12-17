@@ -1,13 +1,6 @@
 // swift-tools-version: 6.3
 import PackageDescription
 
-func dependency(_ name: String, environment: String) -> Package.Dependency {
-  .package(
-    name: name,
-    path: Context.environment[environment].flatMap { $0.isEmpty ? nil : $0 } ?? ".deps/\(name)"
-  )
-}
-
 let package = Package(
   name: "DesktopActions",
   platforms: [.macOS(.v26)],
@@ -18,21 +11,15 @@ let package = Package(
       targets: ["DesktopActions"]
     ),
   ],
-  dependencies: [dependency("window-management", environment: "WINDOW_MANAGEMENT_PACKAGE_PATH")],
   targets: [
     .binaryTarget(name: "CDesktopActions", path: "Artifacts/CDesktopActions.xcframework"),
     .target(
       name: "DesktopActions",
-      dependencies: [
-        "CDesktopActions", .product(name: "WindowManagement", package: "window-management"),
-      ]
+      dependencies: ["CDesktopActions"]
     ),
     .testTarget(
       name: "DesktopActionsTests",
-      dependencies: [
-        "DesktopActions",
-        .product(name: "WindowManagement", package: "window-management"),
-      ]
+      dependencies: ["DesktopActions"]
     ),
   ]
 )

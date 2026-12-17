@@ -1,6 +1,5 @@
 import DesktopActions
 import Foundation
-import WindowManagement
 import XCTest
 
 final class ActionCodingTests: XCTestCase {
@@ -25,9 +24,9 @@ final class ActionCodingTests: XCTestCase {
   }
 
   func testEncodesInputForWindowPlacementActions() throws {
-    let request = WindowPlacementRequest(
-      placement: .grid(columns: 2, rows: 1, column: 0, row: 0, columnSpan: 1, rowSpan: 1))
-    let data = try JSONEncoder().encode(ActionRequest.windowPlacement(request))
+    let action = try ActionTestFixtures.windowAction(
+      .windowPlacement, input: ActionTestFixtures.gridPlacement)
+    let data = try JSONEncoder().encode(action)
     let object = try JSONSerialization.jsonObject(with: data) as? [String: Any]
     let input = object?["input"] as? [String: Any]
     let placement = input?["placement"] as? [String: Any]
@@ -47,8 +46,9 @@ final class ActionCodingTests: XCTestCase {
   }
 
   func testEncodesInputForWindowMoveActions() throws {
-    let request = WindowMoveRequest(direction: .next, preservesRelativePosition: false)
-    let data = try JSONEncoder().encode(ActionRequest.windowMove(request))
+    let action = try ActionTestFixtures.windowAction(
+      .windowMove, input: #"{"direction":"next","preservesRelativePosition":false}"#)
+    let data = try JSONEncoder().encode(action)
     let object = try JSONSerialization.jsonObject(with: data) as? [String: Any]
     let input = object?["input"] as? [String: Any]
 
@@ -68,11 +68,12 @@ final class ActionCodingTests: XCTestCase {
     }
   }
 
-  func testEncodingRejectsInvalidDraftInput() {
+  func testEncodingRejectsInvalidDraftInput() throws {
+    let move = try ActionTestFixtures.windowInput(.windowMove, value: #"{"direction":"next"}"#)
     let drafts: [ActionRequest] = [
       .init(kind: .copy, rawInput: .string("unexpected input")),
       .init(kind: .openURL),
-      .init(kind: .windowPlacement, rawInput: .windowMove(.init(direction: .next))),
+      .init(kind: .windowPlacement, rawInput: move),
     ]
     for draft in drafts {
       XCTAssertThrowsError(try ActionCodec.encode(draft))
@@ -100,10 +101,11 @@ final class ActionCodingTests: XCTestCase {
   func testValidationInputUsesTheExistingShapeForInputFreeAndTypedActions() throws {
     let encoder = JSONEncoder()
     encoder.outputFormatting = .sortedKeys
-    let actions: [ActionRequest] = [
+    let actions: [ActionRequest] = try [
       .copy,
-      .windowPlacement(.init(placement: .fill)),
-      .windowMove(.init(direction: .next, preservesRelativePosition: false)),
+      ActionTestFixtures.windowAction(.windowPlacement, input: #"{"placement":{"kind":"fill"}}"#),
+      ActionTestFixtures.windowAction(
+        .windowMove, input: #"{"direction":"next","preservesRelativePosition":false}"#),
     ]
     for action in actions {
       let input = try encoder.encode(action.validationInput)

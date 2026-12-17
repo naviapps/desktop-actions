@@ -1,5 +1,4 @@
 import Foundation
-@_spi(ValidatedNativeProjection) import WindowManagement
 
 extension ActionInput {
   /// Decodes tagged input through the shared Rust normalization boundary.
@@ -27,17 +26,13 @@ extension ActionInput {
     // Only decode projections after Rust has normalized the tagged input.
     init(from decoder: any Decoder) throws {
       let container = try decoder.container(keyedBy: CodingKeys.self)
-      switch try container.decode(ActionInputShape.self, forKey: .shape) {
+      let shape = try container.decode(ActionInputShape.self, forKey: .shape)
+      switch shape {
       case .string:
         input = try .string(container.decode(String.self, forKey: .value))
-      case .windowPlacement:
-        let request = try WindowPlacementRequest.projectNormalizedRequest(
-          from: container.superDecoder(forKey: .value))
-        input = .windowPlacement(Self.canonicalizeSignedZeros(in: request))
-      case .windowMove:
-        input = try .windowMove(
-          WindowMoveRequest.projectNormalizedRequest(
-            from: container.superDecoder(forKey: .value)))
+      case .windowPlacement, .windowMove:
+        let value = try container.decode(ActionWireValue.self, forKey: .value)
+        input = .window(.init(shape: shape, value: value.normalizingSignedZero()))
       case .none:
         throw ActionCodecError.invalidData("Input-free actions do not carry ActionInput.")
       }
@@ -48,42 +43,9 @@ extension ActionInput {
       try container.encode(input.shape, forKey: .shape)
       switch input {
       case .string(let text): try container.encode(text, forKey: .value)
-      case .windowPlacement(let request):
-        let wire = try JSONDecoder().decode(
-          ActionWireValue.self, from: WindowRequestCodec.encode(request))
-        try container.encode(wire, forKey: .value)
-      case .windowMove(let request):
-        let wire = try JSONDecoder().decode(
-          ActionWireValue.self, from: WindowRequestCodec.encode(request))
-        try container.encode(wire, forKey: .value)
+      case .window(let request):
+        try container.encode(request.value.normalizingSignedZero(), forKey: .value)
       }
-    }
-
-    // The tagged codec historically read negative zero as an integer zero.
-    private static func canonicalizeSignedZeros(in request: WindowPlacementRequest)
-      -> WindowPlacementRequest
-    {
-      func isNegativeZero(_ value: CGFloat) -> Bool { value.isZero && value.sign == .minus }
-      func canonicalZero(_ value: CGFloat) -> CGFloat { value.isZero ? 0 : value }
-
-      var placement: WindowPlacement?
-      if case .centered(let width, let height) = request.placement,
-        isNegativeZero(width) || isNegativeZero(height)
-      {
-        placement = .centered(widthRatio: canonicalZero(width), heightRatio: canonicalZero(height))
-      }
-      var display: DisplayTarget?
-      if case .point(let point) = request.display,
-        isNegativeZero(point.x) || isNegativeZero(point.y)
-      {
-        display = .point(.init(x: canonicalZero(point.x), y: canonicalZero(point.y)))
-      }
-      guard placement != nil || display != nil || isNegativeZero(request.inset) else {
-        return request
-      }
-      return WindowPlacementRequest(
-        placement: placement ?? request.placement, display: display ?? request.display,
-        area: request.area, inset: canonicalZero(request.inset))
     }
   }
 }

@@ -1,5 +1,15 @@
 import CDesktopActions
-import WindowManagement
+
+/// A window input decoded by the Rust action codec.
+public struct WindowActionInput: Hashable, Sendable {
+  public let shape: ActionInputShape
+  let value: ActionWireValue
+
+  /// Reads the fields a host needs from the normalized window input.
+  public func decode<Value: Decodable>(_ type: Value.Type) throws -> Value {
+    try value.decode(type)
+  }
+}
 
 /// Host-supplied input used to create an executable action from an action kind.
 ///
@@ -11,18 +21,15 @@ public enum ActionInput: Codable, Hashable, Sendable {
   /// Equality and hashing use the exact UTF-8 bytes. Action creation and coding trim whitespace
   /// and reject empty normalized strings.
   case string(String)
-  /// Focused-window placement request.
-  case windowPlacement(WindowPlacementRequest)
-  /// Focused-window screen movement request.
-  case windowMove(WindowMoveRequest)
+  /// A validated focused-window placement or screen movement request.
+  case window(WindowActionInput)
 }
 
 extension ActionInput {
   public static func == (lhs: Self, rhs: Self) -> Bool {
     switch (lhs, rhs) {
     case (.string(let lhs), .string(let rhs)): UTF8Text(lhs) == UTF8Text(rhs)
-    case (.windowPlacement(let lhs), .windowPlacement(let rhs)): lhs == rhs
-    case (.windowMove(let lhs), .windowMove(let rhs)): lhs == rhs
+    case (.window(let lhs), .window(let rhs)): lhs == rhs
     default: false
     }
   }
@@ -32,9 +39,7 @@ extension ActionInput {
     switch self {
     case .string(let value):
       hasher.combine(UTF8Text(value))
-    case .windowPlacement(let request):
-      hasher.combine(request)
-    case .windowMove(let request):
+    case .window(let request):
       hasher.combine(request)
     }
   }
@@ -44,10 +49,8 @@ extension ActionInput {
     switch self {
     case .string:
       .string
-    case .windowPlacement:
-      .windowPlacement
-    case .windowMove:
-      .windowMove
+    case .window(let request):
+      request.shape
     }
   }
 
@@ -55,7 +58,7 @@ extension ActionInput {
     switch self {
     case .string(let value):
       return Self.normalizedText(value).map(ActionInput.string)
-    case .windowPlacement, .windowMove:
+    case .window:
       return self
     }
   }

@@ -1,5 +1,4 @@
 @_spi(ValidatedNativeProjection) import DesktopActions
-import WindowManagement
 import XCTest
 
 final class ActionCodecTests: XCTestCase {
@@ -23,9 +22,17 @@ final class ActionCodecTests: XCTestCase {
 
   func testProjectsNormalizedActionsNestedInAnEnvelope() throws {
     let text = "/tmp/e\u{0301}"
-    let placement = ActionRequest.windowPlacement(
-      .init(placement: .fill, display: .displayIdentifier(.max), inset: 1.2345678901234567))
-    let move = ActionRequest.windowMove(.init(direction: .next, preservesRelativePosition: false))
+    let placement = try ActionTestFixtures.windowAction(
+      .windowPlacement,
+      input: """
+        {
+          "placement": {"kind": "fill"},
+          "screen": {"kind": "display-identifier", "displayIdentifier": 18446744073709551615},
+          "inset": 1.2345678901234567
+        }
+        """)
+    let move = try ActionTestFixtures.windowAction(
+      .windowMove, input: #"{"direction":"next","preservesRelativePosition":false}"#)
     let cases: [(original: ActionRequest, expected: ActionRequest)] = [
       (.copy, .copy),
       (.openFolder(" \(text) "), .openFolder(text)),
@@ -42,24 +49,67 @@ final class ActionCodecTests: XCTestCase {
   }
 
   func testBareWindowRequestsProjectRustDefaultsAndCoordinatePrecision() throws {
+    struct Placement: Decodable {
+      struct Kind: Decodable { let kind: String }
+      struct Point: Decodable {
+        let kind: String
+        let x: Double
+        let y: Double
+      }
+      let placement: Kind
+      let screen: Point
+      let area: String
+      let inset: Double
+    }
+
     let placement = Data(
       #"{"kind":"action.window.placement","input":{"placement":{"kind":"fill"},"screen":{"kind":"point","x":-0.0,"y":1.2345678901234567}}}"#
         .utf8)
     let action = try ActionCodec.decodeRequest(placement)
-    guard case .windowPlacement(let request) = action.rawInput,
-      case .point(let point) = request.display
-    else { return XCTFail("Expected a placement with a point display target") }
-    XCTAssertEqual(request.placement, .fill)
-    XCTAssertEqual(request.area, .visible)
+    guard case .window(let input) = action.rawInput else {
+      return XCTFail("Expected a window placement input")
+    }
+    XCTAssertEqual(input.shape, .windowPlacement)
+    let request = try input.decode(Placement.self)
+    XCTAssertEqual(request.placement.kind, "fill")
+    XCTAssertEqual(request.screen.kind, "point")
+    XCTAssertEqual(request.area, "visible")
     XCTAssertEqual(request.inset, 0)
-    XCTAssertEqual(point.x, 0)
-    XCTAssertEqual(point.x.sign, .minus)
-    XCTAssertEqual(point.y, 1.2345678901234567)
+    XCTAssertEqual(request.screen.x.bitPattern, (-0.0 as Double).bitPattern)
+    XCTAssertEqual(request.screen.y, 1.2345678901234567)
 
     let move = Data(#"{"kind":"action.window.move","input":{"direction":"previous"}}"#.utf8)
-    let expected = ActionRequest.windowMove(.init(direction: .previous))
-    XCTAssertEqual(try ActionCodec.decodeRequest(move), expected)
-    XCTAssertEqual(try JSONDecoder().decode(ActionRequest.self, from: move), expected)
+    let movement = try ActionCodec.decodeRequest(move)
+    guard case .window(let moveInput) = movement.rawInput else {
+      return XCTFail("Expected a window move input")
+    }
+    XCTAssertEqual(moveInput.shape, .windowMove)
+    XCTAssertEqual(
+      try moveInput.decode(WindowMoveFields.self),
+      WindowMoveFields(direction: "previous", preservesRelativePosition: true))
+    XCTAssertEqual(try JSONDecoder().decode(ActionRequest.self, from: move), movement)
+  }
+
+  func testOriginalWindowCodecsRejectMismatchedDuplicateAndUnknownFields() {
+    let values = [
+      #"{"placement":{"kind":"fill"}}"#,
+      #"{"direction":"previous","direction":"next"}"#,
+      #"{"direction":"previous","unknown":true}"#,
+    ]
+    for value in values {
+      let request = #"{"kind":"action.window.move","input":\#(value)}"#
+      let envelope = #"{"version":1,"action":\#(request)}"#
+      let input = #"{"shape":"window-move","value":\#(value)}"#
+      for (wire, validate) in [
+        (request, { data in _ = try ActionCodec.decodeRequest(data) }),
+        (envelope, { data in _ = try ActionCodec.decode(data) }),
+        (input, { data in _ = try ActionCodec.decodeInput(data) }),
+      ] as [(String, (Data) throws -> Void)] {
+        XCTAssertThrowsError(try validate(Data(wire.utf8)), wire) { error in
+          guard case ActionCodecError.invalidData = error else { return XCTFail("\(error)") }
+        }
+      }
+    }
   }
 
   private struct ProjectedEnvelope: Decodable {

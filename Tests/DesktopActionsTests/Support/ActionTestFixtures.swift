@@ -1,9 +1,19 @@
 import DesktopActions
 import Synchronization
-import WindowManagement
 import XCTest
 
 enum ActionTestFixtures {
+  static let gridPlacement =
+    #"{"placement":{"kind":"grid","columns":2,"rows":1,"column":0,"row":0,"columnSpan":1,"rowSpan":1}}"#
+
+  static func windowAction(_ kind: ActionKind, input: String) throws -> ActionRequest {
+    try ActionCodec.decodeRequest(Data(#"{"kind":"\#(kind.identifier)","input":\#(input)}"#.utf8))
+  }
+
+  static func windowInput(_ shape: ActionInputShape, value: String) throws -> ActionInput {
+    try ActionCodec.decodeInput(Data(#"{"shape":"\#(shape.rawValue)","value":\#(value)}"#.utf8))
+  }
+
   static func assertExecutionCapacityReleased(
     _ runner: ActionRunner, report: ActionExecutionReport,
     file: StaticString = #filePath, line: UInt = #line
@@ -23,30 +33,40 @@ enum ActionTestFixtures {
   }
 
   static var actionKindCases: [(action: ActionRequest, kind: ActionKind)] {
-    let cases =
-      inputFreeActionKindCases
-      + inputActionCases.map { (action: $0.action, kind: $0.kind) }
-    let actionsByKind = Dictionary(uniqueKeysWithValues: cases.map { ($0.kind, $0.action) })
+    get throws {
+      let cases =
+        try inputFreeActionKindCases
+        + inputActionCases.map { (action: $0.action, kind: $0.kind) }
+      let actionsByKind = Dictionary(uniqueKeysWithValues: cases.map { ($0.kind, $0.action) })
 
-    return ActionKind.allCases.compactMap { kind in
-      actionsByKind[kind].map { action in (action: action, kind: kind) }
+      return ActionKind.allCases.compactMap { kind in
+        actionsByKind[kind].map { action in (action: action, kind: kind) }
+      }
     }
   }
 
   static var inputActionCases: [(kind: ActionKind, input: ActionInput, action: ActionRequest)] {
-    let placement = WindowPlacementRequest(
-      placement: .grid(columns: 2, rows: 1, column: 0, row: 0, columnSpan: 1, rowSpan: 1))
-    let move = WindowMoveRequest(direction: .next)
+    get throws {
+      let move = #"{"direction":"next"}"#
 
-    return [
-      (.keyboardShortcut, .string("cmd+c"), .keyboardShortcut("cmd+c")),
-      (.openURL, .string("https://example.com"), .openURL("https://example.com")),
-      (.launchApplication, .string("com.example.App"), .launchApplication("com.example.App")),
-      (.runShortcut, .string("Daily"), .runShortcut("Daily")),
-      (.openFolder, .string("/Applications"), .openFolder("/Applications")),
-      (.windowPlacement, .windowPlacement(placement), .windowPlacement(placement)),
-      (.windowMove, .windowMove(move), .windowMove(move)),
-    ]
+      return try [
+        (.keyboardShortcut, .string("cmd+c"), .keyboardShortcut("cmd+c")),
+        (.openURL, .string("https://example.com"), .openURL("https://example.com")),
+        (.launchApplication, .string("com.example.App"), .launchApplication("com.example.App")),
+        (.runShortcut, .string("Daily"), .runShortcut("Daily")),
+        (.openFolder, .string("/Applications"), .openFolder("/Applications")),
+        (
+          .windowPlacement,
+          windowInput(.windowPlacement, value: gridPlacement),
+          windowAction(.windowPlacement, input: gridPlacement)
+        ),
+        (
+          .windowMove,
+          windowInput(.windowMove, value: move),
+          windowAction(.windowMove, input: move)
+        ),
+      ]
+    }
   }
 
   private static var inputFreeActionKindCases: [(action: ActionRequest, kind: ActionKind)] {
@@ -85,6 +105,11 @@ enum ActionTestFixtures {
       (.closeForegroundWindow, .closeForegroundWindow),
     ]
   }
+}
+
+struct WindowMoveFields: Decodable, Equatable {
+  let direction: String
+  let preservesRelativePosition: Bool
 }
 
 final class ActionTestClock: Clock {

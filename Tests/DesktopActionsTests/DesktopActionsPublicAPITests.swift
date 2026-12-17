@@ -1,7 +1,5 @@
-import CoreGraphics
 import DesktopActions
 import Foundation
-import WindowManagement
 import XCTest
 
 final class DesktopActionsPublicAPITests: XCTestCase {
@@ -56,19 +54,23 @@ final class DesktopActionsPublicAPITests: XCTestCase {
     XCTAssertEqual(capabilities.retryBehavior, .safe)
   }
 
-  func testREADMEWindowingSampleIsUsableWithoutTestableImport() throws {
-    let request = WindowPlacementRequest(
-      placement: .grid(columns: 2, rows: 1, column: 0, row: 0, columnSpan: 1, rowSpan: 1),
-      display: .containingWindow,
-      area: .visible,
-      inset: 8
-    )
-    let action = ActionRequest.windowPlacement(request)
-    let data = try JSONEncoder().encode(request)
-    let decoded = try JSONDecoder().decode(WindowPlacementRequest.self, from: data)
+  func testWindowingGuideExampleIsUsableWithoutTestableImport() throws {
+    struct Placement: Decodable {
+      struct Kind: Decodable { let kind: String }
+      let placement: Kind
+    }
+    let json = #"{"kind":"action.window.placement","input":{"placement":{"kind":"fill"}}}"#
+    let action = try ActionCodec.decodeRequest(Data(json.utf8))
+    guard case .window(let window) = action.input else {
+      return XCTFail("Expected a window placement input")
+    }
 
-    XCTAssertEqual(action, .windowPlacement(request))
-    XCTAssertEqual(decoded, request)
+    XCTAssertEqual(action.kind, .windowPlacement)
+    XCTAssertEqual(window.shape, .windowPlacement)
+    XCTAssertEqual(try window.decode(Placement.self).placement.kind, "fill")
+    try assertCodableHashableSendable(ActionRequest.self, action)
+    try assertCodableHashableSendable(ActionInput.self, .window(window))
+    assertHashableSendable(WindowActionInput.self, window)
   }
 
   func testPublicContractTypesAreUsableWithoutTestableImport() throws {
@@ -81,16 +83,6 @@ final class DesktopActionsPublicAPITests: XCTestCase {
     )
     let descriptor = try XCTUnwrap(
       ActionInputDescriptor(shape: .string, parameter: parameter)
-    )
-    let placementRequest = WindowPlacementRequest(
-      placement: WindowPlacement.centered(widthRatio: 0.7, heightRatio: 0.5),
-      display: DisplayTarget.point(CGPoint(x: 24, y: 36)),
-      area: DisplayArea.visible,
-      inset: 8
-    )
-    let moveRequest = WindowMoveRequest(
-      direction: DisplayCycleDirection.next,
-      preservesRelativePosition: false
     )
     let action = try XCTUnwrap(ActionKind.openURL.makeAction(input: ActionInput.string("url")))
     let actionError = ActionError.permissionDenied(ActionPermission.accessibility)
@@ -117,8 +109,7 @@ final class DesktopActionsPublicAPITests: XCTestCase {
     try assertCodableHashableSendable(ActionCategory.self, ActionCategory.workspace)
     try assertCodableHashableSendable(ActionError.self, actionError)
     try assertCodableHashableSendable(ActionErrorCode.self, ActionErrorCode.permissionDenied)
-    try assertCodableHashableSendable(
-      ActionInput.self, ActionInput.windowPlacement(placementRequest))
+    try assertCodableHashableSendable(ActionInput.self, .string("url"))
     try assertCodableHashableSendable(ActionInputDescriptor.self, descriptor)
     try assertCodableHashableSendable(ActionInputParameter.self, parameter)
     try assertCodableHashableSendable(ActionInputShape.self, ActionInputShape.string)
@@ -129,12 +120,6 @@ final class DesktopActionsPublicAPITests: XCTestCase {
     try assertCodableHashableSendable(ActionResult.self, result)
     try assertCodableHashableSendable(ActionRetryBehavior.self, ActionRetryBehavior.safe)
     try assertCodableHashableSendable(ActionSkipReason.self, skipReason)
-    try assertCodableHashableSendable(WindowPlacement.self, placementRequest.placement)
-    try assertCodableHashableSendable(DisplayArea.self, placementRequest.area)
-    try assertCodableHashableSendable(DisplayCycleDirection.self, moveRequest.direction)
-    try assertCodableHashableSendable(DisplayTarget.self, placementRequest.display)
-    try assertCodableHashableSendable(WindowMoveRequest.self, moveRequest)
-    try assertCodableHashableSendable(WindowPlacementRequest.self, placementRequest)
     assertHashableSendable(ActionCodecError.self, codecError)
     assertLocalizedError(codecError)
     assertLocalizedError(actionError)

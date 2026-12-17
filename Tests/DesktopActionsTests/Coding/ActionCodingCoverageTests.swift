@@ -3,7 +3,7 @@ import XCTest
 
 final class ActionCodingCoverageTests: XCTestCase {
   func testEncodesAndDecodesEveryActionKind() throws {
-    let actions = ActionTestFixtures.actionKindCases.map(\.action)
+    let actions = try ActionTestFixtures.actionKindCases.map(\.action)
 
     XCTAssertEqual(actions.count, ActionKind.allCases.count)
     XCTAssertEqual(Set(actions.map(\.kind)), Set(ActionKind.allCases))

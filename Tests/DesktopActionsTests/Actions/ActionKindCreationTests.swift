@@ -2,8 +2,8 @@ import DesktopActions
 import XCTest
 
 final class ActionKindCreationTests: XCTestCase {
-  func testMakeActionCreatesActionsForAllInputRequiringKinds() {
-    let fixtures = ActionTestFixtures.inputActionCases
+  func testMakeActionCreatesActionsForAllInputRequiringKinds() throws {
+    let fixtures = try ActionTestFixtures.inputActionCases
     let inputRequiringKinds = ActionKind.allCases.filter { $0.inputDescriptor.shape != .none }
 
     XCTAssertEqual(fixtures.count, inputRequiringKinds.count)
@@ -26,10 +26,12 @@ final class ActionKindCreationTests: XCTestCase {
     }
   }
 
-  func testMakeActionReturnsNilForUnexpectedMissingMismatchedAndBlankInputs() {
+  func testMakeActionReturnsNilForUnexpectedMissingMismatchedAndBlankInputs() throws {
+    let move = try ActionTestFixtures.windowInput(.windowMove, value: #"{"direction":"next"}"#)
     XCTAssertNil(ActionKind.copy.makeAction(input: .string("value")))
     XCTAssertNil(ActionKind.openURL.makeAction())
-    XCTAssertNil(ActionKind.openURL.makeAction(input: .windowMove(.init(direction: .next))))
+    XCTAssertNil(ActionKind.openURL.makeAction(input: move))
+    XCTAssertNil(ActionKind.windowPlacement.makeAction(input: move))
     XCTAssertNil(ActionKind.keyboardShortcut.makeAction(input: .string(" ")))
   }
 

@@ -1,15 +1,15 @@
 import DesktopActions
-import WindowManagement
 import XCTest
 
 final class ActionInputTests: XCTestCase {
-  func testInputShapeMatchesPayload() {
+  func testInputShapeMatchesPayload() throws {
+    let placement = try ActionTestFixtures.windowInput(
+      .windowPlacement, value: ActionTestFixtures.gridPlacement)
+    let move = try ActionTestFixtures.windowInput(.windowMove, value: #"{"direction":"next"}"#)
+
     XCTAssertEqual(ActionInput.string("value").shape, .string)
-    XCTAssertEqual(
-      ActionInput.windowPlacement(
-        .init(placement: .grid(columns: 2, rows: 1, column: 0, row: 0, columnSpan: 1, rowSpan: 1))
-      ).shape, .windowPlacement)
-    XCTAssertEqual(ActionInput.windowMove(.init(direction: .next)).shape, .windowMove)
+    XCTAssertEqual(placement.shape, .windowPlacement)
+    XCTAssertEqual(move.shape, .windowMove)
   }
 
   func testTextInputEqualityAndHashingPreserveUTF8Identity() {
@@ -23,16 +23,20 @@ final class ActionInputTests: XCTestCase {
     XCTAssertTrue(inputs.contains(.string(decomposed)))
   }
 
-  func testInputIsHashable() {
-    let placement = WindowPlacementRequest(
-      placement: .grid(columns: 2, rows: 1, column: 0, row: 0, columnSpan: 1, rowSpan: 1))
-    let inputs: Set<ActionInput> = [
-      .string("https://example.com"),
-      .windowPlacement(placement),
-      .windowPlacement(placement),
-      .windowMove(.init(direction: .next)),
-    ]
+  func testWindowInputsCompareByNormalizedValueAndKeepDistinctDisplayIdentifiers() throws {
+    let original =
+      #"{"placement":{"kind":"fill"},"screen":{"kind":"display-identifier","displayIdentifier":18446744073709551615}}"#
+    let equivalent =
+      #"{"inset":0,"screen":{"displayIdentifier":18446744073709551615,"kind":"display-identifier"},"placement":{"kind":"fill"},"area":"visible"}"#
+    let adjacent = original.replacingOccurrences(
+      of: "18446744073709551615", with: "18446744073709551614")
+    let placement = try ActionTestFixtures.windowInput(.windowPlacement, value: original)
+    let samePlacement = try ActionTestFixtures.windowInput(.windowPlacement, value: equivalent)
+    let differentDisplay = try ActionTestFixtures.windowInput(.windowPlacement, value: adjacent)
+    let move = try ActionTestFixtures.windowInput(.windowMove, value: #"{"direction":"next"}"#)
 
-    XCTAssertEqual(inputs.count, 3)
+    XCTAssertEqual(placement, samePlacement)
+    XCTAssertNotEqual(placement, differentDisplay)
+    XCTAssertEqual(Set([placement, samePlacement, differentDisplay, move]).count, 3)
   }
 }

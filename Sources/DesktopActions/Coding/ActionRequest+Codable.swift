@@ -1,5 +1,4 @@
 import Foundation
-@_spi(ValidatedNativeProjection) import WindowManagement
 
 extension ActionRequest {
   /// Decodes through the shared Rust codec.
@@ -43,15 +42,13 @@ extension ActionRequest {
     init(from decoder: Decoder) throws {
       let c = try decoder.container(keyedBy: CodingKeys.self)
       kind = try c.decode(ActionKind.self, forKey: .kind)
-      switch kind.inputDescriptor.shape {
+      let shape = kind.inputDescriptor.shape
+      switch shape {
       case .none: input = nil
       case .string: input = try .string(c.decode(String.self, forKey: .input))
-      case .windowPlacement:
-        input = try .windowPlacement(
-          WindowPlacementRequest.projectNormalizedRequest(from: c.superDecoder(forKey: .input)))
-      case .windowMove:
-        input = try .windowMove(
-          WindowMoveRequest.projectNormalizedRequest(from: c.superDecoder(forKey: .input)))
+      case .windowPlacement, .windowMove:
+        input = .window(
+          .init(shape: shape, value: try c.decode(ActionWireValue.self, forKey: .input)))
       }
     }
     func encode(to encoder: Encoder) throws {
@@ -60,8 +57,7 @@ extension ActionRequest {
       switch input {
       case .none: break
       case .string(let v): try c.encode(v, forKey: .input)
-      case .windowPlacement(let v): try c.encode(v, forKey: .input)
-      case .windowMove(let v): try c.encode(v, forKey: .input)
+      case .window(let request): try c.encode(request.value, forKey: .input)
       }
     }
   }

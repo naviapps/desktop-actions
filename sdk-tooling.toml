@@ -7,17 +7,7 @@ symbol_prefix = "desktop_actions_"
 minimum_macos = "26.0"
 
 [checks.swift]
-inputs = [
-  "Package.swift",
-  "Sources",
-  "Artifacts",
-  "ThirdParty",
-  ".deps/window-management/Package.swift",
-  ".deps/window-management/Sources",
-  ".deps/window-management/Artifacts",
-  ".deps/window-management/ThirdParty",
-  ".deps/window-management/LICENSE",
-]
+inputs = ["Package.swift", "Sources", "Artifacts", "ThirdParty"]
 executable = "DesktopActionsConsumer"
 
 [checks.rust_c]
@@ -38,7 +28,6 @@ commands = [
   ["rustup", "target", "add", "aarch64-apple-darwin", "x86_64-apple-darwin"],
   ["cargo", "fetch", "--locked"],
   ["sdk-tooling", "xcframework", "--ensure"],
-  ["python", "-m", "distribution.prepare_dependencies"],
   ["swift", "build", "-c", "release", "-Xswiftc", "-warnings-as-errors"],
   ["python", "-m", "unittest", "discover", "-s", "distribution/tests", "-v"],
   ["sdk-tooling", "rust-c-consumers", "--git-dependencies-from-lock"],

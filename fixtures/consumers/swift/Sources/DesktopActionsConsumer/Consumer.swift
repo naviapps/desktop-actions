@@ -30,6 +30,26 @@ struct DesktopActionsConsumer {
     try require(
       Set([action, decoded, bare, padded]).count == 1,
       "Independently decoded canonical requests did not compare by value")
+
+    struct WindowMove: Decodable {
+      let direction: String
+      let preservesRelativePosition: Bool
+    }
+
+    let windowMove = try ActionCodec.decodeRequest(
+      Data(#"{"kind":"action.window.move","input":{"direction":"previous"}}"#.utf8))
+    guard case .window(let windowInput)? = windowMove.rawInput else {
+      throw AcceptanceFailure(message: "The action codec did not decode the window input")
+    }
+    try require(windowInput.shape == .windowMove, "The window input lost its shape")
+    let move = try windowInput.decode(WindowMove.self)
+    try require(
+      move.direction == "previous" && move.preservesRelativePosition,
+      "The window input did not preserve the direction and default position policy")
+    let restoredWindowMove = try ActionCodec.decode(ActionCodec.encode(windowMove))
+    try require(
+      restoredWindowMove == windowMove, "The action codec did not preserve the window move")
+
     let validationBatch = [action, .openURL(" ")].map(\.validationInput)
     let validationJSON = try JSONEncoder().encode(validationBatch)
     let validationRequests =

@@ -35,16 +35,8 @@ run = [
 ]
 
 [tasks.prepare-native]
-description = "Prepare the macOS framework and the locked Swift SDK dependencies"
-run = [
-  { task = "sdk-tooling", args = ["xcframework", "--ensure"] },
-  { task = "sdk-tooling", args = [
-    "python",
-    "-m",
-    "distribution.prepare_dependencies",
-    "--shared-cache",
-  ] },
-]
+description = "Prepare the macOS framework"
+run = [{ task = "sdk-tooling", args = ["xcframework", "--ensure"] }]
 
 [tasks.check-bindings]
 description = "Lint the SDK and verify its generated C header"
@@ -80,7 +72,6 @@ run = [
     ".build",
     "target",
     ".native-build",
-    ".deps",
     "Artifacts",
     "fixtures/consumers/swift/.build",
     "fixtures/acceptance/windows/target-app/target",

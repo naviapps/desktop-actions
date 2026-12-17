@@ -1,19 +1,23 @@
 import DesktopActions
-import WindowManagement
 import XCTest
 
 final class ActionInputCodingTests: XCTestCase {
   func testTypedInputsProjectCanonicalNativeValuesAfterRoundtrip() throws {
+    struct Placement: Decodable {
+      struct Screen: Decodable { let displayIdentifier: UInt64 }
+      let screen: Screen
+    }
+    let placement = try ActionTestFixtures.windowInput(
+      .windowPlacement,
+      value:
+        #"{"placement":{"kind":"fill"},"screen":{"kind":"display-identifier","displayIdentifier":18446744073709551615}}"#
+    )
+    let move = try ActionTestFixtures.windowInput(
+      .windowMove, value: #"{"direction":"previous","preservesRelativePosition":false}"#)
     let cases: [(input: ActionInput, expected: ActionInput)] = [
       (.string(" \thttps://example.com \n"), .string("https://example.com")),
-      (
-        .windowPlacement(.init(placement: .fill, display: .displayIdentifier(.max))),
-        .windowPlacement(.init(placement: .fill, display: .displayIdentifier(.max)))
-      ),
-      (
-        .windowMove(.init(direction: .previous, preservesRelativePosition: false)),
-        .windowMove(.init(direction: .previous, preservesRelativePosition: false))
-      ),
+      (placement, placement),
+      (move, move),
     ]
     for (input, expected) in cases {
       let encoded = try JSONEncoder().encode(input)
@@ -21,20 +25,57 @@ final class ActionInputCodingTests: XCTestCase {
       let decoded = try JSONDecoder().decode(ActionInput.self, from: encoded)
       XCTAssertEqual(decoded, expected)
     }
+    guard case .window(let input) = placement else {
+      return XCTFail("Expected a window placement input")
+    }
+    XCTAssertEqual(try input.decode(Placement.self).screen.displayIdentifier, UInt64.max)
   }
 
   func testTaggedWindowInputsProjectRustDefaults() throws {
+    struct Placement: Decodable {
+      struct Kind: Decodable { let kind: String }
+      let placement: Kind
+      let screen: Kind
+      let area: String
+      let inset: Double
+    }
     let placement = Data(
       #"{"shape":"window-placement","value":{"placement":{"kind":"fill"}}}"#.utf8)
     let move = Data(#"{"shape":"window-move","value":{"direction":"previous"}}"#.utf8)
-    let cases: [(wire: Data, expected: ActionInput)] = [
-      (placement, .windowPlacement(.init(placement: .fill))),
-      (move, .windowMove(.init(direction: .previous))),
-    ]
-    for (wire, expected) in cases {
-      XCTAssertEqual(try ActionCodec.decodeInput(wire), expected)
-      XCTAssertEqual(try JSONDecoder().decode(ActionInput.self, from: wire), expected)
+    let placementInput = try ActionCodec.decodeInput(placement)
+    let moveInput = try ActionCodec.decodeInput(move)
+    guard case .window(let placementWindow) = placementInput,
+      case .window(let moveWindow) = moveInput
+    else { return XCTFail("Expected window placement and move inputs") }
+
+    let request = try placementWindow.decode(Placement.self)
+    XCTAssertEqual(request.placement.kind, "fill")
+    XCTAssertEqual(request.screen.kind, "containing-window")
+    XCTAssertEqual(request.area, "visible")
+    XCTAssertEqual(request.inset, 0)
+    XCTAssertEqual(
+      try moveWindow.decode(WindowMoveFields.self),
+      WindowMoveFields(direction: "previous", preservesRelativePosition: true))
+    XCTAssertEqual(
+      try JSONDecoder().decode(ActionInput.self, from: placement), placementInput)
+    XCTAssertEqual(try JSONDecoder().decode(ActionInput.self, from: move), moveInput)
+  }
+
+  private struct Point: Decodable {
+    let kind: String
+    let x: Double
+    let y: Double
+  }
+
+  private struct CenteredPlacementFields: Decodable {
+    struct Placement: Decodable {
+      let kind: String
+      let widthRatio: Double
+      let heightRatio: Double
     }
+    let placement: Placement
+    let screen: Point
+    let inset: Double
   }
 
   func testTaggedInputPreservesRustTextAndWindowProjection() throws {
@@ -61,24 +102,32 @@ final class ActionInputCodingTests: XCTestCase {
       try decoder.decode(ActionInput.self, from: Data(placement.utf8)),
       try decoder.decode(ActionInputParameter.self, from: metadata).exampleInput,
     ] {
-      guard case .windowPlacement(let request) = input, case .point(let point) = request.display,
-        case .centered(let width, let height) = request.placement
-      else { return XCTFail("Expected a centered placement with a point display target") }
-      XCTAssertEqual(Double(point.x).bitPattern, Double(0).bitPattern)
-      XCTAssertEqual(point.y, 1.2345678901234567)
-      XCTAssertEqual(Double(width).bitPattern, Double(0).bitPattern)
-      XCTAssertEqual(Double(height).bitPattern, Double.leastNonzeroMagnitude.bitPattern)
-      XCTAssertEqual(Double(request.inset).bitPattern, Double(0).bitPattern)
+      guard case .window(let window) = input else {
+        return XCTFail("Expected a window placement input")
+      }
+      let request = try window.decode(CenteredPlacementFields.self)
+      XCTAssertEqual(request.placement.kind, "centered")
+      XCTAssertEqual(request.screen.kind, "point")
+      XCTAssertEqual(request.screen.x.bitPattern, Double(0).bitPattern)
+      XCTAssertEqual(request.screen.y, 1.2345678901234567)
+      XCTAssertEqual(request.placement.widthRatio.bitPattern, Double(0).bitPattern)
+      XCTAssertEqual(
+        request.placement.heightRatio.bitPattern, Double.leastNonzeroMagnitude.bitPattern)
+      XCTAssertEqual(request.inset.bitPattern, Double(0).bitPattern)
     }
   }
 
   func testEncodingTaggedPlacementAndMetadataKeepsCoordinatePrecision() throws {
-    struct TaggedPlacement: Decodable { let value: WindowPlacementRequest }
+    struct Placement: Decodable { let screen: Point }
+    struct TaggedPlacement: Decodable { let value: Placement }
     struct Parameter: Decodable { let exampleInput: TaggedPlacement }
 
-    let request = WindowPlacementRequest(
-      placement: .fill, display: .point(.init(x: -0.0, y: 1.2345678901234567)))
-    let input = ActionInput.windowPlacement(request)
+    let action = try ActionTestFixtures.windowAction(
+      .windowPlacement,
+      input:
+        #"{"placement":{"kind":"fill"},"screen":{"kind":"point","x":-0.0,"y":1.2345678901234567}}"#
+    )
+    let input = try XCTUnwrap(action.rawInput)
     let parameter = try XCTUnwrap(
       ActionInputParameter(name: "window", description: "Window target.", exampleInput: input))
     let encoder = JSONEncoder()
@@ -87,11 +136,9 @@ final class ActionInputCodingTests: XCTestCase {
     let encodedParameter = try decoder.decode(Parameter.self, from: encoder.encode(parameter))
 
     for placement in [encodedInput.value, encodedParameter.exampleInput.value] {
-      guard case .point(let point) = placement.display else {
-        return XCTFail("Expected a placement with a point display target")
-      }
-      XCTAssertEqual(Double(point.x).bitPattern, Double(0).bitPattern)
-      XCTAssertEqual(Double(point.y).bitPattern, Double(1.2345678901234567).bitPattern)
+      XCTAssertEqual(placement.screen.kind, "point")
+      XCTAssertEqual(placement.screen.x.bitPattern, Double(0).bitPattern)
+      XCTAssertEqual(placement.screen.y.bitPattern, Double(1.2345678901234567).bitPattern)
     }
   }
 

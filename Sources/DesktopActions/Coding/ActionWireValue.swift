@@ -1,7 +1,7 @@
 import Foundation
 
 /// A Codable projection only. Rust owns action semantics and normalization.
-indirect enum ActionWireValue: Codable {
+indirect enum ActionWireValue: Codable, Hashable, Sendable {
   case object([String: ActionWireValue])
   case array([ActionWireValue])
   case string(String)
@@ -18,7 +18,8 @@ indirect enum ActionWireValue: Codable {
     } else if let v = try? value.decode(Bool.self) {
       self = .bool(v)
     } else if let v = try? value.decode(Int64.self) {
-      self = .integer(v)
+      // Both signs of zero share the same representation for equality and hashing.
+      self = v == 0 ? .number((try? value.decode(Double.self)) ?? 0) : .integer(v)
     } else if let v = try? value.decode(UInt64.self) {
       self = .unsigned(v)
     } else if let v = try? value.decode(Double.self) {
@@ -46,6 +47,16 @@ indirect enum ActionWireValue: Codable {
   }
   func decode<T: Decodable>(_ type: T.Type) throws -> T {
     try JSONDecoder().decode(type, from: JSONEncoder().encode(self))
+  }
+
+  // Tagged inputs historically canonicalize the sign of zero.
+  func normalizingSignedZero() -> Self {
+    switch self {
+    case .number(let value) where value.isZero: .number(0)
+    case .object(let values): .object(values.mapValues { $0.normalizingSignedZero() })
+    case .array(let values): .array(values.map { $0.normalizingSignedZero() })
+    default: self
+    }
   }
 
   static func readNormalizedJSON<T>(

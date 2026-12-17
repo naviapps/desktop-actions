@@ -42,7 +42,7 @@ gesture matching and product UI.
 Check out the desired DesktopActions revision in a sibling directory. Install the
 [development tools](#development-and-validation) and run
 `mise run prepare-native` in the SDK checkout. This builds the universal
-DesktopActions framework and prepares WindowManagement at the revision in `Cargo.lock`.
+`CDesktopActions` framework using the Rust dependencies pinned in `Cargo.lock`.
 
 Use a local SwiftPM dependency to select `DesktopActions` for action values,
 codecs and scheduling. For plan inspection and native effects, select the
@@ -68,12 +68,6 @@ let package = Package(
   ]
 )
 ```
-
-Clients that construct window request values can also depend on
-`../desktop-actions/.deps/window-management` and select `WindowManagement`.
-Hosts with a prepared checkout at the same revision can set
-`WINDOW_MANAGEMENT_PACKAGE_PATH` to share it across the SwiftPM graph.
-Retain the client's `Package.resolved` to record its remote dependencies.
 
 ### Rust
 
@@ -205,7 +199,6 @@ For live Windows execution, see the [Windows guide](docs/WINDOWS.md).
 
 ## Platform boundaries
 
-Swift window-action callers import `WindowManagement` for request values.
 `ActionKind.supportedPlatforms` derives adapter availability from Rust plans.
 The result does not prove valid input, permission,
 installed targets or successful effects.
@@ -308,13 +301,6 @@ mise run check
 ```
 
 `mise install` may download tools. Select Xcode with `DEVELOPER_DIR` when needed.
-For local host development, use `WINDOW_MANAGEMENT_PACKAGE_PATH` to share the host's
-prepared Window Management checkout. The default checkout reuses verified frameworks
-without fetching its Cargo dependencies. For an absent or stale framework, preparation
-uses the dependency's pinned Rust toolchain and SDK Tooling producer.
-Set `SDK_MACOS_FRAMEWORK_CACHE` to the absolute path of a private local
-directory to share verified framework builds with other local consumers.
-Local preparation uses the cache when the dependency and build inputs match.
 
 `mise run check` runs the Rust source checks, binding validation, strict Swift tests
 and the standalone Swift consumer. Run `mise run check-bindings` for
@@ -388,7 +374,7 @@ Run the macOS commands from the distribution plan locally on a clean commit:
 mise run check-distribution
 ```
 
-This prepares the frameworks, builds the Swift products in release mode,
+This prepares the framework, builds the Swift products in release mode,
 tests the [distribution drivers](distribution/), and runs the installed Rust and
 C consumers with the public WindowManagement mirror in a temporary directory.
 For a detailed Swift dependency-graph check, run `mise run prepare-native` followed by
