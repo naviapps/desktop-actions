@@ -7,7 +7,7 @@ Use Git on main. Preserve published commits and pinned dependencies; keep unfini
 Use Git commit revisions for SDK development. Create version tags and releases
 only when explicitly requested for distribution.
 
-SwiftPM consumers use the CDesktopActions binary product after source preparation with `mise run prepare-native`. Keep generated frameworks untracked and maintain their provenance and runtime notices. Keep C ownership explicit and copy foreign views before invoking host callbacks. Test OS effects only in owned isolated fixtures and report actual runtime coverage separately from compilation.
+macOS consumers link the CDesktopActions framework after preparation with `mise run prepare-native`. Keep generated frameworks untracked and maintain their provenance and runtime notices. Keep C ownership explicit and copy foreign views before invoking host callbacks. Test OS effects only in owned isolated fixtures and report actual runtime coverage separately from compilation.
 
 Rust source checks use the pinned Rust toolchain directly. Binding and distribution checks use pinned public SDK Tooling and SDK-owned fixtures. Run native desktop acceptance on an owned worker.
 

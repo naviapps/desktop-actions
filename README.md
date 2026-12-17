@@ -1,7 +1,7 @@
 # DesktopActions
 
 Desktop action SDK with Rust interfaces on Windows and macOS and a C interface on
-macOS. Swift hosts can import the C interface through SwiftPM.
+macOS.
 The Rust macOS adapter uses AppKit and Accessibility. The Rust Windows adapter performs
 native effects through the same plans and result reducer. Catalog presence alone
 does not mean that an operation is available on a particular OS. Native runtime
@@ -35,36 +35,6 @@ gesture matching and product UI.
 
 ## Installation
 
-### SwiftPM
-
-Check out the desired DesktopActions revision in a sibling directory. Install the
-[development tools](#development-and-validation) and run
-`mise run prepare-native` in the SDK checkout. This builds the universal
-`CDesktopActions` framework using the Rust dependencies pinned in `Cargo.lock`.
-
-Select the `CDesktopActions` product from a local SwiftPM dependency and use
-`import CDesktopActions` to call the [C interface](#c).
-
-```swift
-// swift-tools-version: 6.3
-import PackageDescription
-
-let package = Package(
-  name: "ActionClient",
-  platforms: [.macOS(.v26)],
-  dependencies: [
-    .package(path: "../desktop-actions"),
-  ],
-  targets: [
-    .executableTarget(
-      name: "ActionClient",
-      dependencies: [
-        .product(name: "CDesktopActions", package: "desktop-actions"),
-      ]),
-  ]
-)
-```
-
 ### Rust
 
 The public `desktop-actions` Rust crate requires Rust 1.99 or later and the target
@@ -89,10 +59,16 @@ effects and target-checked execution.
 
 ### C
 
-For C on macOS 26 or later, run `mise run sdk-tooling -- xcframework --ensure` and install
-`CDesktopActions.framework` from `Artifacts/CDesktopActions.xcframework/macos-arm64_x86_64`.
-Preserve the framework symlinks and retained notices. Use the Clang from the macOS
-developer tools and include `<CDesktopActions/desktop_actions.h>`. Set
+On macOS 26 or later, install the [development tools](#development-and-validation)
+and run `mise run prepare-native` in the desired DesktopActions checkout. This
+builds `Artifacts/CDesktopActions.xcframework` from the dependencies in
+`Cargo.lock`. In Xcode, link the XCFramework directly and embed it with an app
+that ships it. Swift hosts use `import CDesktopActions` for the C interface.
+
+For a standalone C client, install `CDesktopActions.framework` from the
+XCFramework's `macos-arm64_x86_64` directory. Preserve the framework symlinks and
+retained notices. Use the Clang from the macOS developer tools and include
+`<CDesktopActions/desktop_actions.h>`. Set
 `framework_dir` to the absolute directory containing the installed framework:
 
 ```sh
@@ -331,8 +307,7 @@ mise run check
 `mise install` may download tools. Select Xcode with `DEVELOPER_DIR` when needed.
 
 `mise run check` runs the Rust source checks and C binding validation. Run
-`mise run check-bindings` for shared lint, binary package manifest parsing and
-generated C header validation.
+`mise run check-bindings` for shared lint and generated C header validation.
 The first invocation of SDK Tooling can fetch its pinned revision without
 private credentials. The [SDK workflow](.github/workflows/check.yml) checks Rust
 and the native framework on macOS 26 and the Rust workspace on Windows x64.
@@ -401,7 +376,7 @@ mise run check-distribution
 This prepares the framework, tests the [distribution drivers](distribution/), and runs the installed Rust and
 C consumers with the public WindowManagement mirror in a temporary directory.
 
-Independent package consumers live in [`fixtures/consumers/`](https://github.com/naviapps/desktop-actions/tree/main/fixtures/consumers).
+Independent Rust and C consumers live in [`fixtures/consumers/`](https://github.com/naviapps/desktop-actions/tree/main/fixtures/consumers).
 See the [Windows acceptance guide](docs/WINDOWS.md#windows-ci-and-owned-acceptance)
 for live desktop checks on an owned worker.
 

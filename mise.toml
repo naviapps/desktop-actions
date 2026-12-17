@@ -38,22 +38,10 @@ description = "Prepare the macOS framework"
 run = [{ task = "sdk-tooling", args = ["xcframework", "--ensure"] }]
 
 [tasks.check-bindings]
-description = "Check the SDK, binary package manifest and generated C header"
+description = "Lint the SDK and verify its generated C header"
 depends = ["prepare-native"]
 run = [
-  { task = "sdk-tooling", args = [
-    "quality",
-    "check",
-    "--language",
-    "python",
-    "--language",
-    "rust",
-    "--language",
-    "shell",
-    "--language",
-    "data",
-  ] },
-  "xcrun swift package dump-package > /dev/null",
+  { task = "sdk-tooling", args = ["quality", "check"] },
   { task = "sdk-tooling", args = ["c-headers", "check"] },
 ]
 
@@ -70,7 +58,6 @@ description = "Remove generated development and fixture outputs"
 run = [
   { task = "sdk-tooling", args = [
     "clean",
-    ".build",
     "target",
     ".native-build",
     "Artifacts",
