@@ -8,7 +8,13 @@ use desktop_actions::{ActionResult, ErrorCode};
 #[cfg(target_os = "macos")]
 use desktop_actions::{Method, Permission};
 #[cfg(target_os = "macos")]
+use objc2::MainThreadMarker;
+#[cfg(target_os = "macos")]
 use std::panic::{AssertUnwindSafe, catch_unwind};
+#[cfg(target_os = "macos")]
+use window_management::PlacementRequest;
+#[cfg(target_os = "macos")]
+use window_management_macos::{DisplayFallback, place_focused_window};
 
 #[cfg(target_os = "macos")]
 pub(crate) mod application;
@@ -34,8 +40,53 @@ impl ActionRun {
         check: Option<&dyn Fn() -> bool>,
         diagnostic: impl Fn(bool, &str),
     ) -> Result<(), DispatchError> {
+        self.perform_native_step(
+            id,
+            check,
+            diagnostic,
+            #[cfg(target_os = "macos")]
+            |main, request| {
+                place_focused_window(main, *request, DisplayFallback::None)
+                    .map_or_else(map_placement_error, |()| ActionResult::success())
+            },
+        )
+    }
+
+    /// Performs a native step with host-defined handling for a window placement instruction.
+    /// The placement callback runs synchronously on the main thread, outside the run lock.
+    /// It receives the planned request and returns the result to stage. A panicking callback
+    /// stages an internal failure. Other instructions follow `Self::perform_step`.
+    #[cfg(target_os = "macos")]
+    pub fn perform_step_with_window_placement(
+        &self,
+        id: u64,
+        check: Option<&dyn Fn() -> bool>,
+        place: impl FnOnce(MainThreadMarker, &PlacementRequest) -> ActionResult,
+        diagnostic: impl Fn(bool, &str),
+    ) -> Result<(), DispatchError> {
+        self.perform_native_step(id, check, diagnostic, |main, request| {
+            catch_unwind(AssertUnwindSafe(|| place(main, request))).unwrap_or_else(|_| {
+                failure(
+                    ErrorCode::InternalError,
+                    "Native window placement callback failed.",
+                    None,
+                )
+            })
+        })
+    }
+
+    fn perform_native_step(
+        &self,
+        id: u64,
+        check: Option<&dyn Fn() -> bool>,
+        diagnostic: impl Fn(bool, &str),
+        #[cfg(target_os = "macos")] place: impl FnOnce(
+            MainThreadMarker,
+            &PlacementRequest,
+        ) -> ActionResult,
+    ) -> Result<(), DispatchError> {
         #[cfg(target_os = "macos")]
-        let main = objc2::MainThreadMarker::new();
+        let main = MainThreadMarker::new();
         #[cfg(target_os = "macos")]
         let on_main_thread = Some(main.is_some());
         #[cfg(not(target_os = "macos"))]
@@ -49,9 +100,12 @@ impl ActionRun {
                 }
             })?;
         #[cfg(target_os = "macos")]
-        let result = execute(main, method, || {
-            check.is_some_and(|check| catch_unwind(AssertUnwindSafe(check)).unwrap_or(false))
-        });
+        let result = execute(
+            main,
+            method,
+            || check.is_some_and(|check| catch_unwind(AssertUnwindSafe(check)).unwrap_or(false)),
+            place,
+        );
         #[cfg(not(target_os = "macos"))]
         let result = {
             let _ = method;
@@ -78,9 +132,10 @@ impl ActionRun {
 
 #[cfg(target_os = "macos")]
 fn execute(
-    main: Option<objc2::MainThreadMarker>,
+    main: Option<MainThreadMarker>,
     method: Method,
     check: impl FnMut() -> bool,
+    place: impl FnOnce(MainThreadMarker, &PlacementRequest) -> ActionResult,
 ) -> ActionResult {
     const KEY_POST_FAILURE: &str = "Failed to post key stroke event";
     let require_main = || main.expect("dispatch requires the main thread");
@@ -116,6 +171,7 @@ fn execute(
             desktop_applications_macos::ApplicationControl::Terminate,
             check,
         ),
+        Method::WindowPlacement { request } => place(require_main(), &request),
         _ => execute_window(require_main(), method),
     }
 }
@@ -130,11 +186,10 @@ fn posting_result(posted: bool, message: &str) -> ActionResult {
 }
 
 #[cfg(target_os = "macos")]
-fn execute_window(main: objc2::MainThreadMarker, method: Method) -> ActionResult {
+fn execute_window(main: MainThreadMarker, method: Method) -> ActionResult {
     use FocusedWindowCommand::{Close, Minimize, ToggleFullScreen};
     use window_management_macos::{
-        DisplayFallback, FocusedWindowCommand, move_focused_window, perform_focused_window_command,
-        place_focused_window,
+        FocusedWindowCommand, move_focused_window, perform_focused_window_command,
     };
 
     let command = |command, operation| {
@@ -142,9 +197,6 @@ fn execute_window(main: objc2::MainThreadMarker, method: Method) -> ActionResult
             .map_err(|error| map_accessibility_error(operation, error))
     };
     match method {
-        Method::WindowPlacement { request } => {
-            place_focused_window(main, request, DisplayFallback::None).map_err(map_placement_error)
-        }
         Method::WindowMove { request } => {
             move_focused_window(main, request, DisplayFallback::None).map_err(map_placement_error)
         }

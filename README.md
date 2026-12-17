@@ -80,6 +80,10 @@ attempts and selects fallbacks.
   and frontmost application control require the main thread. Keyboard, workspace
   and application control also require a synchronous check that returns `true`
   to proceed. An unavailable editing layout yields an unsupported-action outcome.
+- Use `ActionRun::perform_step_with_window_placement` for host-selected window
+  placement. The synchronous main-thread callback receives the planned placement
+  request. The host validates its target, chooses the display fallback and returns
+  an `ActionResult` for the run to stage. Other instructions use standard dispatch.
 - Use `ActionRun::begin_application_launch` on the main thread with a synchronous
   `is_cancelled` check. Completion can run inline or on another thread after the
   result is staged. Advance the run after completion.

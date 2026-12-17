@@ -87,11 +87,63 @@ fn main() {
     ));
 
     #[cfg(target_os = "macos")]
-    check_guarded_editing_dispatch();
+    {
+        check_window_placement_dispatch(&action, request);
+        check_guarded_editing_dispatch();
+    }
 
     println!(
         "Standalone Rust Git DesktopActions consumer passed planning and typed run reporting."
     );
+}
+
+#[cfg(target_os = "macos")]
+fn check_window_placement_dispatch(action: &ActionRequest, request: PlacementRequest) {
+    use desktop_actions::{MacosPrerequisite, SkipReason};
+    use desktop_actions_macos::DispatchError;
+
+    let run = ActionRun::for_action(action, Platform::Macos);
+    let step = run.advance(0, AdvanceOutcome::Begin).unwrap().unwrap();
+    assert_eq!(step.dispatch, Dispatch::MainThread);
+    assert_eq!(
+        step.prerequisites,
+        [Some(MacosPrerequisite::Accessibility), None, None]
+    );
+
+    let off_main = std::thread::scope(|scope| {
+        scope
+            .spawn(|| {
+                run.perform_step_with_window_placement(
+                    step.id,
+                    None,
+                    |_, _| unreachable!("the placement requires the main thread"),
+                    |_, _| {},
+                )
+            })
+            .join()
+            .unwrap()
+    });
+    assert!(matches!(off_main, Err(DispatchError::Unavailable(_))));
+
+    let unavailable = ActionResult::Skipped {
+        skip_reason: SkipReason::NoFocusedWindow,
+    };
+    run.perform_step_with_window_placement(
+        step.id,
+        None,
+        |_, planned| {
+            assert_eq!(*planned, request);
+            unavailable.clone()
+        },
+        |_, message| panic!("Unexpected placement diagnostic: {message}"),
+    )
+    .unwrap();
+    assert!(
+        run.advance(step.id, AdvanceOutcome::Commit)
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(run.report().unwrap().outcome.final_result(), &unavailable);
 }
 
 #[cfg(target_os = "macos")]
@@ -117,7 +169,13 @@ fn check_guarded_editing_dispatch() {
         checked.set(true);
         false
     };
-    run.perform_step(step.id, Some(&cancel), |_, _| {}).unwrap();
+    run.perform_step_with_window_placement(
+        step.id,
+        Some(&cancel),
+        |_, _| unreachable!("an editing instruction uses the editing adapter"),
+        |_, _| {},
+    )
+    .unwrap();
     assert!(checked.get());
     assert!(
         run.advance(step.id, AdvanceOutcome::Commit)
