@@ -3,10 +3,6 @@ import Dispatch
 import Foundation
 
 package enum MacOSSubprocess {
-  package enum Capture: String, Encodable, Sendable {
-    case none, shortcuts
-  }
-
   package enum Failure: Error {
     case timedOut, outputLimitExceeded, executionFailed, unavailable, invalidOutput
   }
@@ -18,7 +14,6 @@ package enum MacOSSubprocess {
     }
 
     package let termination: Termination
-    package let shortcutNames: [String]?
 
     package var succeeded: Bool {
       if case .exited(0) = termination { return true }
@@ -27,16 +22,15 @@ package enum MacOSSubprocess {
   }
 
   package static func run(
-    executable: URL, arguments: [String], capture: Capture = .none,
-    maximumOutputBytes: UInt64 = 0, timeout: Duration? = nil
+    executable: URL, arguments: [String], timeout: Duration? = nil
   ) async throws -> Completion {
     try Task.checkCancellation()
     guard executable.isFileURL,
       desktop_actions_abi_version() == DESKTOP_ACTIONS_ABI_VERSION
     else { throw Failure.executionFailed }
     let request = Request(
-      executable: executable.path, arguments: arguments, capture: capture,
-      maximumOutputBytes: maximumOutputBytes, timeoutNanoseconds: timeout.map(nanoseconds))
+      executable: executable.path, arguments: arguments,
+      timeoutNanoseconds: timeout.map(nanoseconds))
     let reply: Reply? = try await runOnWorker { control in
       guard let control else { return nil }
       return try? RustActionJSON.decode(Reply.self, from: JSONEncoder().encode(request)) {
@@ -50,7 +44,7 @@ package enum MacOSSubprocess {
       guard let status = reply.terminationStatus else { throw Failure.executionFailed }
       let termination: Completion.Termination =
         reply.status == .exited ? .exited(status) : .signaled(status)
-      return Completion(termination: termination, shortcutNames: reply.shortcutNames)
+      return Completion(termination: termination)
     case .cancelled: throw CancellationError()
     case .timedOut: throw Failure.timedOut
     case .outputLimitExceeded: throw Failure.outputLimitExceeded
@@ -82,8 +76,8 @@ package enum MacOSSubprocess {
   private struct Request: Encodable, Sendable {
     let executable: String
     let arguments: [String]
-    let capture: Capture
-    let maximumOutputBytes: UInt64
+    let capture = "none"
+    let maximumOutputBytes: UInt64 = 0
     let timeoutNanoseconds: UInt64?
   }
 
@@ -98,7 +92,6 @@ package enum MacOSSubprocess {
 
     let status: Status
     let terminationStatus: Int32?
-    let shortcutNames: [String]?
   }
 
   // The Rust handle supports concurrent cancellation and one run. Both closures retain it.

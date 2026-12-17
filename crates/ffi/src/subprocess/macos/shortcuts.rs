@@ -2,6 +2,9 @@ use objc2::rc::{Retained, autoreleasepool};
 use objc2_foundation::{NSFileManager, NSString, NSUTF8StringEncoding};
 use std::{cmp::Ordering, collections::HashSet};
 
+#[cfg(test)]
+mod tests;
+
 pub(super) fn is_executable(executable: &str) -> bool {
     autoreleasepool(|_| {
         NSFileManager::defaultManager().isExecutableFileAtPath(&NSString::from_str(executable))

@@ -189,9 +189,8 @@ appropriate and handle unknown, unsupported and failed results explicitly.
 
 ## Shortcuts Catalog
 
-`ShortcutsCatalog` lists system shortcut names with bounded process I/O. It
-never executes a shortcut. Hosts choose deadline/output limits, own picker state
-and decide whether names may appear in diagnostics. Cancellation throws
-`CancellationError`; other failures use `ShortcutsCatalogError` without raw
-output. The child process is stopped and reaped before cancellation or failure
-returns. The default limit is one MiB and the default timeout is ten seconds.
+Use the [C subprocess interface](../README.md#c) with the `shortcuts` capture
+to list system shortcut names. Rust runs the fixed `list` command, decodes
+the bounded output, and reaps the child before reporting completion,
+cancellation, or failure. The host owns the picker and supplies the output
+limit and timeout.
