@@ -10,108 +10,43 @@ from pathlib import Path
 
 from sdk_tooling import artifacts
 from sdk_tooling import vm_environment as vm
-from sdk_tooling.adapters import git
 from sdk_tooling.cargo import locked_git_checkouts
 from sdk_tooling.distribution import ordinary_file
 from sdk_tooling.windows_delivery import TARGET
 from sdk_tooling.windows_rust_acceptance import FixtureInventory, RustAcceptance, fixture_executable
 from sdk_tooling.workspaces import temporary_workspace
 
-from distribution.sources import (
-    DESKTOP_APPLICATIONS,
-    WINDOW_MANAGEMENT,
-    locked_package,
-    locked_revision,
-    snapshot,
-    source_url,
-    verify_snapshot,
-)
+from distribution.sources import snapshot, verify_snapshot
 
 ROOT = Path(__file__).resolve().parents[1]
-FIXTURES = Path("fixtures/acceptance/windows")
+DESKTOP_FIXTURES = ("desktop_acceptance", "test_owned_input_target")
 ACCEPTANCE_RECEIPT = "desktop-actions-windows.json"
 
 
-def verify_window_management_source(root, environment):
-    revision = locked_revision(root, WINDOW_MANAGEMENT)
-    url = source_url(WINDOW_MANAGEMENT)
-    if (manifest := vm.source_manifest(environment)) is None:
-        locked_git_checkouts(
-            root,
-            {WINDOW_MANAGEMENT: {"git": url, "rev": revision}},
-            target=TARGET,
-            environment=environment,
+def verify_git_dependencies(root, environment):
+    workspace = tomllib.loads((root / "Cargo.toml").read_text(encoding="utf-8"))["workspace"]
+    pins = {
+        name: workspace["dependencies"][name]
+        for name in (
+            "desktop-applications",
+            "desktop-applications-windows",
+            "window-management",
+            "window-management-windows",
         )
-        return revision
-
-    if manifest.is_symlink() or not manifest.is_file():
-        raise ValueError("The captured source manifest must be a local file")
-    repository = f"naviapps/{WINDOW_MANAGEMENT}"
-    records = json.loads(manifest.read_bytes())
-    if not isinstance(records, list) or any(not isinstance(entry, dict) for entry in records):
-        raise ValueError("Expected a captured source manifest")
-    entries = [
-        (index, entry)
-        for index, entry in enumerate(records)
-        if entry.get("repository") == repository
-    ]
-    if len(entries) != 1:
-        raise ValueError("Expected one captured WindowManagement source")
-    index, entry = entries[0]
-    kind = "pack" if "pack" in entry else "bundle"
-    filename = f"{index}.{kind}"
-    if (
-        entry.keys() != {"repository", "revision", "url", "sha256", kind}
-        or entry[kind] != filename
-        or entry["revision"] != revision
-        or entry["url"] != url
-    ):
-        raise ValueError("Captured WindowManagement source differs from the Cargo lock")
-    payload = manifest.parent / filename
-    mirror = payload.with_suffix(".git")
-    if (
-        payload.is_symlink()
-        or not payload.is_file()
-        or mirror.is_symlink()
-        or not mirror.is_dir()
-        or artifacts.file_sha256(payload) != entry["sha256"]
-        or git(mirror, "rev-parse", "--is-bare-repository", "HEAD^{commit}").decode().splitlines()
-        != ["true", revision]
-    ):
-        raise ValueError("Captured WindowManagement source or mirror differs from its receipt")
-    return revision
-
-
-def verify_fixture_pins(root):
-    locks = [
-        tomllib.loads((directory / "Cargo.lock").read_text(encoding="utf-8"))["package"]
-        for directory in (root, root / FIXTURES / "host")
-    ]
-    for repository in (DESKTOP_APPLICATIONS, WINDOW_MANAGEMENT):
-        for package in (repository, repository + "-windows"):
-            sdk, fixture = (
-                locked_package(lock, package, repository=repository)[1] for lock in locks
-            )
-            if fixture != sdk:
-                raise ValueError(
-                    f"Owned desktop fixture must use the SDK's locked {package} source"
-                )
+    }
+    locked_git_checkouts(root, pins, target=TARGET, environment=environment)
+    return pins["window-management"]["rev"]
 
 
 def build_desktop_fixtures(root, candidate, acceptance):
     target = root / "target"
     executables = []
-    for fixture, name in (
-        ("host", "desktop_acceptance"),
-        ("target-app", "test_owned_input_target"),
-    ):
-        manifest = root / FIXTURES / fixture / "Cargo.toml"
-        acceptance.fetch("--manifest-path", manifest, cwd=root)
+    for name in DESKTOP_FIXTURES:
         acceptance.build(
-            "--release", "--manifest-path", manifest, "--bin", name, target_dir=target, cwd=root
+            "--profile", "windows-fixture", "--package", name, target_dir=target, cwd=root
         )
         filename = name + ".exe"
-        executable = fixture_executable(target / TARGET / "release", filename)
+        executable = fixture_executable(target / TARGET / "windows-fixture", filename)
         executables.append(artifacts.stage_native(executable, candidate / filename))
     return tuple(executables)
 
@@ -137,11 +72,12 @@ def accept(root, environment, *, desktop=False):
     with temporary_workspace(None, prefix="desktop-x64-") as work:
         source = work.resolve() / "actions"
         snapshot(root, commit, source)
-        verify_fixture_pins(source)
 
         acceptance.fetch(cwd=source)
-        dependency = verify_window_management_source(source, acceptance.env)
-        acceptance.check("--workspace", cwd=source)
+        dependency = verify_git_dependencies(source, acceptance.env)
+        acceptance.check(
+            "--workspace", *(f"--exclude={name}" for name in DESKTOP_FIXTURES), cwd=source
+        )
 
         output = acceptance.output("desktop-actions-windows-")
         vm.set_value(acceptance.env, vm.Variable.ARTIFACTS_DIR, output)

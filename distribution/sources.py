@@ -1,31 +1,10 @@
-"""Select immutable SDK dependency sources and verify detached checkouts."""
+"""Prepare and verify detached SDK source checkouts."""
 
 import re
-import tomllib
 from pathlib import Path
 
 from sdk_tooling.adapters import git
 from sdk_tooling.git_context import checkout_status, repository_environment
-
-DESKTOP_APPLICATIONS = "desktop-applications"
-WINDOW_MANAGEMENT = "window-management"
-
-
-def source_url(name):
-    return f"https://github.com/naviapps/{name}.git"
-
-
-def locked_package(packages, name, *, repository=None):
-    matches = [package for package in packages if package["name"] == name]
-    pattern = rf"git\+{re.escape(source_url(repository or name))}\?rev=([a-f0-9]{{40}})#\1"
-    if len(matches) != 1 or not (revision := re.fullmatch(pattern, matches[0].get("source") or "")):
-        raise ValueError(f"Exactly one immutable {name} dependency is required")
-    return matches[0], revision[1]
-
-
-def locked_revision(root, name):
-    lock = tomllib.loads((root / "Cargo.lock").read_text(encoding="utf-8"))
-    return locked_package(lock["package"], name)[1]
 
 
 def snapshot(source, revision, destination):

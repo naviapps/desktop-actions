@@ -1,22 +1,18 @@
 [package]
 name = "desktop_acceptance"
-version = "0.1.0"
-edition = "2024"
+version.workspace = true
+edition.workspace = true
 publish = false
-rust-version = "1.99"
-
-[workspace]
-resolver = "3"
+rust-version.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 desktop-actions = { path = "../../../../crates/core" }
 desktop-actions-windows = { path = "../../../../crates/windows" }
 png = "=0.18.1"
-serde = { version = "1", features = ["derive"] }
+serde.workspace = true
 serde_json = "1"
-# Keep these revisions aligned with the SDK workspace.
-window-management = { git = "https://github.com/naviapps/window-management.git", rev = "58ad46b4f837672d45d6abeb4399579b74574654" }
-window-management-windows = { git = "https://github.com/naviapps/window-management.git", rev = "58ad46b4f837672d45d6abeb4399579b74574654" }
+window-management.workspace = true
+window-management-windows.workspace = true
 windows-sys = { version = "=0.61.2", features = [
   "Wdk_System_SystemServices",
   "Win32_Foundation",

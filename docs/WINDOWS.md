@@ -123,9 +123,10 @@ and Visual Studio C++ tools for the x64 target. On an ARM64 host, follow the
 The [SDK Tooling task](../mise.toml) uses the revision in
 [`sdk-tooling.toml`](../sdk-tooling.toml) and requires mise 2026.10.15 or later.
 The command without `--desktop` runs locked Rust x64 tests and Clippy and builds
-the desktop controller and target. Add `--desktop` only when the desktop
-belongs to the acceptance fixture. The Rust controller exercises the public SDK
-against a separate x64 Win32 target with a native edit control.
+the desktop controller and target using the same workspace lock. Add `--desktop`
+only when the desktop belongs to the acceptance fixture. The Rust controller
+exercises the public SDK against a separate x64 Win32 target with a native edit
+control.
 For desktop validation through a VM, run the fixture as one guest command and
 collect its logs after it exits.
 
@@ -137,7 +138,9 @@ mise run sdk-tooling -- python -m distribution.verify_windows --desktop
 ```
 
 Acceptance builds a shallow checkout of the selected commit and records its
-source, tool inputs and x64 executable hashes.
+source, tool inputs and x64 executable hashes. It verifies the Git checkouts
+resolved by Cargo. VM Runner verifies captured Git sources while preparing the
+guest's local mirrors.
 Set `VM_RUNNER_ARTIFACTS_DIR` to a private artifact directory to retain local
 results. Each new `desktop-actions-windows-*` directory contains
 `desktop-actions-windows.json`. An owned desktop run also records its results

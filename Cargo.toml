@@ -1,5 +1,11 @@
 [workspace]
-members = ["crates/core", "crates/ffi", "crates/windows"]
+members = [
+  "crates/core",
+  "crates/ffi",
+  "crates/windows",
+  "fixtures/acceptance/windows/host",
+  "fixtures/acceptance/windows/target-app",
+]
 resolver = "3"
 
 [workspace.package]
@@ -22,3 +28,8 @@ window-management-windows = { git = "https://github.com/naviapps/window-manageme
 [profile.release]
 lto = "thin"
 codegen-units = 1
+
+[profile.windows-fixture]
+inherits = "release"
+lto = false
+codegen-units = 16
