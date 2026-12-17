@@ -40,11 +40,11 @@ def verify_git_dependencies(root, environment):
 
 def build_desktop_fixtures(root, candidate, acceptance):
     target = root / "target"
+    packages = tuple(f"--package={name}" for name in DESKTOP_FIXTURES)
+    acceptance.build("--profile", "windows-fixture", *packages, target_dir=target, cwd=root)
+
     executables = []
     for name in DESKTOP_FIXTURES:
-        acceptance.build(
-            "--profile", "windows-fixture", "--package", name, target_dir=target, cwd=root
-        )
         filename = name + ".exe"
         executable = fixture_executable(target / TARGET / "windows-fixture", filename)
         executables.append(artifacts.stage_native(executable, candidate / filename))

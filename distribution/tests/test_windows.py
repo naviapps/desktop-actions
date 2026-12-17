@@ -133,7 +133,6 @@ class DesktopFixtureTests(unittest.TestCase):
             with self.subTest(target_machine=hex(machine)), patch.object(acceptance, "run") as run:
                 candidate = self.root / hex(machine)
                 candidate.mkdir()
-                packages = []
 
                 def cargo(*command, cwd):
                     self.assertEqual(cwd, self.root)
@@ -145,16 +144,23 @@ class DesktopFixtureTests(unittest.TestCase):
                     profile = arguments[arguments.index("--profile") + 1]
                     self.assertEqual(profile, "windows-fixture")
                     self.assertEqual(arguments[arguments.index("--target") + 1], windows_sdk.TARGET)
-                    package = arguments[arguments.index("--package") + 1]
-                    packages.append(package)
+                    packages = [
+                        argument.removeprefix("--package=")
+                        for argument in arguments
+                        if argument.startswith("--package=")
+                    ]
+                    self.assertEqual(packages, list(executables))
                     target = Path(arguments[arguments.index("--target-dir") + 1])
-                    output = target / windows_sdk.TARGET / profile / executables[package]
-                    output.parent.mkdir(parents=True, exist_ok=True)
-                    dos = bytearray(64)
-                    dos[:2] = b"MZ"
-                    struct.pack_into("<I", dos, 0x3C, len(dos))
-                    platform = machine if package == "test_owned_input_target" else 0x8664
-                    output.write_bytes(dos + b"PE\0\0" + struct.pack("<H", platform))
+                    output = target / windows_sdk.TARGET / profile
+                    output.mkdir(parents=True, exist_ok=True)
+                    for package, filename in executables.items():
+                        dos = bytearray(64)
+                        dos[:2] = b"MZ"
+                        struct.pack_into("<I", dos, 0x3C, len(dos))
+                        platform = machine if package == "test_owned_input_target" else 0x8664
+                        (output / filename).write_bytes(
+                            dos + b"PE\0\0" + struct.pack("<H", platform)
+                        )
 
                 run.side_effect = cargo
                 if machine == 0xAA64:
@@ -168,7 +174,7 @@ class DesktopFixtureTests(unittest.TestCase):
                     self.assertEqual(host.parent, target.parent)
                     self.assertTrue(host.parent.is_relative_to(candidate))
                     self.assertTrue(host.is_file() and target.is_file())
-                self.assertEqual(packages, list(executables))
+                run.assert_called_once()
 
     def test_runs_desktop_with_a_new_absolute_output_path_and_checks_report(self):
         executable = self.root / "desktop_acceptance.exe"
