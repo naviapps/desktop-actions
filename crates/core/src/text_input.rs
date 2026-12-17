@@ -1,6 +1,6 @@
 use crate::{
-    ActionInput, ActionKind, ActionRequest, InputForm, InputShape, Platform,
-    plan::{ActionRejection, check_action},
+    ActionInput, ActionKind, InputForm, InputShape, Platform,
+    plan::{ActionRejection, check_text_action},
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -60,17 +60,12 @@ impl TextInputRequest {
             issue: None,
             can_confirm: false,
         };
-        let Ok(action) = ActionRequest::new(descriptor.name, Some(ActionInput::String(self.value)))
-        else {
-            // For the string descriptor above, the only rejected value is blank.
+        let Ok(value) = ActionInput::normalized_text(&self.value) else {
             return Some(result);
         };
-        let Some(ActionInput::String(value)) = action.input() else {
-            return None;
-        };
-        result.normalized_value = value.clone();
-        result.confirmed_value = value.clone();
-        match check_action(&action, self.platform) {
+        result.normalized_value = value.to_owned();
+        result.confirmed_value = value.to_owned();
+        match check_text_action(descriptor.name, value, self.platform) {
             Err(ActionRejection::Unsupported) => {
                 result.issue = Some(TextInputIssue::UnsupportedPlatform);
             }
@@ -88,10 +83,9 @@ impl TextInputRequest {
                     }
                 }
                 InputForm::Shortcut => {
-                    if let Some(names) = self
-                        .shortcuts
-                        .filter(|names| !names.is_empty() && !names.contains(value))
-                    {
+                    if let Some(names) = self.shortcuts.filter(|names| {
+                        !names.is_empty() && !names.iter().any(|name| name == value)
+                    }) {
                         let folded = value.to_lowercase();
                         let matches: BTreeSet<_> = names
                             .into_iter()

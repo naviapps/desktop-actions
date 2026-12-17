@@ -315,6 +315,14 @@ pub(crate) fn check_action(
     resolve_action(action, platform).map(|_| ())
 }
 
+pub(crate) fn check_text_action(
+    kind: ActionKind,
+    value: &str,
+    platform: Platform,
+) -> Result<(), ActionRejection> {
+    resolve_text_action(kind, value, platform).map(|_| ())
+}
+
 #[derive(Clone, Copy)]
 enum TextMethod {
     OpenUrl,
@@ -456,20 +464,7 @@ fn resolve_action(
                 one(Method::WindowPlacement { request: *request })
             }
             ActionInput::WindowMove(request) => one(Method::WindowMove { request: *request }),
-            ActionInput::String(value) => {
-                let method = match kind {
-                    ActionKind::KeyboardShortcut => {
-                        return resolve_keyboard_shortcut(value, platform).map(Instruction::Native);
-                    }
-                    ActionKind::OpenURL => TextMethod::OpenUrl,
-                    ActionKind::OpenFolder => TextMethod::OpenFolder,
-                    ActionKind::LaunchApplication => TextMethod::LaunchApplication,
-                    ActionKind::RunShortcut if mac => TextMethod::RunShortcut,
-                    _ => return Err(ActionRejection::Unsupported),
-                };
-                let value = method.normalized(value).map_err(ActionRejection::Invalid)?;
-                Ok(Instruction::Text(method, value))
-            }
+            ActionInput::String(value) => resolve_text_action(kind, value, platform),
         };
     }
     match (kind, platform) {
@@ -564,6 +559,25 @@ fn resolve_action(
         }),
         _ => Err(ActionRejection::Unsupported),
     }
+}
+
+fn resolve_text_action(
+    kind: ActionKind,
+    value: &str,
+    platform: Platform,
+) -> Result<Instruction<'_>, ActionRejection> {
+    let method = match kind {
+        ActionKind::KeyboardShortcut => {
+            return resolve_keyboard_shortcut(value, platform).map(Instruction::Native);
+        }
+        ActionKind::OpenURL => TextMethod::OpenUrl,
+        ActionKind::OpenFolder => TextMethod::OpenFolder,
+        ActionKind::LaunchApplication => TextMethod::LaunchApplication,
+        ActionKind::RunShortcut if platform == Platform::Macos => TextMethod::RunShortcut,
+        _ => return Err(ActionRejection::Unsupported),
+    };
+    let value = method.normalized(value).map_err(ActionRejection::Invalid)?;
+    Ok(Instruction::Text(method, value))
 }
 
 fn executable_url(value: &str) -> Option<url::Url> {
