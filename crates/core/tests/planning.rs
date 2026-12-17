@@ -461,6 +461,36 @@ fn system_scripts_precede_their_native_key_fallbacks_with_ordered_permissions() 
 }
 
 #[test]
+fn supplied_steps_keep_primary_and_fallback_permissions_separate() {
+    let steps = vec![
+        Step {
+            method: Method::AppleScript {
+                source: "return 42".into(),
+                launches_system_events: true,
+                uses_accessibility: true,
+            },
+            is_fallback: false,
+        },
+        Step {
+            method: Method::ScreenCapture {
+                arguments: vec!["-x".into()],
+            },
+            is_fallback: true,
+        },
+    ];
+    let plan = Plan::from_steps(steps, Platform::Macos);
+
+    assert_eq!(
+        plan.metadata.permissions.primary,
+        [Permission::Automation, Permission::Accessibility].into()
+    );
+    assert_eq!(
+        plan.metadata.permissions.fallback,
+        [Permission::ScreenRecording].into()
+    );
+}
+
+#[test]
 fn macos_window_overview_launches_before_its_key_fallback() {
     let action = ActionRequest::new(ActionKind::ShowWindowOverview, None).unwrap();
     let plan = Plan::for_action(&action, Platform::Macos);
@@ -875,6 +905,26 @@ fn window_placement_plan_wire_preserves_grid_centered_and_display_options() {
 }
 
 #[test]
+fn window_placement_plan_wire_preserves_exact_point_coordinates() {
+    let action = ActionRequest::decode(
+        br#"{"kind":"action.window.placement","input":{"placement":{"kind":"fill"},"screen":{"kind":"point","x":-0.0,"y":5e-324}}}"#,
+    )
+    .unwrap();
+    for platform in [Platform::Macos, Platform::Windows] {
+        let plan = Plan::for_action(&action, platform);
+        let bytes = serde_json::to_vec(&plan).unwrap();
+        let wire: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        let screen = &wire["steps"][0]["method"]["request"]["screen"];
+        assert_eq!(screen["kind"], "point");
+        assert_eq!(
+            screen["x"].as_f64().unwrap().to_bits(),
+            (-0.0_f64).to_bits()
+        );
+        assert_eq!(screen["y"].as_f64().unwrap().to_bits(), 1);
+    }
+}
+
+#[test]
 fn window_movement_plan_wire_preserves_direction_and_position_policy() {
     use serde_json::json;
 
@@ -1047,12 +1097,6 @@ fn full_screen_toggle_uses_only_native_windowing_on_macos() {
 #[test]
 fn application_quit_and_single_window_close_have_distinct_plans_and_capabilities() {
     let quit = ActionRequest::new(ActionKind::QuitFrontmostApplication, None).unwrap();
-    let quit_mac = Plan::for_action(&quit, Platform::Macos);
-    assert_eq!(quit_mac.steps.len(), 1);
-    assert_eq!(
-        quit_mac.steps[0].method,
-        Method::TerminateFrontmostApplication {}
-    );
     assert!(Plan::for_action(&quit, Platform::Windows).steps.is_empty());
     assert_eq!(quit.kind().supported_platforms(), [Platform::Macos]);
     let close = ActionRequest::decode(br#"{"kind":"action.window.close"}"#).unwrap();
@@ -1098,4 +1142,29 @@ fn application_quit_and_single_window_close_have_distinct_plans_and_capabilities
         ActionKind::MissionControlAppExpose.supported_platforms(),
         [Platform::Macos]
     );
+}
+
+#[test]
+fn macos_application_controls_use_one_native_step_without_permissions() {
+    for (kind, method) in [
+        (
+            ActionKind::HideFrontmostApplication,
+            Method::HideFrontmostApplication {},
+        ),
+        (
+            ActionKind::QuitFrontmostApplication,
+            Method::TerminateFrontmostApplication {},
+        ),
+    ] {
+        let plan = Plan::for_kind(kind, Platform::Macos);
+        assert_eq!(
+            plan.steps,
+            [Step {
+                method,
+                is_fallback: false,
+            }]
+        );
+        assert!(plan.metadata.permissions.primary.is_empty());
+        assert!(plan.metadata.permissions.fallback.is_empty());
+    }
 }

@@ -21,7 +21,6 @@ final class DesktopActionsPublicAPITests: XCTestCase {
       isDestructive: false,
       retryBehavior: .contextDependent
     )
-    let preview = ActionPreflight.inspectKind(kind)
 
     XCTAssertEqual(identifier, "action.workspace.open-url")
     XCTAssertEqual(ActionKind(identifier: identifier), kind)
@@ -38,8 +37,6 @@ final class DesktopActionsPublicAPITests: XCTestCase {
     XCTAssertTrue(explicitCapabilities.requiresFrontmostApplication)
     XCTAssertTrue(explicitCapabilities.requiresFocusedWindow)
     XCTAssertEqual(explicitCapabilities.retryBehavior, .contextDependent)
-    XCTAssertTrue(preview.permissionRequirements.isEmpty)
-    XCTAssertTrue(preview.permissionHints.isEmpty)
   }
 
   func testActionCreationGuideExampleUsesPublicAPI() throws {
@@ -57,91 +54,6 @@ final class DesktopActionsPublicAPITests: XCTestCase {
     XCTAssertFalse(capabilities.requiresInteractiveSelection)
     XCTAssertFalse(capabilities.isDestructive)
     XCTAssertEqual(capabilities.retryBehavior, .safe)
-  }
-
-  func testNativePlanStepsRoundTripAndPermissionsMatchKindPreview() throws {
-    for kind in ActionKind.allCases {
-      let request = try XCTUnwrap(
-        kind.inputDescriptor.exampleInput.flatMap { kind.makeAction(input: $0) }
-          ?? kind.makeAction(), kind.identifier)
-      for platform in ActionPlatform.allCases {
-        let plan = request.plan(for: platform)
-        let preview = ActionPreflight.inspectKind(kind, on: platform)
-        XCTAssertEqual(
-          plan.permissionRequirements, preview.permissionRequirements,
-          "\(kind.identifier) on \(platform)")
-        for step in plan.steps {
-          try assertCodableHashableSendable(ActionStep.self, step)
-        }
-      }
-    }
-  }
-
-  func testPublicPlansProjectPlatformKeysAndPermissions() throws {
-    let macOS = ActionRequest.copy.plan(for: .macOS)
-    let windows = ActionRequest.copy.plan(for: .windows)
-    XCTAssertEqual(macOS.platform, .macOS)
-    XCTAssertEqual(windows.platform, .windows)
-    XCTAssertEqual(macOS.steps.map(\.method), [.macosEditingKey(letter: 0x63, shift: false)])
-    guard case .keyEvent(let windowsStroke) = try XCTUnwrap(windows.steps.first).method
-    else { return XCTFail("Expected a typed Windows virtual key.") }
-    XCTAssertEqual(windowsStroke.virtualKeyCode, 0x43)
-    XCTAssertEqual(windowsStroke.modifiers, [.control])
-    XCTAssertEqual(
-      macOS.permissionHints,
-      [.init(permission: .accessibility, reason: .accessibilityKeyEvent)])
-    XCTAssertTrue(windows.permissionRequirements.isEmpty)
-  }
-
-  func testPublicPlansDistinguishInvalidInputFromUnsupportedUse() {
-    let invalid = ActionRequest.keyboardShortcut(" ").plan(for: .windows)
-    XCTAssertFalse(invalid.isExecutable)
-    guard case .invalidInput? = invalid.steps.first?.method else {
-      return XCTFail("Expected a native validation diagnostic for direct invalid input.")
-    }
-    let unsupported = ActionRequest.sleepSystem.plan(for: .windows)
-    XCTAssertFalse(unsupported.isExecutable)
-    XCTAssertTrue(unsupported.steps.isEmpty)
-    XCTAssertTrue(ActionPreflight.isValidKeyboardShortcut("ctrl+f24", on: .windows))
-  }
-
-  func testKindPreviewProvidesRequirementsBeforeInputAndHonorsTheSelectedPlatform() {
-    let macOS = ActionPreflight.inspectKind(.windowPlacement)
-    XCTAssertTrue(macOS.isExecutable)
-    XCTAssertEqual(
-      macOS.permissionHints,
-      [.init(permission: .accessibility, reason: .accessibilityWindowing)])
-    XCTAssertEqual(
-      macOS.permissionRequirements, ActionPreflight.permissions(forKind: .windowPlacement))
-
-    let windows = ActionPreflight.inspectKind(.windowPlacement, on: .windows)
-    XCTAssertEqual(windows.platform, .windows)
-    XCTAssertTrue(windows.isExecutable)
-    XCTAssertTrue(windows.permissionRequirements.isEmpty)
-
-    let unsupported = ActionPreflight.inspectKind(.runShortcut, on: .windows)
-    XCTAssertFalse(unsupported.isExecutable)
-    XCTAssertTrue(unsupported.permissionRequirements.isEmpty)
-  }
-
-  func testPublicPlansProjectTypedCommandsAndWindowRequests() {
-    XCTAssertEqual(ActionRequest.lockScreen.plan(for: .windows).steps.map(\.method), [.lockSession])
-    let macOS = ActionRequest.showDesktop.plan(for: .macOS)
-    XCTAssertEqual(macOS.steps.map(\.isFallback), [false, true])
-    guard case .appleScript(let source, true, true)? = macOS.steps.first?.method else {
-      return XCTFail("Expected script source and both native preparation flags.")
-    }
-    XCTAssertFalse(source.isEmpty)
-
-    let placement = WindowPlacementRequest(
-      placement: .fill, display: .displayIdentifier(UInt64.max))
-    let move = WindowMoveRequest(direction: .previous, preservesRelativePosition: false)
-    XCTAssertEqual(
-      ActionRequest.windowPlacement(placement).plan(for: .windows).steps.map(\.method),
-      [.windowing(.placeFocusedWindow(placement))])
-    XCTAssertEqual(
-      ActionRequest.windowMove(move).plan(for: .macOS).steps.map(\.method),
-      [.windowing(.moveFocusedWindow(move))])
   }
 
   func testREADMEWindowingSampleIsUsableWithoutTestableImport() throws {
@@ -193,15 +105,6 @@ final class DesktopActionsPublicAPITests: XCTestCase {
     XCTAssertEqual(ActionCodec.currentVersion, 1)
     XCTAssertEqual(ActionCategory.workspace, .workspace)
     XCTAssertEqual(ActionInputShape.string, descriptor.shape)
-    XCTAssertEqual(ActionPermissionReason.accessibilityWindowing, .accessibilityWindowing)
-    XCTAssertEqual(
-      ActionPermissionSet(primary: [.accessibility], fallback: []).primary,
-      [.accessibility]
-    )
-    XCTAssertEqual(
-      ActionPermissionHint(permission: .accessibility, reason: .accessibility).reason,
-      .accessibility
-    )
     XCTAssertEqual(ActionErrorCode.permissionDenied, actionError.code)
     XCTAssertEqual(ActionResult.skipped(skipReason), .skipped(.noFocusedWindow))
     XCTAssertEqual(result, .failure(actionError))
@@ -223,15 +126,6 @@ final class DesktopActionsPublicAPITests: XCTestCase {
     try assertCodableHashableSendable(ActionKindCapabilities.self, ActionKind.openURL.capabilities)
     try assertCodableHashableSendable(ActionExecutionReport.self, outcome)
     try assertCodableHashableSendable(ActionPermission.self, ActionPermission.accessibility)
-    try assertCodableHashableSendable(
-      ActionPermissionHint.self,
-      ActionPermissionHint(permission: .accessibility, reason: .accessibility)
-    )
-    try assertCodableHashableSendable(ActionPermissionReason.self, .accessibilityWindowing)
-    try assertCodableHashableSendable(
-      ActionPermissionSet.self,
-      ActionPermissionSet(primary: [.accessibility], fallback: [.screenRecording])
-    )
     try assertCodableHashableSendable(ActionResult.self, result)
     try assertCodableHashableSendable(ActionRetryBehavior.self, ActionRetryBehavior.safe)
     try assertCodableHashableSendable(ActionSkipReason.self, skipReason)

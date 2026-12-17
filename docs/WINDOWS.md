@@ -6,9 +6,9 @@ See the [SDK overview](../README.md) for package installation,
 
 ## Windows execution
 
-Inspect Windows instructions without live effects using Swift
-`ActionRequest.plan(for: .windows)`. It returns Rust-selected instructions
-and fallback roles, without querying OS state or opening a native worker.
+Use `desktop_actions::Plan::for_action(&action, Platform::Windows)` to inspect
+Windows instructions and fallback roles without querying OS state or opening a
+native worker.
 
 On Windows 11, Show Desktop uses the documented
 [`IShellDispatch4::ToggleDesktop`](https://learn.microsoft.com/en-us/windows/win32/shell/ishelldispatch4-toggledesktop)
@@ -98,8 +98,8 @@ arguments. Native worker acknowledgement may wait for a foreign window or shell
 extension.
 
 Hosts retain draft input for editing. Request construction and codecs normalize
-text and placement values in Rust. Swift direct enum cases can retain raw text until
-a coding or execution boundary; persisted requests use canonical values. Executable
+text and placement values in Rust. Swift convenience constructors can retain raw
+text until a coding or execution boundary. Persisted requests use canonical values. Executable
 URL validation uses the shared Rust URL parser before either platform performs a workspace effect.
 Directly decoded/custom native plans pass through the same executable-value boundary.
 The Windows desktop fixture uses owned processes, folder windows and a unique

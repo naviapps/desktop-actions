@@ -13,7 +13,7 @@ coverage belongs to its recorded source, platform and test conditions.
   physical shortcut parser, execution plans, permission metadata, result codecs/reduction and bounded execution state.
 - `crates/ffi`: owned C JSON results, execution handles and macOS keyboard,
   workspace, application, window and subprocess adapters.
-- `Sources`: Swift action values, planning and host-configured scheduling.
+- `Sources`: Swift action values, codecs, draft evaluation and host-configured scheduling.
 - `crates/windows`: the native Windows adapter.
 - `Artifacts`: SwiftPM native frameworks and their build receipt.
 - `fixtures`: standalone SDK consumers and SDK-specific distribution checks.
@@ -44,10 +44,10 @@ Check out the desired DesktopActions revision in a sibling directory. Install th
 `mise run prepare-native` in the SDK checkout. This builds the universal
 DesktopActions framework and prepares WindowManagement at the revision in `Cargo.lock`.
 
-Use a local SwiftPM dependency to select `DesktopActions` for action values and
-planning. For native effects, select the `CDesktopActions` product and import
-the generated C interface directly. This example uses `Sources/ActionClient/main.swift`
-as its entry point.
+Use a local SwiftPM dependency to select `DesktopActions` for action values,
+codecs and scheduling. For plan inspection and native effects, select the
+`CDesktopActions` product and import the generated C interface directly. This
+example uses `Sources/ActionClient/main.swift` as its entry point.
 
 ```swift
 // swift-tools-version: 6.3
@@ -182,26 +182,23 @@ with the target platform's key code. Copy each
 
 ## Inspect an action
 
-After installing the Swift package, construct and validate a request without native effects:
+Use the Swift package to construct a request, check adapter availability and
+round-trip the saved payload.
 
 ```swift
 import DesktopActions
 
 let action = ActionRequest.openURL("https://example.com")
 let supportedOnMacOS = action.kind.supportedPlatforms.contains(.macOS)
-let windowsPlan = action.plan(for: .windows)
-let isExecutable = windowsPlan.isExecutable
-let permissionHints = windowsPlan.permissionHints
 let saved = try ActionCodec.encode(action)
 let restored = try ActionCodec.decode(saved)
 ```
 
-Swift `ActionRequest.plan(for:)` inspects either adapter,
-including its ordered instructions, fallback roles and permission metadata. Preflight
-does not query permissions, discover installed targets or execute the request.
-`ActionPreflight.inspectKind(_:on:)` previews availability and privacy requirements
-before the host collects input.
-Plan an actual request to validate its input and inspect its instructions.
+Use `desktop_actions_inspect` in the [C interface](#c) or `Plan::for_kind` and
+`Plan::for_action` in [Rust](#rust) to inspect the selected adapter. A kind preview
+uses catalog input to describe availability and permission requirements. Inspect an
+actual request to check its input and read its ordered instructions, fallback roles
+and permission metadata.
 
 For live macOS execution, use the [C interface](#c).
 For live Windows execution, see the [Windows guide](docs/WINDOWS.md).
@@ -339,7 +336,7 @@ packages use the MIT terms from the [upstream license text](https://github.com/m
 The independent clients use injected desktop effects.
 
 - `mise run test-consumer` imports the Swift and C products and checks
-  codecs, validation, platform planning, bounded scheduling and C ABI agreement.
+  codecs, draft evaluation, adapter availability, bounded scheduling and C ABI agreement.
 - `mise run sdk-tooling -- rust-c-consumers --language c` runs placement and
   Accessibility assertions against the copied framework, public header and
   retained notices. Prepare it first with `mise run sdk-tooling -- xcframework --ensure`.

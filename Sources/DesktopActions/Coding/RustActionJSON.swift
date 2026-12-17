@@ -68,22 +68,6 @@ enum RustActionJSON {
       desktop_actions_input_metadata_normalize(bytes, count, kind.rawValue)
     }
   }
-  static func inspect<T: Decodable>(
-    _ type: T.Type, _ data: Data, for platform: ActionPlatform, mode: UInt32
-  ) throws -> T {
-    try decode(type, from: data) { bytes, count in
-      desktop_actions_inspect(bytes, count, platform.nativeValue, mode)
-    }
-  }
-
-  static func isExecutable(_ data: Data, on platform: ActionPlatform) -> Bool {
-    guard desktop_actions_abi_version() == DESKTOP_ACTIONS_ABI_VERSION else { return false }
-    return data.withUnsafeBytes { bytes in
-      desktop_actions_action_is_executable(
-        bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count, platform.nativeValue) != 0
-    }
-  }
-
   /// Lends immutable input only for this call and copies the returned native bytes.
   static func withInput(
     _ data: Data, _ operation: (UnsafePointer<UInt8>?, Int) -> OpaquePointer?
@@ -137,14 +121,5 @@ enum RustActionJSON {
         String(decoding: UnsafeBufferPointer(start: pointer, count: view.length), as: UTF8.self))
     }
     return try read(pointer, view.length)
-  }
-}
-
-extension ActionPlatform {
-  fileprivate var nativeValue: UInt32 {
-    switch self {
-    case .macOS: 0
-    case .windows: 1
-    }
   }
 }

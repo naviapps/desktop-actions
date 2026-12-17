@@ -1,4 +1,3 @@
-import Carbon
 import DesktopActions
 import Foundation
 import XCTest
@@ -84,7 +83,7 @@ final class ActionTextInputKindTests: XCTestCase {
     XCTAssertTrue(keyboard.evaluate("cmd+k").canConfirm)
   }
 
-  func testBareReturnSymbolConfirmsAndKeepsTheCommandReturnKey() throws {
+  func testBareReturnSymbolConfirmsAndRoundTrips() throws {
     let keyboard = try XCTUnwrap(ActionTextInputKind(kind: .keyboardShortcut))
     let bare = "⌘\u{21A9}"
     let evaluation = keyboard.evaluate(" \(bare) \n")
@@ -97,12 +96,5 @@ final class ActionTextInputKindTests: XCTestCase {
     let action = try XCTUnwrap(keyboard.makeAction(input: evaluation.confirmedValue))
     let restored = try JSONDecoder().decode(ActionRequest.self, from: JSONEncoder().encode(action))
     XCTAssertEqual(restored, .keyboardShortcut(bare))
-    XCTAssertTrue(ActionPreflight.isExecutable(restored))
-    for shortcut in [bare, "⌘\u{21A9}\u{FE0E}", "cmd+return"] {
-      let plan = ActionPreflight.plan(for: .keyboardShortcut(shortcut))
-      XCTAssertEqual(
-        plan.steps.map(\.method),
-        [.keyEvent(virtualKeyCode: UInt16(kVK_Return), modifiers: .command)])
-    }
   }
 }

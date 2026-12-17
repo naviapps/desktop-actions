@@ -38,26 +38,17 @@ struct DesktopActionsConsumer {
     try require(
       validationRequests?.map { $0["input"] } == ["https://example.com", " "],
       "Batch validation input did not preserve raw string values")
-    let macOSPlan = action.plan(for: .macOS)
-    try require(macOSPlan.isExecutable, "The URL request has no executable plan")
-    try require(macOSPlan.permissionRequirements.isEmpty, "URL plan invented a privacy requirement")
-    let placementPreview = ActionPreflight.inspectKind(.windowPlacement)
     try require(
-      placementPreview.permissionHints.first?.reason == .accessibilityWindowing,
-      "Catalog preview needs to expose placement permissions before input")
-    let windows = ActionRequest.lockScreen.plan(for: .windows)
-    try require(windows.platform == .windows && windows.isExecutable, "Windows plan unavailable")
-    try require(windows.steps.first?.method == .lockSession, "Windows instruction unavailable")
-    try require(windows.permissionRequirements.isEmpty, "Windows plan claimed macOS permissions")
+      action.kind.supportedPlatforms.contains(.macOS), "The URL action is unavailable on macOS")
     let composedPath = ActionRequest.openFolder("/tmp/caf\u{E9}")
     let decomposedPath = ActionRequest.openFolder("/tmp/cafe\u{301}")
     try require(
-      Set([composedPath, decomposedPath]).count == 2
-        && Set([composedPath.plan(for: .macOS), decomposedPath.plan(for: .macOS)]).count == 2,
+      Set([composedPath, decomposedPath]).count == 2,
       "Value equality merged different UTF-8 folder paths")
+    let invalidShortcut = ActionTextInputKind(kind: .keyboardShortcut)?.evaluate("cmd+unknown-key")
     try require(
-      !ActionPreflight.isExecutable(.keyboardShortcut("cmd+unknown-key")),
-      "Preflight accepted an invalid physical shortcut")
+      invalidShortcut?.issue == .invalidKeyboardShortcut && invalidShortcut?.canConfirm == false,
+      "Draft evaluation accepted an invalid physical shortcut")
 
     do {
       _ = try ActionCodec.decode(Data(#"{"version":999}"#.utf8))

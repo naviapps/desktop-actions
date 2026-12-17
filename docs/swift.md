@@ -1,12 +1,12 @@
-# Swift action model and planning
+# Swift action model and scheduling
 
-Describe desktop actions, inspect native plans and permission requirements, and serialize action payloads without
-running live system integrations.
+Describe desktop actions, evaluate drafts, serialize payloads and schedule
+operations supplied by the host.
 
 ## Overview
 
-`DesktopActions` projects the shared Rust model into Swift. Use it when a host app needs to store,
-decode, and inspect actions before deciding whether to execute them.
+`DesktopActions` projects the shared Rust model into Swift. Use it when a host app
+needs to display the action catalog, validate input and persist requests.
 
 The core target includes:
 
@@ -18,10 +18,10 @@ The core target includes:
 - `ActionPlatform` and `ActionKind.supportedPlatforms` for Rust-derived adapter availability
 - `ActionCodec` for versioned JSON action envelopes
 - `ActionResultCodec` for strict original-byte execution-report JSON
-- `ActionPlan` and `ActionPreflight` for inspecting instructions, permission requirements and hints
 - `ActionRunner` for host-configured deadlines and bounded worker lifetimes
 - `ActionResult`, `ActionError`, `ActionAttempt`, and `ActionExecutionReport` for execution
   reporting
+- `ActionPermission` for identifying a permission in execution diagnostics
 
 Windowing actions carry `WindowPlacementRequest` and `WindowMoveRequest` values from
 the separate `WindowManagement` module. Import that module when constructing those
@@ -36,7 +36,9 @@ Reusable window request values and geometry
 belong to the separate WindowManagement Rust core. The Swift facade supplies Codable
 projections and scheduling for explicit host callbacks.
 
-For live macOS effects, use the [C interface](../README.md#c).
+Use the [C and Rust inspection APIs](../README.md#inspect-an-action) for native
+plans and permission requirements. Use the [C interface](../README.md#c) for
+live macOS effects.
 Hosts own permission policy and persistence.
 
 Use `ActionKind` when building a picker or command catalog before input is available:
@@ -53,7 +55,6 @@ let exampleInput = inputDescriptor.exampleInput
 let requiresInput = inputDescriptor.requiresInput
 let capabilities = kind.capabilities
 let supportedOnWindows = kind.supportedPlatforms.contains(.windows)
-let permissionHints = ActionPreflight.inspectKind(kind).permissionHints
 ```
 
 When hosts create custom input metadata, `ActionInputParameter` returns `nil`
@@ -108,61 +109,23 @@ positions. Windows supports F1–F24 but has no Fn plan, including `fn+f11`; a c
 containing an unsupported shortcut is rejected as a whole. Return accepts `return`,
 `enter`, bare `↩` (U+21A9) and `↩︎` (U+21A9 U+FE0E).
 
-The plan describes dedicated macOS editing actions with `macosEditingKey`. The
-native adapter resolves that letter in the current input layout at dispatch.
-Explicit shortcuts compile to a physical `keyEvent` on macOS or a
-`windowsPhysicalKey` with a USB HID usage. Windows Select All and Find use Ctrl+A and Ctrl+F through
-its virtual-key route; the target application decides how to handle Find. Consumer
-controls use Rust's separate `SystemKey` mapping: macOS NX events and Windows media
-virtual keys. Unavailable brightness mappings are explicit. Constructing an event does
-not prove that audio or display hardware handles it.
+The macOS adapter resolves the letter for dedicated editing actions in the
+current input layout at dispatch. Explicit shortcuts use an ANSI key code on
+macOS and a USB HID usage on Windows. Windows Select All and Find send the
+virtual key combinations Ctrl+A and Ctrl+F. The target application decides how
+to handle Find. Consumer controls use Rust's separate `SystemKey` mapping for
+macOS NX events and Windows media virtual keys. Unavailable brightness mappings
+are explicit. Constructing an event does not prove that audio or display
+hardware handles it.
 
-Hosts can validate shortcut input with
-`ActionPreflight.isValidKeyboardShortcut(_:)` before saving or importing it.
-The single-argument overload uses the macOS ANSI mapping. Pass an explicit platform
-to inspect another adapter's key vocabulary. Rust parses physical shortcut
-strings during validation and plan construction. Native dispatch uses the
-prepared instruction. Saved requests retain their shortcut strings.
-
-## Preflight
-
-Use `ActionRequest.plan(for:)` to read the Rust plan for an explicit platform.
-`ActionStep.method` projects each instruction into a typed value, including
-shared window request types.
-Plans, steps and permission hints compare by value. Instruction order and fallback
-roles participate in comparison, and a screen-capture instruction owns its ordered
-argument values. Text compares by its exact UTF-8 spelling so distinct paths and
-names stay distinct in sets and dictionary keys.
-Empty steps mean no platform plan. Invalid input becomes a
-failure instruction before native lookup. Windows plans have empty macOS privacy
-requirements, and native key codes belong to their plan's platform. The
-single-argument `ActionPreflight.isExecutable` uses the macOS adapter. Pass a platform
-to validate its plan without querying permissions or discovering targets.
-
-Hosts that validate several requests in their own Rust boundary can encode
-`requests.map(\.validationInput)` and validate the bare requests there. The
-projection retains unnormalized string inputs so the validator can report invalid
-requests. Use `ActionCodec` for saved actions.
-
-```swift
-import DesktopActions
-
-let windows = ActionRequest.lockScreen.plan(for: .windows)
-let instruction = windows.steps.first?.method
-let canPlan = windows.isExecutable
-```
+Create an `ActionTextInputKind` for `.keyboardShortcut` and call `evaluate` with
+the draft and target platform. Saved requests retain their shortcut strings.
 
 ## Results
 
 Use `ActionResultCodec` for original-byte errors, results, attempts and reports.
 `ActionAttempt.durationSeconds` retains the wire value. Its `duration` view
 rounds to the nearest attosecond.
-
-## Previewing an Action Kind
-
-Use `ActionPreflight.inspectKind(_:on:)` to inspect a kind's availability and
-privacy requirements for the selected platform before collecting input.
-Plan the actual request to check its input and inspect its instructions.
 
 ## Bounded Execution
 
@@ -207,8 +170,13 @@ Swift `ActionRequest` and `ActionInput` compare and hash text by exact UTF-8 byt
 Its direct initializer and convenience constructors keep draft inputs, including
 raw whitespace, in identity. Use the kind's `makeAction` methods to validate a
 draft before storing it. The `input` property normalizes its value.
-Coding and planning also check that the input matches the kind. To inspect an input, match `request.kind` and
-`request.rawInput`.
+The codec checks that the input matches the kind. To inspect an input, match
+`request.kind` and `request.rawInput`.
+
+Hosts that validate several requests in their own Rust boundary can encode
+`requests.map(\.validationInput)` and validate the bare requests there. The
+projection retains unnormalized string inputs so the validator can report invalid
+requests. Use `ActionCodec` for saved actions.
 
 ## Windowing
 

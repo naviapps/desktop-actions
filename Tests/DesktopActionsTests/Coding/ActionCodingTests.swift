@@ -68,7 +68,7 @@ final class ActionCodingTests: XCTestCase {
     }
   }
 
-  func testCodingAndPlanningRejectInvalidDraftInput() {
+  func testEncodingRejectsInvalidDraftInput() {
     let drafts: [ActionRequest] = [
       .init(kind: .copy, rawInput: .string("unexpected input")),
       .init(kind: .openURL),
@@ -76,12 +76,6 @@ final class ActionCodingTests: XCTestCase {
     ]
     for draft in drafts {
       XCTAssertThrowsError(try ActionCodec.encode(draft))
-      for platform in [ActionPlatform.macOS, .windows] {
-        XCTAssertFalse(ActionPreflight.isExecutable(draft, on: platform))
-        guard case .invalidInput = draft.plan(for: platform).steps.first?.method else {
-          return XCTFail("Expected an invalid input instruction for \(draft.kind)")
-        }
-      }
     }
   }
 
@@ -99,8 +93,6 @@ final class ActionCodingTests: XCTestCase {
 
     let normalized = try ActionCodec.decodeRequest(JSONEncoder().encode(valid.validationInput))
     XCTAssertEqual(normalized, .openURL("https://example.com"))
-    XCTAssertTrue(ActionPreflight.isExecutable(valid))
-    XCTAssertFalse(ActionPreflight.isExecutable(blank))
     XCTAssertThrowsError(
       try ActionCodec.decodeRequest(JSONEncoder().encode(blank.validationInput)))
   }
@@ -117,8 +109,18 @@ final class ActionCodingTests: XCTestCase {
       let input = try encoder.encode(action.validationInput)
       XCTAssertEqual(input, try encoder.encode(action))
       XCTAssertEqual(try ActionCodec.decodeRequest(input), action)
-      XCTAssertTrue(ActionPreflight.isExecutable(action))
     }
+  }
+
+  func testDistinctURLPathsSurviveCoding() throws {
+    let composed = ActionRequest.openURL("https://example.invalid/caf\u{00E9}")
+    let decomposed = ActionRequest.openURL("https://example.invalid/cafe\u{0301}")
+    let first = try ActionCodec.decode(ActionCodec.encode(composed))
+    let second = try ActionCodec.decode(ActionCodec.encode(decomposed))
+
+    XCTAssertEqual(first, composed)
+    XCTAssertEqual(second, decomposed)
+    XCTAssertNotEqual(first, second)
   }
 
   func testDecodesTrimmedStringInput() throws {

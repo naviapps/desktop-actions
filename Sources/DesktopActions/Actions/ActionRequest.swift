@@ -4,7 +4,7 @@ import WindowManagement
 ///
 /// Use ``ActionKind`` for catalog surfaces, and its `makeAction` methods to
 /// construct validated requests. Direct construction preserves drafts and their
-/// exact UTF-8 identity. Coding and planning validate through Rust.
+/// exact UTF-8 identity. The action codec validates through Rust.
 public struct ActionRequest: Codable, Hashable, Sendable {
   public let kind: ActionKind
 
@@ -19,12 +19,6 @@ public struct ActionRequest: Codable, Hashable, Sendable {
 
   /// The normalized input, or `nil` for missing or blank input.
   public var input: ActionInput? { rawInput?.normalized }
-
-  /// Inspects Rust instructions and permission metadata without discovering targets,
-  /// querying permissions, or executing native effects.
-  public func plan(for platform: ActionPlatform) -> ActionPlan {
-    RustActionPlanning.plan(for: self, on: platform)
-  }
 }
 
 extension ActionRequest {

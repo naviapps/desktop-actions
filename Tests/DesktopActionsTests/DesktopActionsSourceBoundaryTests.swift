@@ -18,10 +18,6 @@ final class DesktopActionsSourceBoundaryTests: XCTestCase {
       "ActionAttempt is an executor observation record; hosts should inspect and decode it, not fabricate execution attempts."
     )
     XCTAssertFalse(
-      containsPublicInitializer(withParameterLabels: ["step"], in: attemptSource),
-      "ActionAttempt is an executor observation record; ActionStep construction stays package-owned."
-    )
-    XCTAssertFalse(
       containsPublicInitializer(withParameterLabels: ["attempts"], in: outcomeSource),
       "ActionExecutionReport attempts should be decoded from validated execution payloads."
     )
@@ -53,18 +49,6 @@ final class DesktopActionsSourceBoundaryTests: XCTestCase {
     }
   }
 
-  func testPlanningInternalsDoNotExposePublicDeclarations() throws {
-    let sourceFiles = try swiftSourceFiles(under: "Sources/DesktopActions/Planning")
-
-    XCTAssertFalse(sourceFiles.isEmpty)
-    for sourceFile in sourceFiles {
-      XCTAssertFalse(
-        containsPublicOrOpenDeclaration(in: sourceFile.source),
-        "\(sourceFile.relativePath) exposes public API from an internal source tree."
-      )
-    }
-  }
-
   private func swiftSourceFiles(under relativeRoot: String) throws -> [SourceFile] {
     let root = Self.repositoryRoot().appendingPathComponent(relativeRoot)
     let urls =
@@ -86,16 +70,6 @@ final class DesktopActionsSourceBoundaryTests: XCTestCase {
         )
       }
       .sorted { $0.relativePath < $1.relativePath }
-  }
-
-  private func containsPublicOrOpenDeclaration(in source: String) -> Bool {
-    source.split(separator: "\n").contains { line in
-      line.range(
-        of:
-          #"^\s*(?:@[\w.]+(?:\([^)]*\))?\s*)*(?:public|open)\s+(?:actor|class|enum|extension|final\s+class|func|import|init|let|protocol|struct|subscript|typealias|var)\b"#,
-        options: .regularExpression
-      ) != nil
-    }
   }
 
   private func containsPublicInitializer(
