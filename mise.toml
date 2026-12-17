@@ -12,7 +12,6 @@ dprint = "0.65.0"
 jactionlint = "2.6.0"
 uv = "0.13.10"
 "github:bnjbvr/cargo-machete" = { version = "0.10.1", platforms.windows-arm64.asset_pattern = "*-x86_64-pc-windows-msvc.tar.gz" }
-"cargo:cbindgen" = "0.29.4"
 
 [tasks.sdk-tooling]
 description = "Run the shared SDK development and distribution checks"
@@ -33,21 +32,13 @@ run = [
   "cargo test --workspace --locked --offline",
 ]
 
-[tasks.prepare-native]
-description = "Prepare the macOS framework"
-run = [{ task = "sdk-tooling", args = ["xcframework", "--ensure"] }]
-
-[tasks.check-bindings]
-description = "Lint the SDK and verify its generated C header"
-depends = ["prepare-native"]
-run = [
-  { task = "sdk-tooling", args = ["quality", "check"] },
-  { task = "sdk-tooling", args = ["c-headers", "check"] },
-]
+[tasks.check-quality]
+description = "Check source formatting, dependencies and workflows"
+run = [{ task = "sdk-tooling", args = ["quality", "check"] }]
 
 [tasks.check]
-description = "Run the Rust and C binding checks"
-depends = ["check-source", "check-bindings"]
+description = "Run Rust source checks and shared linting"
+depends = ["check-source", "check-quality"]
 
 [tasks.check-distribution]
 description = "Run the macOS distribution plan"

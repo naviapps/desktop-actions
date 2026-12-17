@@ -52,3 +52,12 @@ window-management.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+objc2-app-kit = { version = "=0.3.2", default-features = false, features = [
+  "NSRunningApplication",
+] }
+objc2-core-foundation = { version = "=0.3.2", default-features = false, features = [
+  "CFDate",
+  "CFRunLoop",
+] }

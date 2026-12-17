@@ -1,4 +1,4 @@
-//! Native macOS desktop-action workers shared by Rust and C consumers.
+//! Native macOS desktop-action workers for Rust hosts.
 
 mod launch;
 #[cfg(target_os = "macos")]

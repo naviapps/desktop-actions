@@ -14,8 +14,6 @@ const KEY_ACTION_DOWN: u16 = 0;
 const COMMAND: u32 = 1;
 const SHIFT: u32 = 2;
 
-#[allow(unused_doc_comments)]
-/// cbindgen:ignore
 #[link(name = "Carbon", kind = "framework")]
 unsafe extern "C" {
     fn TISCopyCurrentKeyboardInputSource() -> *mut CFType;
@@ -26,8 +24,6 @@ unsafe extern "C" {
     static kTISPropertyUnicodeKeyLayoutData: &'static CFString;
 }
 
-#[allow(unused_doc_comments)]
-/// cbindgen:ignore
 #[link(name = "CoreServices", kind = "framework")]
 unsafe extern "C" {
     fn UCKeyTranslate(

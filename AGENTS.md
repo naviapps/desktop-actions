@@ -7,8 +7,11 @@ Use Git on main. Preserve published commits and pinned dependencies; keep unfini
 Use Git commit revisions for SDK development. Create version tags and releases
 only when explicitly requested for distribution.
 
-macOS consumers link the CDesktopActions framework after preparation with `mise run prepare-native`. Keep generated frameworks untracked and maintain their provenance and runtime notices. Keep C ownership explicit and copy foreign views before invoking host callbacks. Test OS effects only in owned isolated fixtures and report actual runtime coverage separately from compilation.
+Consumers pin the Rust crates to a published Git revision. Test OS effects in
+owned isolated fixtures and report actual runtime coverage separately from
+compilation.
 
-Rust source checks use the pinned Rust toolchain directly. Binding and distribution checks use pinned public SDK Tooling and SDK-owned fixtures. Run native desktop acceptance on an owned worker.
+Rust source checks use the pinned Rust toolchain directly. Quality and distribution
+checks use pinned public SDK Tooling and SDK-owned fixtures.
 
 Use English documentation/comments. Use GitHub-hosted CI without private dependency credentials. Human QA/data and existing VM/security/sharing settings are protected. Read README.md and the relevant platform guide before changing a public contract. Contributor commands and validation live in README.md#development-and-validation.

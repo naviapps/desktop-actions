@@ -1,30 +1,16 @@
 [tooling]
 revision = "99c117a687697144291906af1a136a8b9752e6d0"
 
-[[native.artifacts]]
-id = "sdk"
-symbol_prefix = "desktop_actions_"
-minimum_macos = "26.0"
-
 [checks.rust_c]
 git_url = "https://github.com/naviapps/desktop-actions.git"
 rust_packages = ["desktop-actions", "desktop-actions-macos"]
 rust_git_dependencies = ["desktop-applications", "window-management"]
 
-[checks.rust_c.c]
-framework = "Artifacts/CDesktopActions.xcframework/macos-arm64_x86_64/CDesktopActions.framework"
-header = "desktop_actions.h"
-
-[checks.bindings]
-abi_fixture = "crates/ffi/tests/c/abi.c"
-
 [distribution.macos]
 commands = [
-  ["rustup", "target", "add", "aarch64-apple-darwin", "x86_64-apple-darwin"],
   ["cargo", "fetch", "--locked"],
-  ["sdk-tooling", "xcframework", "--ensure"],
   ["python", "-m", "unittest", "discover", "-s", "distribution/tests", "-v"],
-  ["sdk-tooling", "rust-c-consumers", "--git-dependencies-from-lock"],
+  ["sdk-tooling", "rust-c-consumers", "--language", "rust", "--git-dependencies-from-lock"],
 ]
 
 [distribution.windows]

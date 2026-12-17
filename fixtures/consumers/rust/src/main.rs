@@ -86,7 +86,47 @@ fn main() {
         ActionResult::Failure { error } if error.spec().code == ErrorCode::InvalidInput
     ));
 
+    #[cfg(target_os = "macos")]
+    check_guarded_editing_dispatch();
+
     println!(
         "Standalone Rust Git DesktopActions consumer passed planning and typed run reporting."
     );
+}
+
+#[cfg(target_os = "macos")]
+fn check_guarded_editing_dispatch() {
+    use desktop_actions::MacosPrerequisite;
+    use desktop_actions_macos::DispatchError;
+    use std::cell::Cell;
+
+    let run = ActionRun::from_draft(br#"{"kind":"action.editing.copy"}"#, Platform::Macos);
+    let step = run.advance(0, AdvanceOutcome::Begin).unwrap().unwrap();
+    assert_eq!(step.dispatch, Dispatch::Editing);
+    assert_eq!(
+        step.prerequisites,
+        [Some(MacosPrerequisite::SyntheticKeyEvents), None, None]
+    );
+    assert_eq!(
+        run.perform_step(step.id, None, |_, _| {}),
+        Err(DispatchError::InvalidStep)
+    );
+
+    let checked = Cell::new(false);
+    let cancel = || {
+        checked.set(true);
+        false
+    };
+    run.perform_step(step.id, Some(&cancel), |_, _| {}).unwrap();
+    assert!(checked.get());
+    assert!(
+        run.advance(step.id, AdvanceOutcome::Commit)
+            .unwrap()
+            .is_none()
+    );
+    let report = run.report().unwrap();
+    assert!(matches!(
+        report.outcome.final_result(),
+        ActionResult::Failure { error } if error.spec().code == ErrorCode::InternalError
+    ));
 }
