@@ -180,28 +180,6 @@ fn listing_accepts_exact_output_limit_and_discards_output_on_overflow() {
 }
 
 #[test]
-fn listing_deadline_applies_even_after_stdout_closes() {
-    for before_sleep in ["", "exec 1>&-"] {
-        let fixture = Fixture::new();
-        let executable = fixture.executable(&format!(
-            "{before_sleep}\n: > \"$0.ready\"\nexec /bin/sleep 10"
-        ));
-        let start = Instant::now();
-        assert_eq!(
-            list(
-                &Control::new().unwrap(),
-                &executable,
-                256,
-                Duration::from_millis(500),
-            ),
-            Outcome::from(Status::TimedOut)
-        );
-        assert!(fixture.0.join("fixture.ready").is_file());
-        assert!(start.elapsed() < Duration::from_secs(3));
-    }
-}
-
-#[test]
 fn cancellation_before_listing_does_not_launch_the_executable() {
     let fixture = Fixture::new();
     let executable = fixture.executable(r#": > "$0.ready""#);

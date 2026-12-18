@@ -310,13 +310,14 @@ fn cvt(value: i32) -> io::Result<i32> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Capture, Control, Request, Status, apple_script_number};
+    use super::{Capture, Child, Control, Request, Status, apple_script_number};
     use std::{
         fs::File,
+        io,
         os::fd::{AsRawFd, FromRawFd, OwnedFd},
         sync::mpsc,
         thread,
-        time::Duration,
+        time::{Duration, Instant},
     };
 
     #[test]
@@ -423,6 +424,37 @@ mod tests {
             scope.spawn(test_descriptor);
             test_descriptor();
         });
+    }
+
+    #[test]
+    fn a_live_child_respects_the_deadline_even_after_its_capture_closes() {
+        let timeout = Duration::from_millis(50);
+        let request = Request::shortcuts("/bin/sleep", 32, timeout);
+        for capture_open in [true, false] {
+            let control = Control::new().unwrap();
+            let (mut child, pipe) = Child::spawn(
+                "/bin/sleep",
+                &["5".into()],
+                capture_open.then_some(libc::STDOUT_FILENO),
+            )
+            .unwrap();
+            let pipe = pipe.unwrap_or_else(|| {
+                // Start with EOF while the owned process is still running.
+                let (reader, writer) = io::pipe().unwrap();
+                drop(writer);
+                reader
+            });
+            let start = Instant::now();
+            let result = control
+                .collect(&mut child, Some(pipe), &request, Some(start + timeout))
+                .unwrap();
+            assert_eq!(
+                result,
+                Status::TimedOut.into(),
+                "capture open: {capture_open}"
+            );
+            assert!(start.elapsed() < Duration::from_secs(3));
+        }
     }
 
     #[test]
