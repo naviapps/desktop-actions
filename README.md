@@ -264,12 +264,12 @@ checks the Rust workspace on macOS 26 and Windows x64.
 
 ### Consumer installation check
 
-Fetch the locked dependencies, then use SDK Tooling to build the installed
-Rust consumer and verify its resolved Git dependencies in separate mirrors.
+On macOS, run the distribution plan to prepare the locked dependencies, build
+the installed Rust consumer and verify its resolved Git dependencies in
+separate mirrors.
 
 ```sh
-mise exec -- cargo fetch --locked
-mise run sdk-tooling -- rust-c-consumers --language rust --git-dependencies-from-lock
+mise run check-distribution
 ```
 
 Run the check from a clean committed checkout. Shallow producer checkouts also
@@ -305,9 +305,6 @@ public Git mirrors.
 The Windows job runs the Rust workspace checks and builds the x64 Rust desktop
 fixture. See the [Windows acceptance guide](docs/WINDOWS.md#windows-ci-and-owned-acceptance)
 for live desktop checks on an owned worker.
-
-Run the macOS distribution plan locally on a clean commit with
-`mise run check-distribution`.
 
 ### Documentation and static checks
 

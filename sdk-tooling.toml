@@ -1,5 +1,5 @@
 [tooling]
-revision = "003c292c55d9a5e4afc73a4c546539eaada33266"
+revision = "2437dc34ff20d711d1b5aa6fad6d2220e355d565"
 
 [checks.rust_c]
 git_url = "https://github.com/naviapps/desktop-actions.git"
@@ -31,11 +31,25 @@ git_dependencies = [
 [distribution.macos]
 commands = [
   ["cargo", "fetch", "--locked"],
+  [
+    "cargo",
+    "fetch",
+    "--locked",
+    "--manifest-path",
+    "{tooling-rust}/crates/cargo-registry/Cargo.toml",
+  ],
   ["sdk-tooling", "rust-c-consumers", "--language", "rust", "--git-dependencies-from-lock"],
 ]
 
 [distribution.windows]
 commands = [
   ["rustup", "install", "--no-self-update"],
+  [
+    "cargo",
+    "fetch",
+    "--locked",
+    "--manifest-path",
+    "{tooling-rust}/crates/cargo-registry/Cargo.toml",
+  ],
   ["sdk-tooling", "windows-rust"],
 ]
