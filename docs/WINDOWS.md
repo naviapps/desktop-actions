@@ -77,10 +77,17 @@ release is reported explicitly. State/focus checks are best effort and cannot ma
 input atomic with another application's privilege or foreground changes. Successful
 insertion is not a claim that a target application performed the intended command.
 
-Rust hosts that capture a target before queuing execution can use
+Rust hosts can use `ForegroundTarget::capture()` before queuing execution. Use
+`ForegroundTarget::capture_for_process(pid)` when a preceding native event supplies
+an expected foreground process ID. Capture requires a live process with an executable
+identifier and the same foreground window before and after the process lookup.
+`ForegroundTarget::executable()` gives hosts the captured executable path for rule
+selection. Queue the target and call its `execute` method to apply an action.
+
+Hosts with their own snapshots can use
 `desktop_actions_windows::execute_for_target(action, cancelled, application, window)`.
-The application snapshot must include its nonzero process creation token and executable
-identifier, and its PID must match the captured `WindowIdentity`. The executor checks
+The snapshot must include its nonzero process creation token and executable identifier,
+and its PID must match the captured `WindowIdentity`. Both entry points check
 the exact foreground HWND, PID and thread together with the recorded process creation
 and executable identity before native effects, including after its input-lock and shell
 worker waits. Window operations use that captured identity. A changed or incomplete

@@ -20,13 +20,17 @@ pub(crate) fn validate_application(
     validate_target(expected, actual)
 }
 
-/// Read the process behind an observed window and confirm the same window after
-/// the process lookup. An incomplete identity never becomes a captured target.
+/// Check the expected owner before looking up the process, then confirm the same
+/// window after the lookup. An incomplete identity never becomes a captured target.
 pub(crate) fn capture_application(
     window_process: u32,
+    expected_process: Option<u32>,
     query_application: impl FnOnce(u32) -> Option<ApplicationSnapshot>,
     window_matches: impl FnOnce() -> bool,
 ) -> Option<ApplicationSnapshot> {
+    if expected_process.is_some_and(|process| process != window_process) {
+        return None;
+    }
     let application = query_application(window_process)?;
     validate_application(&application, &application, window_process).ok()?;
     window_matches().then_some(application)
@@ -109,6 +113,7 @@ mod tests {
         let queried_process = std::cell::Cell::new(false);
         let captured = capture_application(
             expected.identity.process_id,
+            Some(expected.identity.process_id),
             |pid| {
                 assert_eq!(pid, expected.identity.process_id);
                 queried_process.set(true);
@@ -118,11 +123,24 @@ mod tests {
         )
         .unwrap();
         assert_eq!(captured.identity, expected.identity);
-        assert!(capture_application(42, |_| Some(expected.clone()), || false).is_none());
-        assert!(capture_application(42, |_| None, || true).is_none());
-        assert!(capture_application(43, |_| Some(expected.clone()), || true).is_none());
+        assert!(capture_application(42, None, |_| Some(expected.clone()), || false).is_none());
+        assert!(capture_application(42, None, |_| None, || true).is_none());
+        assert!(capture_application(43, None, |_| Some(expected.clone()), || true).is_none());
         let mut incomplete = expected;
         incomplete.identity.start_time = 0;
-        assert!(capture_application(42, |_| Some(incomplete), || true).is_none());
+        assert!(capture_application(42, None, |_| Some(incomplete), || true).is_none());
+    }
+
+    #[test]
+    fn capture_rejects_an_unexpected_foreground_process_before_lookup() {
+        assert!(
+            capture_application(
+                42,
+                Some(43),
+                |_| panic!("unexpected foreground process was queried"),
+                || panic!("unexpected foreground window was rechecked"),
+            )
+            .is_none()
+        );
     }
 }

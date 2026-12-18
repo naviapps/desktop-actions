@@ -129,9 +129,20 @@ pub struct ForegroundTarget {
 impl ForegroundTarget {
     /// Capture a stable foreground observation without requesting an effect.
     pub fn capture() -> Option<Self> {
+        Self::capture_matching(None)
+    }
+
+    /// Capture the foreground target only if it belongs to the observed process.
+    /// A process ID alone does not identify a particular window or process lifetime.
+    pub fn capture_for_process(process: u32) -> Option<Self> {
+        Self::capture_matching(Some(process))
+    }
+
+    fn capture_matching(expected_process: Option<u32>) -> Option<Self> {
         let window = windowing::foreground_window_identity().ok()?;
         let application = crate::target::capture_application(
             window.process,
+            expected_process,
             |process| applications::application(process).ok(),
             || windowing::foreground_window_identity() == Ok(window),
         )?;
@@ -139,6 +150,16 @@ impl ForegroundTarget {
             application,
             window,
         })
+    }
+
+    /// Executable path observed when this foreground target was captured.
+    pub fn executable(&self) -> &str {
+        &self
+            .application
+            .identifier
+            .as_ref()
+            .expect("captured executable identity")
+            .value
     }
 
     /// Execute using the existing captured-target check at each native effect.
