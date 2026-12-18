@@ -1,5 +1,5 @@
 [tooling]
-revision = "2437dc34ff20d711d1b5aa6fad6d2220e355d565"
+revision = "8c1dffdffc188323752377037519319c3f0772a5"
 
 [checks.rust_c]
 git_url = "https://github.com/naviapps/desktop-actions.git"
