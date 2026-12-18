@@ -3,7 +3,6 @@ use crate::{
     plan::{ActionRejection, check_text_action},
 };
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
 
 /// Observations are provided by the caller. Evaluation never lists apps, reads files or posts input.
 #[derive(Debug, Deserialize)]
@@ -87,14 +86,15 @@ impl TextInputRequest {
                         !names.is_empty() && !names.iter().any(|name| name == value)
                     }) {
                         let folded = value.to_lowercase();
-                        let matches: BTreeSet<_> = names
+                        let mut matches = names
                             .into_iter()
-                            .filter(|name| name.to_lowercase() == folded)
-                            .collect();
-                        match matches.len() {
-                            0 => result.issue = Some(TextInputIssue::ShortcutNotFound),
-                            1 => result.confirmed_value = matches.into_iter().next().unwrap(),
-                            _ => result.issue = Some(TextInputIssue::AmbiguousShortcut),
+                            .filter(|name| name.to_lowercase() == folded);
+                        match matches.next() {
+                            None => result.issue = Some(TextInputIssue::ShortcutNotFound),
+                            Some(first) if matches.any(|name| name != first) => {
+                                result.issue = Some(TextInputIssue::AmbiguousShortcut);
+                            }
+                            Some(first) => result.confirmed_value = first,
                         }
                     }
                 }
