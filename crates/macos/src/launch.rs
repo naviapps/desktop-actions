@@ -78,13 +78,3 @@ impl ActionRun {
         }
     }
 }
-
-/// Starts the nonactivating launch used by legacy hosts that poll readiness themselves.
-#[cfg(target_os = "macos")]
-pub fn launch_system_events(
-    main: objc2::MainThreadMarker,
-    is_cancelled: impl Fn() -> bool,
-    complete: impl Fn() + Send + Sync + 'static,
-) -> bool {
-    crate::native::application::launch_system_events(main, is_cancelled, complete)
-}
