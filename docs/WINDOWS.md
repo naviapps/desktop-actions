@@ -139,9 +139,8 @@ collect its logs after it exits.
 
 ```powershell
 mise trust mise.toml
-mise install python uv
 rustup target add x86_64-pc-windows-msvc
-mise run sdk-tooling -- windows-rust --desktop
+mise run --skip-tools sdk-tooling -- windows-rust --desktop
 ```
 
 Acceptance builds a shallow checkout of the selected commit and records its
