@@ -9,7 +9,6 @@ pub mod subprocess;
 #[cfg(any(target_os = "macos", test))]
 pub mod system_events_readiness;
 
-pub use launch::LaunchDiagnostic;
 pub use run::{
     ActionRun, AdvanceOutcome, ClaimedStep, Dispatch, DispatchError, RunReport, StepInfo,
 };

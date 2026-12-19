@@ -4,7 +4,6 @@ use desktop_actions::{ActionError, ActionResult, ErrorCode, ErrorSpec, Method};
 pub(in crate::subprocess) fn perform_step(
     control: Option<&Control>,
     method: Method,
-    diagnostic: impl FnOnce(&str),
 ) -> ActionResult {
     let (request, failure): (_, fn(Option<Outcome>) -> ActionError) = match method {
         Method::AppleScript { source, .. } => (
@@ -30,14 +29,10 @@ pub(in crate::subprocess) fn perform_step(
         _ => unreachable!("only subprocess methods are admitted"),
     };
     let outcome = control.and_then(|control| control.run(request));
-    complete(outcome, failure, diagnostic)
+    complete(outcome, failure)
 }
 
-fn complete(
-    outcome: Option<Outcome>,
-    failure: fn(Option<Outcome>) -> ActionError,
-    diagnostic: impl FnOnce(&str),
-) -> ActionResult {
+fn complete(outcome: Option<Outcome>, failure: fn(Option<Outcome>) -> ActionError) -> ActionResult {
     if let Some(Outcome {
         status: Status::Exited,
         termination_status: Some(0),
@@ -46,15 +41,7 @@ fn complete(
     {
         return ActionResult::success();
     }
-    let cancelled = matches!(
-        outcome.as_ref().map(|outcome| outcome.status),
-        Some(Status::Cancelled)
-    );
-    let error = failure(outcome);
-    if !cancelled {
-        diagnostic(&error.spec().diagnostic_message);
-    }
-    ActionResult::failure(error)
+    ActionResult::failure(failure(outcome))
 }
 
 fn apple_script_failure(outcome: Option<Outcome>) -> ActionError {
@@ -108,49 +95,33 @@ mod tests {
     #[test]
     fn owned_apple_script_succeeds() {
         let control = Control::new().unwrap();
-        let result = perform_step(Some(&control), owned_script("return 1 + 1"), |_| {
-            panic!("a successful script must not produce a diagnostic");
-        });
+        let result = perform_step(Some(&control), owned_script("return 1 + 1"));
         assert_eq!(result, ActionResult::success());
     }
 
     #[test]
     fn screen_capture_completion_reports_only_the_termination_status() {
-        for (status, termination_status, expected_message, should_log) in [
-            (Status::Exited, Some(0), None, false),
+        for (status, termination_status, expected_message) in [
+            (Status::Exited, Some(0), None),
             (
                 Status::Exited,
                 Some(2),
                 Some("Screen capture failed with termination status 2"),
-                true,
             ),
             (
                 Status::Signaled,
                 Some(15),
                 Some("Screen capture failed with termination status 15"),
-                true,
             ),
-            (
-                Status::ExecutionFailed,
-                None,
-                Some("Screen capture failed"),
-                true,
-            ),
-            (
-                Status::Cancelled,
-                None,
-                Some("Screen capture failed"),
-                false,
-            ),
+            (Status::ExecutionFailed, None, Some("Screen capture failed")),
+            (Status::Cancelled, None, Some("Screen capture failed")),
         ] {
-            let mut log = None;
             let result = complete(
                 Some(Outcome {
                     termination_status,
                     ..status.into()
                 }),
                 screen_capture_failure,
-                |message| log = Some(message.to_owned()),
             );
             match result {
                 ActionResult::Failure { error } => {
@@ -165,7 +136,6 @@ mod tests {
                     assert_eq!(expected_message, None);
                 }
             }
-            assert_eq!(log.as_deref(), expected_message.filter(|_| should_log));
         }
     }
 
@@ -184,11 +154,8 @@ mod tests {
         ] {
             let source = format!("-- {private_source}\nerror \"{private_detail}\" number {number}");
             let control = Control::new().unwrap();
-            let mut log = None;
             let ActionResult::Failure { error } =
-                perform_step(Some(&control), owned_script(source), |message| {
-                    log = Some(message.to_owned());
-                })
+                perform_step(Some(&control), owned_script(source))
             else {
                 panic!("expected a script failure");
             };
@@ -198,7 +165,6 @@ mod tests {
             assert_eq!(error.apple_script_error_number, Some(number));
             assert!(!error.diagnostic_message.contains(private_source));
             assert!(!error.diagnostic_message.contains(private_detail));
-            assert_eq!(log.as_deref(), Some(error.diagnostic_message.as_str()));
         }
     }
 
@@ -208,11 +174,7 @@ mod tests {
         let script = owned_script(format!("set ownedMarker to \"{marker}\"\ndelay 30"));
         let control = Control::new().unwrap();
         thread::scope(|scope| {
-            let task = scope.spawn(|| {
-                perform_step(Some(&control), script, |_| {
-                    panic!("a cancelled script must not produce a diagnostic");
-                })
-            });
+            let task = scope.spawn(|| perform_step(Some(&control), script));
             let pid = wait_for_owned_script(marker);
             let cancelled_at = Instant::now();
             control.cancel();

@@ -4,7 +4,9 @@ use crate::{
     failure,
     run::{ActionRun, DispatchError},
 };
-use desktop_actions::{ActionResult, ErrorCode};
+#[cfg(any(target_os = "macos", test))]
+use desktop_actions::ActionResult;
+use desktop_actions::ErrorCode;
 #[cfg(target_os = "macos")]
 use desktop_actions::{Method, Permission};
 #[cfg(target_os = "macos")]
@@ -32,18 +34,16 @@ impl ActionRun {
     /// without requesting the effect. The check can run under the posting lock and must
     /// not dispatch another keyboard instruction.
     ///
-    /// Callbacks run without the run lock, and the diagnostic message is borrowed
-    /// for the duration of the call. An unavailable instruction remains outstanding.
+    /// Callbacks run without the run lock. An unavailable instruction remains outstanding.
+    /// The staged result, including any diagnostic, is available in the execution report.
     pub fn perform_step(
         &self,
         id: u64,
         check: Option<&dyn Fn() -> bool>,
-        diagnostic: impl Fn(bool, &str),
     ) -> Result<(), DispatchError> {
         self.perform_native_step(
             id,
             check,
-            diagnostic,
             #[cfg(target_os = "macos")]
             |main, request| {
                 place_focused_window(main, *request, DisplayFallback::None)
@@ -62,9 +62,8 @@ impl ActionRun {
         id: u64,
         check: Option<&dyn Fn() -> bool>,
         place: impl FnOnce(MainThreadMarker, &PlacementRequest) -> ActionResult,
-        diagnostic: impl Fn(bool, &str),
     ) -> Result<(), DispatchError> {
-        self.perform_native_step(id, check, diagnostic, |main, request| {
+        self.perform_native_step(id, check, |main, request| {
             catch_unwind(AssertUnwindSafe(|| place(main, request))).unwrap_or_else(|_| {
                 failure(
                     ErrorCode::InternalError,
@@ -79,7 +78,6 @@ impl ActionRun {
         &self,
         id: u64,
         check: Option<&dyn Fn() -> bool>,
-        diagnostic: impl Fn(bool, &str),
         #[cfg(target_os = "macos")] place: impl FnOnce(
             MainThreadMarker,
             &PlacementRequest,
@@ -92,13 +90,7 @@ impl ActionRun {
         #[cfg(not(target_os = "macos"))]
         let on_main_thread = None;
 
-        let method = self
-            .take_native_step(id, on_main_thread, check.is_some())
-            .inspect_err(|error| {
-                if let DispatchError::Unavailable(message) = error {
-                    diagnostic(false, message);
-                }
-            })?;
+        let method = self.take_native_step(id, on_main_thread, check.is_some())?;
         #[cfg(target_os = "macos")]
         let result = execute(
             main,
@@ -115,16 +107,6 @@ impl ActionRun {
                 None,
             )
         };
-        if let ActionResult::Failure { error } = &result {
-            let error = error.spec();
-            diagnostic(
-                matches!(
-                    error.code,
-                    ErrorCode::PermissionDenied | ErrorCode::UnsupportedAction
-                ),
-                &error.diagnostic_message,
-            );
-        }
         self.finish_native_step(id, result);
         Ok(())
     }
@@ -326,7 +308,7 @@ mod tests {
             Platform::Macos,
         );
         let first = run.advance(0, AdvanceOutcome::Begin).unwrap().unwrap();
-        run.perform_step(first.id, Some(&|| panic!("host check failed")), |_, _| {})
+        run.perform_step(first.id, Some(&|| panic!("host check failed")))
             .unwrap();
         assert!(
             run.advance(first.id, AdvanceOutcome::Commit)
@@ -354,8 +336,7 @@ mod tests {
         };
         let record = |id, duration| run.record_manual(id, Some(skipped.clone()), Some(duration));
         let record_native = |id, duration| run.record_manual(id, None, Some(duration));
-        let ignore = |_: bool, _: &str| {};
-        let dispatch = |id| run.perform_step(id, Some(&|| false), ignore);
+        let dispatch = |id| run.perform_step(id, Some(&|| false));
 
         assert!(matches!(dispatch(1), Err(DispatchError::InvalidStep)));
         assert_eq!(run.claim_manual(true).unwrap().unwrap().info.id, 1);
@@ -420,7 +401,7 @@ mod tests {
         run.finish_native_step(1, ActionResult::success());
         assert!(run.record_manual(1, None, Some(0.0)));
         assert!(matches!(
-            run.perform_step(1, Some(&|| false), |_, _| {}),
+            run.perform_step(1, Some(&|| false)),
             Err(DispatchError::InvalidStep)
         ));
     }
@@ -444,7 +425,7 @@ mod tests {
         let record = |id| run.record_manual(id, None, Some(0.25));
         assert_eq!(run.claim_manual(true).unwrap().unwrap().info.id, 1);
         assert!(matches!(
-            run.perform_step(1, Some(&|| false), |_, _| {}),
+            run.perform_step(1, Some(&|| false)),
             Err(DispatchError::InvalidStep)
         ));
         assert!(matches!(

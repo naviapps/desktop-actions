@@ -2,34 +2,31 @@
 
 /// Host-selected behavior after a completed operation fails or is skipped.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[repr(u32)]
 pub enum SequenceFailureBehavior {
-    Stop = 0,
-    Continue = 1,
+    Stop,
+    Continue,
 }
 
 /// The delivery from one bounded action runner, not acknowledgement of OS effects.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[repr(u32)]
 pub enum SequenceActionResult {
-    Success = 1,
-    Failure = 2,
-    Skipped = 3,
-    Cancelled = 4,
-    TimedOut = 5,
-    Busy = 6,
+    Success,
+    Failure,
+    Skipped,
+    Cancelled,
+    TimedOut,
+    Busy,
 }
 
 /// Completion describes delivery of every request, not success of every effect.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[repr(u32)]
 pub enum SequenceStatus {
-    Running = 0,
-    Completed = 1,
-    Stopped = 2,
-    Cancelled = 3,
-    TimedOut = 4,
-    Busy = 5,
+    Running,
+    Completed,
+    Stopped,
+    Cancelled,
+    TimedOut,
+    Busy,
 }
 
 /// Deterministic request ordering. The adapter retains action values and reports;

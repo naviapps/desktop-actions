@@ -74,17 +74,10 @@ fn listing_passes_only_list_and_splits_all_foundation_newlines() {
 printf 'Alpha\rBeta\r\nDelta\013Epsilon\014Gamma\302\205Kappa\342\200\250Zeta\342\200\251Alpha\n'"#,
     );
     assert_eq!(
-        serde_json::to_value(list(
-            &Control::new().unwrap(),
-            &executable,
-            256,
-            LISTING_TIMEOUT,
-        ))
-        .unwrap(),
-        serde_json::json!({
-            "status": "exited", "terminationStatus": 0,
-            "shortcutNames": ["Alpha", "Beta", "Delta", "Epsilon", "Gamma", "Kappa", "Zeta"],
-        })
+        list(&Control::new().unwrap(), &executable, 256, LISTING_TIMEOUT,),
+        listed(&[
+            "Alpha", "Beta", "Delta", "Epsilon", "Gamma", "Kappa", "Zeta"
+        ])
     );
 }
 

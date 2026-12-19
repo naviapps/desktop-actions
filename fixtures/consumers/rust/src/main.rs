@@ -117,7 +117,6 @@ fn check_window_placement_dispatch(action: &ActionRequest, request: PlacementReq
                     step.id,
                     None,
                     |_, _| unreachable!("the placement requires the main thread"),
-                    |_, _| {},
                 )
             })
             .join()
@@ -135,7 +134,6 @@ fn check_window_placement_dispatch(action: &ActionRequest, request: PlacementReq
             assert_eq!(*planned, request);
             unavailable.clone()
         },
-        |_, message| panic!("Unexpected placement diagnostic: {message}"),
     )
     .unwrap();
     assert!(
@@ -160,7 +158,7 @@ fn check_guarded_editing_dispatch() {
         [Some(MacosPrerequisite::SyntheticKeyEvents), None, None]
     );
     assert_eq!(
-        run.perform_step(step.id, None, |_, _| {}),
+        run.perform_step(step.id, None),
         Err(DispatchError::InvalidStep)
     );
 
@@ -173,7 +171,6 @@ fn check_guarded_editing_dispatch() {
         step.id,
         Some(&cancel),
         |_, _| unreachable!("an editing instruction uses the editing adapter"),
-        |_, _| {},
     )
     .unwrap();
     assert!(checked.get());

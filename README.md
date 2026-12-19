@@ -94,8 +94,11 @@ attempts and selects fallbacks.
   diagnostics.
 - For a Shortcut picker, pass `subprocess::Request::shortcuts` to
   `subprocess::Control::run` on a blocking worker with a timeout and output
-  limit. The request runs the fixed `list` command, returning sorted names after
-  the child is reaped.
+  limit. The macOS request runs the fixed `list` command, returning sorted names
+  after the child is reaped.
+
+Native dispatch errors are returned directly. Completed native failures expose
+their diagnostics in the execution report.
 
 Hosts own permission prompts, scheduling, recovery and deadlines. Recheck approval
 after awaiting permissions and immediately before dispatching a native effect.

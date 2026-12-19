@@ -1,9 +1,9 @@
 //! Blocking workers for macOS subprocess actions and Shortcuts discovery.
 
 use crate::run::{ActionRun, DispatchError};
-use serde::{Deserialize, Serialize};
 #[cfg(target_os = "macos")]
 use std::path::Path;
+#[cfg(target_os = "macos")]
 use std::time::Duration;
 
 #[cfg(target_os = "macos")]
@@ -18,8 +18,8 @@ pub struct Control {
     _unavailable: std::convert::Infallible,
 }
 
-#[derive(Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
-#[serde(rename_all = "kebab-case")]
+#[cfg(target_os = "macos")]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum Capture {
     None,
     Shortcuts,
@@ -27,8 +27,7 @@ enum Capture {
 }
 
 /// Selects a literal executable, its arguments and one bounded output capture.
-#[derive(Deserialize, Serialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[cfg(target_os = "macos")]
 pub struct Request {
     executable: String,
     arguments: Vec<String>,
@@ -37,6 +36,7 @@ pub struct Request {
     timeout_nanoseconds: Option<u64>,
 }
 
+#[cfg(target_os = "macos")]
 impl Request {
     /// Requests the fixed Shortcuts `list` command with bounded output and time.
     pub fn shortcuts(
@@ -53,7 +53,6 @@ impl Request {
         }
     }
 
-    #[cfg(target_os = "macos")]
     fn valid(&self) -> bool {
         Path::new(&self.executable).is_absolute()
             && !self.executable.contains('\0')
@@ -67,8 +66,7 @@ impl Request {
 }
 
 /// How the child or its capture ended.
-#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
-#[serde(rename_all = "kebab-case")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Status {
     Exited,
     Signaled,
@@ -81,15 +79,11 @@ pub enum Status {
 }
 
 /// Process outcome with any captured data reduced to names or an error number.
-#[derive(Debug, Deserialize, Serialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[derive(Debug, PartialEq, Eq)]
 pub struct Outcome {
     pub status: Status,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub termination_status: Option<i32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub shortcut_names: Option<Vec<String>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub error_number: Option<i64>,
 }
 
@@ -114,18 +108,17 @@ impl ActionRun {
         &self,
         id: u64,
         control: Option<&Control>,
-        diagnostic: impl Fn(&str),
     ) -> Result<(), DispatchError> {
         let method = self.take_subprocess_step(id)?;
         #[cfg(target_os = "macos")]
         {
-            let result = native::action::perform_step(control, method, diagnostic);
+            let result = native::action::perform_step(control, method);
             self.finish_native_step(id, result);
             Ok(())
         }
         #[cfg(not(target_os = "macos"))]
         {
-            let _ = (method, control, diagnostic);
+            let _ = (method, control);
             unreachable!("claimed subprocess steps require macOS")
         }
     }

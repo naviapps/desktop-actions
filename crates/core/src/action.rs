@@ -202,11 +202,10 @@ struct RawEnvelope<'a> {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[repr(u32)]
 pub enum CodecErrorCode {
-    InvalidData = 1,
-    UnsupportedVersion = 2,
-    UnknownAction = 3,
+    InvalidData,
+    UnsupportedVersion,
+    UnknownAction,
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CodecError {

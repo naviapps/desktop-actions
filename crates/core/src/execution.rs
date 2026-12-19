@@ -3,11 +3,10 @@ use std::collections::BTreeMap;
 pub type ExecutionId = u64;
 /// Terminal delivery chosen exactly once, independently of native task acknowledgement.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[repr(u32)]
 pub enum Terminal {
-    Completed = 1,
-    Cancelled = 2,
-    TimedOut = 3,
+    Completed,
+    Cancelled,
+    TimedOut,
 }
 struct Entry {
     deadline: Option<u64>,

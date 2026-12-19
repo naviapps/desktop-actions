@@ -12,7 +12,6 @@ impl ModifierFlags {
     pub const FUNCTION: u16 = 16;
 }
 /// A physical US-ANSI key position using a USB HID keyboard usage, not Unicode text.
-#[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct KeyStroke {
     pub usage: u16,

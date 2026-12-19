@@ -1,12 +1,5 @@
 use crate::run::{ActionRun, DispatchError};
 
-/// A launch outcome diagnostic borrowed for the completion call.
-#[derive(Debug, Clone, Copy)]
-pub struct LaunchDiagnostic<'a> {
-    pub warning: bool,
-    pub message: &'a str,
-}
-
 impl ActionRun {
     /// Starts the claimed launch after host approval, on the macOS main thread.
     /// Check cancellation synchronously before opening. A panicking check cancels the launch.
@@ -16,7 +9,7 @@ impl ActionRun {
         &self,
         id: u64,
         is_cancelled: impl Fn() -> bool,
-        complete: impl Fn(Option<LaunchDiagnostic<'_>>) + Send + Sync + 'static,
+        complete: impl Fn() + Send + Sync + 'static,
     ) -> Result<(), DispatchError> {
         #[cfg(target_os = "macos")]
         let main = objc2::MainThreadMarker::new();
@@ -29,41 +22,25 @@ impl ActionRun {
 
         #[cfg(target_os = "macos")]
         {
-            use desktop_actions::{ActionResult, ErrorCode, Method};
+            use desktop_actions::Method;
 
             let Method::LaunchApplication { value } = method else {
                 unreachable!("only application launches are admitted");
             };
             let step = self.native_completion(id);
-            let started =
-                crate::native::application::launch(
-                    main.expect("application launch requires the main thread"),
-                    &value,
-                    || {
-                        std::panic::catch_unwind(std::panic::AssertUnwindSafe(&is_cancelled))
-                            .unwrap_or(true)
-                    },
-                    move |result| {
-                        let diagnostic = match &result {
-                            ActionResult::Failure { error } => {
-                                let error = error.spec();
-                                Some((
-                                    error.code == ErrorCode::InvalidInput,
-                                    error.diagnostic_message.clone(),
-                                ))
-                            }
-                            _ => None,
-                        };
-                        if step.finish(result) {
-                            complete(diagnostic.as_ref().map(|(warning, message)| {
-                                LaunchDiagnostic {
-                                    warning: *warning,
-                                    message,
-                                }
-                            }));
-                        }
-                    },
-                );
+            let started = crate::native::application::launch(
+                main.expect("application launch requires the main thread"),
+                &value,
+                || {
+                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(&is_cancelled))
+                        .unwrap_or(true)
+                },
+                move |result| {
+                    if step.finish(result) {
+                        complete();
+                    }
+                },
+            );
             if !started {
                 self.restore_application_launch(id, value);
                 return Err(DispatchError::Cancelled);
