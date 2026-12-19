@@ -25,7 +25,7 @@ mod workspace;
 
 impl ActionRun {
     /// Performs the claimed keyboard, focused-window, workspace or frontmost application
-    /// instruction and stages its result for the next advance or record.
+    /// instruction and stages its result for the next advance.
     ///
     /// Call after obtaining permission and host approval. Layout-aware editing, window,
     /// workspace and frontmost application instructions require the main thread.
@@ -289,7 +289,8 @@ fn accessibility_status(status: objc2_application_services::AXError) -> &'static
 #[cfg(test)]
 mod tests {
     use super::*;
-    use desktop_actions::{Attempt, Method, Permission, Platform, SkipReason, Step};
+    use crate::AdvanceOutcome;
+    use desktop_actions::{ExecutionError, Method, Permission, Platform, SkipReason, Step};
 
     fn step(method: Method, is_fallback: bool) -> Step {
         Step {
@@ -301,8 +302,6 @@ mod tests {
     #[cfg(target_os = "macos")]
     #[test]
     fn a_panicking_proceed_check_stages_a_recordable_failure() {
-        use crate::AdvanceOutcome;
-
         let run = ActionRun::from_draft(
             br#"{"kind":"action.keyboard.shortcut","input":"cmd+c"}"#,
             Platform::Macos,
@@ -322,7 +321,9 @@ mod tests {
     }
 
     #[test]
-    fn current_claim_keeps_its_window_instruction_until_dispatch_or_record() {
+    fn current_step_survives_rejected_advances_and_keeps_its_native_result() {
+        use AdvanceOutcome::{Begin, Commit, Denied, DispatchFailed};
+
         let run = ActionRun::from_steps(
             vec![
                 step(Method::WindowClose {}, false),
@@ -334,15 +335,17 @@ mod tests {
         let skipped = ActionResult::Skipped {
             skip_reason: SkipReason::NoFocusedWindow,
         };
-        let record = |id, duration| run.record_manual(id, Some(skipped.clone()), Some(duration));
-        let record_native = |id, duration| run.record_manual(id, None, Some(duration));
         let dispatch = |id| run.perform_step(id, Some(&|| false));
+        let invalid = Err(ExecutionError::InvalidStep);
 
         assert!(matches!(dispatch(1), Err(DispatchError::InvalidStep)));
-        assert_eq!(run.claim_manual(true).unwrap().unwrap().info.id, 1);
+        assert_eq!(run.advance(1, Begin), invalid);
+        assert_eq!(run.advance(0, Commit), invalid);
+        assert_eq!(run.advance(0, Begin).unwrap().unwrap().id, 1);
+        assert_eq!(run.advance(0, Begin), invalid);
+        assert_eq!(run.advance(1, Commit), invalid);
+        assert_eq!(run.advance(1, Denied(Permission::Automation)), invalid);
         assert!(matches!(dispatch(2), Err(DispatchError::InvalidStep)));
-        assert!(!record(1, -1.0));
-        assert!(!record_native(1, 0.0));
         assert!(matches!(dispatch(1), Err(DispatchError::Unavailable(_))));
         // Consume the exact method without invoking a native effect.
         assert!(matches!(
@@ -350,33 +353,59 @@ mod tests {
             Ok(Method::WindowClose {})
         ));
         assert!(matches!(dispatch(1), Err(DispatchError::InvalidStep)));
-        assert!(!record(1, 0.0));
-        assert!(!record_native(1, 0.0));
+        assert_eq!(run.advance(1, Commit), invalid);
+        assert_eq!(run.advance(1, DispatchFailed), invalid);
         run.finish_native_step(1, skipped.clone());
-        assert!(!record(1, 0.5));
-        assert!(!record_native(2, 0.5));
-        assert!(!record_native(1, -1.0));
-        assert!(record_native(1, 0.5));
-        assert!(!record_native(1, 0.5));
-        assert_eq!(run.claim_manual(true).unwrap().unwrap().info.id, 2);
+        assert_eq!(run.advance(1, DispatchFailed), invalid);
+        assert_eq!(run.advance(2, Commit), invalid);
+
+        assert_eq!(run.advance(1, Commit).unwrap().unwrap().id, 2);
+        assert_eq!(run.advance(1, Commit), invalid);
         assert!(matches!(dispatch(1), Err(DispatchError::InvalidStep)));
         assert!(matches!(dispatch(2), Err(DispatchError::Unavailable(_))));
-        // Recording a host result without dispatching drops the pending method.
-        assert!(record(2, 0.0));
-        assert!(matches!(dispatch(2), Err(DispatchError::InvalidStep)));
-        assert_eq!(run.claim_manual(true).unwrap().unwrap().info.id, 3);
-        assert!(matches!(dispatch(3), Err(DispatchError::Unavailable(_))));
-        assert!(record(3, 0.0));
-        let report = run.report().unwrap();
         assert_eq!(
-            report.outcome.attempts()[0],
-            Attempt::new(
-                [Permission::Accessibility].into(),
-                false,
-                skipped,
-                Some(0.5)
+            run.advance(2, Denied(Permission::Accessibility))
+                .unwrap()
+                .unwrap()
+                .id,
+            3
+        );
+        assert!(matches!(dispatch(2), Err(DispatchError::InvalidStep)));
+        assert!(matches!(dispatch(3), Err(DispatchError::Unavailable(_))));
+        assert!(run.advance(3, DispatchFailed).unwrap().is_none());
+        assert_eq!(run.advance(0, Begin), invalid);
+        assert_eq!(run.advance(3, Commit), invalid);
+
+        let report = run.report().unwrap();
+        let attempts = report.outcome.attempts();
+        assert_eq!(attempts.len(), 3);
+        assert_eq!(attempts[0].result(), &skipped);
+        assert!(!attempts[0].is_fallback());
+        assert_eq!(
+            attempts[1].result(),
+            &failure(
+                ErrorCode::PermissionDenied,
+                "",
+                Some(Permission::Accessibility)
             )
-            .unwrap()
+        );
+        assert!(attempts[1].is_fallback());
+        assert_eq!(
+            attempts[2].result(),
+            &failure(
+                ErrorCode::InternalError,
+                "Native action dispatch failed.",
+                None
+            )
+        );
+        for attempt in attempts {
+            let serialized = serde_json::to_value(attempt).unwrap();
+            let duration = serialized["durationSeconds"].as_f64().unwrap();
+            assert!(duration.is_finite() && duration >= 0.0);
+        }
+        assert_eq!(
+            serde_json::to_value(&attempts[0]).unwrap()["requiredPermissions"],
+            serde_json::json!(["accessibility"])
         );
     }
 
@@ -391,7 +420,10 @@ mod tests {
             )],
             Platform::Macos,
         );
-        assert_eq!(run.claim_manual(true).unwrap().unwrap().info.id, 1);
+        assert_eq!(
+            run.advance(0, AdvanceOutcome::Begin).unwrap().unwrap().id,
+            1
+        );
         assert!(matches!(
             run.take_native_step(1, Some(true), false),
             Err(DispatchError::InvalidStep)
@@ -399,7 +431,7 @@ mod tests {
         let method = run.take_native_step(1, Some(true), true);
         assert!(matches!(method, Ok(Method::OpenFolder { value }) if value == "/fixture"));
         run.finish_native_step(1, ActionResult::success());
-        assert!(run.record_manual(1, None, Some(0.0)));
+        assert!(run.advance(1, AdvanceOutcome::Commit).unwrap().is_none());
         assert!(matches!(
             run.perform_step(1, Some(&|| false)),
             Err(DispatchError::InvalidStep)
@@ -422,8 +454,11 @@ mod tests {
                 .collect(),
             Platform::Macos,
         );
-        let record = |id| run.record_manual(id, None, Some(0.25));
-        assert_eq!(run.claim_manual(true).unwrap().unwrap().info.id, 1);
+        let advance = |id| run.advance(id, AdvanceOutcome::Commit);
+        assert_eq!(
+            run.advance(0, AdvanceOutcome::Begin).unwrap().unwrap().id,
+            1
+        );
         assert!(matches!(
             run.perform_step(1, Some(&|| false)),
             Err(DispatchError::InvalidStep)
@@ -433,17 +468,16 @@ mod tests {
             Ok(Method::LaunchApplication { value }) if value == "First"
         ));
         let first = run.native_completion(1);
-        assert!(!record(1));
+        assert_eq!(advance(1), Err(ExecutionError::InvalidStep));
         assert!(first.finish(failure(ErrorCode::OpenFailed, "Failed to open", None)));
         assert!(!first.finish(ActionResult::success()));
-        assert!(record(1));
-        assert_eq!(run.claim_manual(true).unwrap().unwrap().info.id, 2);
+        assert_eq!(advance(1).unwrap().unwrap().id, 2);
         assert!(matches!(
             run.take_application_launch(2, Some(true)),
             Ok(Method::LaunchApplication { value }) if value == "Second"
         ));
         assert!(!first.finish(ActionResult::success()));
-        assert!(!record(2));
+        assert_eq!(advance(2), Err(ExecutionError::InvalidStep));
         let second = run.native_completion(2);
         drop(run);
         assert!(!second.finish(ActionResult::success()));

@@ -63,13 +63,6 @@ impl StepInfo {
     }
 }
 
-/// A manually claimed step with its optional instruction.
-#[derive(Debug)]
-pub struct ClaimedStep {
-    pub info: StepInfo,
-    pub step: Option<Step>,
-}
-
 /// The completed report and Automation notification metadata.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -82,19 +75,13 @@ pub struct RunReport {
 
 struct Run {
     execution: ActionExecution,
-    native_step: Option<NativeStep>,
-    mode: RunMode,
+    pending: Option<PendingAttempt>,
 }
 
-enum RunMode {
-    Fresh,
-    Manual,
-    Managed(Option<ManagedAttempt>),
-}
-
-struct ManagedAttempt {
+struct PendingAttempt {
     started_at: Instant,
     prerequisites: [Option<MacosPrerequisite>; 3],
+    native_step: NativeStep,
 }
 
 enum NativeStep {
@@ -103,7 +90,7 @@ enum NativeStep {
     Finished(ActionResult),
 }
 
-impl ManagedAttempt {
+impl PendingAttempt {
     fn failure(&self, outcome: AdvanceOutcome) -> Option<ActionResult> {
         use MacosPrerequisite::{
             Accessibility, Automation, ScreenRecording, StartSystemEvents, SyntheticKeyEvents,
@@ -230,17 +217,6 @@ impl MacosRoute {
 }
 
 impl Run {
-    fn claim_manual<T>(
-        &mut self,
-        prepare: impl FnOnce(&ActionExecution, u64, &Step, Dispatch) -> T,
-    ) -> Result<Option<T>, ExecutionError> {
-        if matches!(self.mode, RunMode::Managed(_)) {
-            return Err(ExecutionError::StepOutstanding);
-        }
-        self.mode = RunMode::Manual;
-        self.claim_next(prepare)
-    }
-
     fn advance(
         &mut self,
         id: u64,
@@ -249,78 +225,50 @@ impl Run {
         if self.execution.platform() != Platform::Macos {
             return Err(ExecutionError::InvalidStep);
         }
-        match (&self.mode, outcome) {
-            (RunMode::Fresh, AdvanceOutcome::Begin) if id == 0 => {}
-            (RunMode::Managed(Some(attempt)), outcome) => {
+        match (&self.pending, outcome) {
+            (None, AdvanceOutcome::Begin) if id == 0 && self.execution.report_ref().is_err() => {}
+            (Some(attempt), AdvanceOutcome::Commit)
+                if matches!(attempt.native_step, NativeStep::Finished(_)) =>
+            {
                 let duration = Some(attempt.started_at.elapsed().as_secs_f64());
-                let result = if outcome == AdvanceOutcome::Commit {
-                    None
-                } else {
-                    Some(
-                        attempt
-                            .failure(outcome)
-                            .ok_or(ExecutionError::InvalidStep)?,
-                    )
-                };
-                if !self.record(id, result, duration) {
-                    return Err(ExecutionError::InvalidStep);
-                }
+                self.execution.record_with(id, duration, || {
+                    let Some(PendingAttempt {
+                        native_step: NativeStep::Finished(result),
+                        ..
+                    }) = self.pending.take()
+                    else {
+                        unreachable!("checked native outcome");
+                    };
+                    result
+                })?;
+            }
+            (Some(attempt), outcome) if matches!(attempt.native_step, NativeStep::Ready(_)) => {
+                let result = attempt
+                    .failure(outcome)
+                    .ok_or(ExecutionError::InvalidStep)?;
+                let duration = Some(attempt.started_at.elapsed().as_secs_f64());
+                self.execution.record(id, result, duration)?;
             }
             _ => return Err(ExecutionError::InvalidStep),
         }
 
-        let mut staged_host = None;
-        let step = self.claim_next(|execution, id, step, dispatch| {
-            if dispatch == Dispatch::Host {
-                staged_host = Some(host_outcome(&step.method));
-            }
-            StepInfo::new(execution, id, step, dispatch)
-        })?;
-        if let Some(result) = staged_host {
-            self.native_step = Some(NativeStep::Finished(result));
-        }
-        self.mode = RunMode::Managed(step.map(|step| ManagedAttempt {
-            started_at: Instant::now(),
-            prerequisites: step.prerequisites,
-        }));
-        Ok(step)
-    }
-
-    fn record(&mut self, id: u64, result: Option<ActionResult>, duration: Option<f64>) -> bool {
-        let recorded = match (self.native_step.as_ref(), result) {
-            (Some(NativeStep::Finished(_)), None) => {
-                self.execution.record_with(id, duration, || {
-                    let Some(NativeStep::Finished(result)) = self.native_step.take() else {
-                        unreachable!("checked native outcome");
-                    };
-                    result
-                })
-            }
-            (Some(NativeStep::Running | NativeStep::Finished(_)), _) | (_, None) => return false,
-            (_, Some(result)) => self.execution.record(id, result, duration),
-        };
-        if recorded.is_err() {
-            return false;
-        }
-        self.native_step = None;
-        true
-    }
-
-    fn claim_next<T>(
-        &mut self,
-        prepare: impl FnOnce(&ActionExecution, u64, &Step, Dispatch) -> T,
-    ) -> Result<Option<T>, ExecutionError> {
         let Some((id, step)) = self.execution.next_step()? else {
+            self.pending = None;
             return Ok(None);
         };
-        let dispatch = if self.execution.platform() == Platform::Macos {
-            MacosRoute::for_method(&step.method).dispatch
+        let dispatch = MacosRoute::for_method(&step.method).dispatch;
+        let info = StepInfo::new(&self.execution, id, &step, dispatch);
+        let native_step = if dispatch == Dispatch::Host {
+            NativeStep::Finished(host_outcome(&step.method))
         } else {
-            Dispatch::Host
+            NativeStep::Ready(step.method)
         };
-        let result = prepare(&self.execution, id, &step, dispatch);
-        self.native_step = (dispatch != Dispatch::Host).then_some(NativeStep::Ready(step.method));
-        Ok(Some(result))
+        self.pending = Some(PendingAttempt {
+            started_at: Instant::now(),
+            prerequisites: info.prerequisites,
+            native_step,
+        });
+        Ok(Some(info))
     }
 }
 
@@ -369,8 +317,7 @@ impl ActionRun {
     fn new(execution: ActionExecution) -> Self {
         Self(Arc::new(Mutex::new(Run {
             execution,
-            native_step: None,
-            mode: RunMode::Fresh,
+            pending: None,
         })))
     }
 
@@ -381,32 +328,6 @@ impl ActionRun {
             .unwrap_or_else(|error| error.into_inner())
             .execution
             .platform()
-    }
-
-    /// Claims the next manual step. Host instructions always include their method.
-    pub fn claim_manual(
-        &self,
-        include_native_step: bool,
-    ) -> Result<Option<ClaimedStep>, ExecutionError> {
-        self.0
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .claim_manual(|execution, id, step, dispatch| ClaimedStep {
-                info: StepInfo::new(execution, id, step, dispatch),
-                step: (include_native_step || dispatch == Dispatch::Host).then(|| step.clone()),
-            })
-    }
-
-    /// Records a supplied result or commits the staged native result if none is supplied.
-    /// Invalid records leave the outstanding step available for retry.
-    pub fn record_manual(
-        &self,
-        id: u64,
-        result: Option<ActionResult>,
-        duration: Option<f64>,
-    ) -> bool {
-        let mut run = self.0.lock().unwrap_or_else(|error| error.into_inner());
-        !matches!(run.mode, RunMode::Managed(_)) && run.record(id, result, duration)
     }
 
     /// Starts a managed macOS run with ID zero and Begin, or resolves and advances a pending step.
@@ -485,8 +406,9 @@ impl ActionRun {
     pub(crate) fn restore_application_launch(&self, id: u64, value: String) {
         let mut run = self.0.lock().unwrap_or_else(|e| e.into_inner());
         assert_eq!(run.execution.pending_step_id(), Some(id));
-        assert!(matches!(run.native_step, Some(NativeStep::Running)));
-        run.native_step = Some(NativeStep::Ready(Method::LaunchApplication { value }));
+        let attempt = run.pending.as_mut().expect("outstanding launch");
+        assert!(matches!(attempt.native_step, NativeStep::Running));
+        attempt.native_step = NativeStep::Ready(Method::LaunchApplication { value });
     }
 
     #[cfg(any(target_os = "macos", test))]
@@ -506,11 +428,16 @@ impl ActionRun {
         if run.execution.pending_step_id() != Some(id) {
             return Err(DispatchError::InvalidStep);
         }
-        let Some(NativeStep::Ready(method)) = run.native_step.as_ref() else {
+        let Some(attempt) = run.pending.as_mut() else {
+            return Err(DispatchError::InvalidStep);
+        };
+        let NativeStep::Ready(method) = &attempt.native_step else {
             return Err(DispatchError::InvalidStep);
         };
         validate(method)?;
-        let Some(NativeStep::Ready(method)) = run.native_step.replace(NativeStep::Running) else {
+        let NativeStep::Ready(method) =
+            std::mem::replace(&mut attempt.native_step, NativeStep::Running)
+        else {
             unreachable!("checked outstanding native method");
         };
         Ok(method)
@@ -523,11 +450,15 @@ impl ActionRun {
 
 fn finish_native_step(run: &Mutex<Run>, id: u64, result: ActionResult) -> bool {
     let mut run = run.lock().unwrap_or_else(|e| e.into_inner());
-    if run.execution.pending_step_id() != Some(id)
-        || !matches!(run.native_step, Some(NativeStep::Running))
-    {
+    if run.execution.pending_step_id() != Some(id) {
         return false;
     }
-    run.native_step = Some(NativeStep::Finished(result));
+    let Some(attempt) = run.pending.as_mut() else {
+        return false;
+    };
+    if !matches!(attempt.native_step, NativeStep::Running) {
+        return false;
+    }
+    attempt.native_step = NativeStep::Finished(result);
     true
 }

@@ -9,9 +9,7 @@ pub mod subprocess;
 #[cfg(any(target_os = "macos", test))]
 pub mod system_events_readiness;
 
-pub use run::{
-    ActionRun, AdvanceOutcome, ClaimedStep, Dispatch, DispatchError, RunReport, StepInfo,
-};
+pub use run::{ActionRun, AdvanceOutcome, Dispatch, DispatchError, RunReport, StepInfo};
 
 use desktop_actions::{ActionError, ActionResult, ErrorCode, ErrorSpec, Permission};
 

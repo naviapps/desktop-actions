@@ -50,15 +50,6 @@ pub struct ErrorSpec {
     pub native_code: Option<i64>,
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct AppleScriptFailure {
-    #[serde(default, deserialize_with = "present")]
-    apple_script_error_number: Option<i64>,
-    #[serde(default, deserialize_with = "present")]
-    message: Option<String>,
-}
-
 /// Validated portable failure. Native codes require the executor's platform context.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(transparent)]
@@ -123,28 +114,6 @@ impl ActionError {
                 .push_str(&format!(" ({APPLE_SCRIPT_ERROR_NUMBER} {number})"));
         }
         Ok(Self(spec))
-    }
-
-    /// Constructs an error from an explicit `ErrorSpec` or an unclassified AppleScript failure.
-    pub fn decode_factory(bytes: &[u8]) -> Result<Self, String> {
-        #[derive(Deserialize)]
-        #[serde(rename_all = "camelCase", deny_unknown_fields)]
-        struct NativeFailure {
-            apple_script_failure: AppleScriptFailure,
-        }
-
-        match serde_json::from_slice(bytes) {
-            Ok(spec) => Self::new(spec),
-            Err(explicit_error) => serde_json::from_slice::<NativeFailure>(bytes)
-                .map(|failure| {
-                    let failure = failure.apple_script_failure;
-                    Self::apple_script_failure(
-                        failure.apple_script_error_number,
-                        failure.message.as_deref(),
-                    )
-                })
-                .map_err(|_| explicit_error.to_string()),
-        }
     }
 
     /// Classifies a sanitized script failure, retaining its native AppleScript number.

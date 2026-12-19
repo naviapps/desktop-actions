@@ -107,11 +107,6 @@ readiness or subprocess work. An OS request already accepted may complete.
 Use the [System Permissions SDK](https://github.com/naviapps/system-permissions/blob/main/README.md#rust)
 for platform permission queries.
 
-Hosts that supply their own results and timing can use `claim_manual` and
-`record_manual`. Claim with `include_native_step` set to `true` to inspect every
-instruction. Record `None` as the result to commit a staged native outcome.
-Choose one progression protocol per run.
-
 ### Execution reports
 
 `RunReport` contains the `ActionExecutionReport` and Automation-denial metadata.

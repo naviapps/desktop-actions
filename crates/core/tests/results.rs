@@ -40,15 +40,7 @@ fn native_apple_script_failure_classifies_and_preserves_diagnostics() {
         (None, Some("  Process failed. "), "Process failed."),
         (None, None, "AppleScript execution failed"),
     ] {
-        let mut failure = serde_json::Map::new();
-        if let Some(number) = number {
-            failure.insert("appleScriptErrorNumber".into(), number.into());
-        }
-        if let Some(message) = message {
-            failure.insert("message".into(), message.into());
-        }
-        let request = serde_json::json!({ "appleScriptFailure": failure });
-        let result = ActionError::decode_factory(&serde_json::to_vec(&request).unwrap()).unwrap();
+        let result = ActionError::apple_script_failure(number, message);
         let spec = result.spec();
         let (code, permission) = if number == Some(-1743) {
             (ErrorCode::PermissionDenied, Some(Permission::Automation))
